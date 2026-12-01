@@ -1,0 +1,3971 @@
+1
+Multi-Robot Coordination via Stochastic Dynamic Games with
+Strategic Decentralized Sparse Estimation
+Tianyu Qiu, Filippos Fotiadis, Ufuk Topcu and David Fridovich-Keil
+Abstract—Multi-robot systems often coordinate using individ-
+ual, noisy state observations under sensing limitations. Stochastic
+dynamic games model these robot interactions, but the coupling
+between control decisions and individual state estimates makes
+computing equilibrium strategies challenging. We study this
+problem in N-robot linear-quadratic Gaussian (LQG) games with
+noisy individual observations. We derive first-order necessary
+conditions for local Nash equilibrium within the affine feedback
+class of strategies for fixed linear estimators. Then, we use
+these conditions in an alternating control–estimation iteration
+to compute affine feedback equilibrium policies and stepwise
+minimum-variance estimators. We extend the framework to
+smooth nonlinear games through iterative linear-quadratic (iLQ)
+approximations. To reduce sensor usage per robot, we leverage
+a policy-adaptive group-lasso regularization scheme, assigning
+smaller group-lasso penalties to estimators associated with larger
+feedback-gain blocks. It allows robots to allocate observations
+according to their control needs. Across multi-robot tasks, our
+method reduces mean robot cost by up to 40.0% and task-specific
+metrics (tracking error in formation and minimum separation
+in navigation) by up to 52.7% vs. deterministic Nash baselines.
+Policy-adaptive sparse estimation reduces the need for sensor
+usage by up to 79.2%, at the expense of a 4.2% increase in robot
+cost compared to dense estimation, offering a tunable trade-off
+between robot cost and sensor usage.
+Index Terms—Optimization and Optimal Control, Multi-Robot
+Sytems, Motion and Path Planning, Stochastic Dynamic Games
+I. Introduction
+Multi-robot systems must often make decisions under pro-
+cess and sensing uncertainty. When each robot in such a
+system has a different objective, the resulting decision problem
+can be formulated as a stochastic dynamic game whose Nash
+equilibria are challenging to compute. Moreover, resource
+constraints often limit robots’ ability to communicate and
+exchange measurements with one another. For example, the
+NASA Cooperative Autonomous Distributed Robotic Explo-
+ration (CADRE) mission [1] consists of a group of small
+rovers which must coordinate their movements autonomously
+to map the lunar surface, while satisfying a tight energy budget
+that limits communication.
+Motivated by communication-constrained missions such as
+CADRE, we study stochastic dynamic games in which robots
+cannot exchange measurements, estimates, or realized controls
+online. Instead, each robot must rely on its own noisy obser-
+vations to estimate the joint state and determine its control
+actions. We refer to this knowledge pattern as decentralized
+estimation and decision-making, as illustrated in Fig. 1.
+T. Qiu, F. Fotiadis, U. Topcu, and D. Fridovich-Keil are with the Oden
+Institute for Computational Engineering and Sciences, The University of Texas
+at Austin, TX, 78712, USA. (Email: {tianyuqiu, ffotiadis, utopcu,
+dfk}@utexas.edu).
+Fig. 1. Multi-robot planning under individual observations with no communi-
+cation. Robots share dynamics models, precomputed policies, and estimators
+before deployment but do not exchange measurements, estimates, or realized
+controls during execution. Each robot i ∈{1, 2, 3} receives an individual sensor
+observation, forms a private estimate of the joint state of the multi-robot
+system ˆxi
+t, and computes control ui
+t. Since state estimates are private, each
+robot can only predict others’ control inputs using its own estimate ˆxi
+t. This
+results in a mismatch between predicted and realized joint controls, making
+the planning problem challenging.
+This setting presents two challenges. First, decentralized
+estimation couples control and estimation: each robot acts
+on its own state estimate, while the resulting joint actions
+affect the physical state and future estimation errors of every
+robot. Feedback design must therefore account for the un-
+certainty induced by individual observations. Second, limited
+sensing resources prevent each robot from using all available
+observation groups. At each stage, each robot must select
+measurement blocks that support its control decisions, as
+omitting observations changes its estimation errors and can
+affect the costs incurred by all robots.
+We address these challenges in N-robot general-sum linear-
+quadratic Gaussian (LQG) games with decentralized estima-
+tion. Building on the sparse-estimation framework of Qiu et
+al. [2], which uses fixed deterministic feedback policies, we
+incorporate estimation-error moments into policy computa-
+tion and apply policy-dependent regularization for subsequent
+sparse estimation.
+Our contributions are:
+1) Analytical robot cost characterization and affine
+feedback Nash conditions. We derive a quadratic ex-
+pression for each robot’s expected cost under affine
+feedback policies and linear estimators. Based on the
+cost characterization, we derive first-order necessary
+conditions and a sufficient condition for local feedback
+arXiv:2611.36620v1  [cs.RO]  26 Nov 2026
+
+
+2
+Nash equilibrium within the affine policy class under a
+set of fixed linear state estimators.
+2) Iterative control–estimation optimization. We develop
+an alternating optimization framework for affine Nash
+policy computation and stepwise minimum-variance es-
+timation, and evaluate satisfaction of the policy station-
+arity equations using numerical residuals.
+3) Policy-adaptive sparse estimation. To reduce sen-
+sor use while preserving important measurements for
+decision-making, we adopt the group-lasso estimator
+structure of Qiu et al. [2]. Sparse measurement selection
+is guided by the computed feedback policies and is
+evaluated with those policies fixed. We evaluate the
+trade-off between robot cost and sensor use with this
+cost characterization introduced above.
+4) Extension to nonlinear games and robotic systems.
+We extend the computation to smooth nonlinear games
+and evaluate it on CADRE-inspired planar formation
+and navigation, drone formation, and manipulation tasks,
+together with a two-Jackal navigation demonstration.
+Across the tested configurations, our method reduces
+mean realized cost by up to 40.0% and improves task-
+specific metrics by up to 52.7% relative to deterministic
+Nash baselines. With the dense feedback policy held
+fixed, policy-adaptive sparse estimation achieves a trade-
+off of up to 79.2% fewer measurement blocks for a 4.2%
+increase in analytical cost relative to dense estimation.
+II. Related Work
+Existing work on planning under noise mostly considers 1)
+single-agent problems (Sec. II-A), which do not involve strate-
+gic interactions among robots, or 2) stochastic games with
+shared observations and a common state estimate (Sec. II-B),
+which do not account for the mismatch among agents’ private
+estimates considered here. In terms of sparse sensing, existing
+methods typically select measurements to improve estimation
+accuracy or a shared control objective; the closely related
+decentralized game framework of Qiu et al. [2] instead uses
+fixed feedback policies computed from a deterministic game.
+Our work accounts for private estimation uncertainty in feed-
+back policy computation and subsequently uses the resulting
+policies to guide sparse measurement selection. The following
+subsections compare these information structures and sensing
+objectives.
+A. Single-Agent LQG
+Classical linear-quadratic Gaussian (LQG) control for
+single-agent systems [3], [4] admits a separation principle
+that permits independent controller and estimator design: the
+optimal feedback gain is the deterministic linear-quadratic
+regulator (LQR) gain, and the optimal linear estimator is the
+Kalman filter. However, this separation principle need not hold
+in decentralized information settings [5]. In our game, decen-
+tralized information takes the form of individual observations.
+Specifically, each agent updates a private estimate of the joint
+system’s state, and its estimate-dependent action affects the
+state and the other agents’ estimation errors.
+B. Stochastic Games with Shared Belief
+A common approach to stochastic dynamic games under
+process and sensing uncertainty is to formulate strategies using
+common information or shared belief states [6]–[8]. Specif-
+ically, when agents have access to common observations,
+uncertainty can be represented by a shared belief propagated
+through a common filtering recursion, such as a Kalman or
+extended Kalman filter. However, maintaining such shared
+beliefs generally relies on common observations or publicly
+available signals, which may be limited in communication-
+constrained robotic systems.
+Related linear-quadratic (LQ) game formulations assume
+control sharing or other publicly observed signals that support
+common belief updates
+[9], [10]. Under decentralized esti-
+mation, by contrast, each agent maintains an individual state
+estimate from private observations.
+C. Stochastic Games with Partial Information
+Prior work studies general-sum asymmetric-information
+games through structured perfect Bayesian equilibria, using
+public information or observed actions to correct beliefs about
+other agents [11]–[13]. Forward-backward and best-response
+methods have also been developed for LQG games with
+partial and asymmetric observations [14], [15], but the cited
+formulations focus on two-agent zero-sum games.
+Our formulation allows N agents with general-sum objec-
+tives, where each agent maintains a private estimate of the
+joint state without exchanging observations or realized controls
+online. For fixed linear estimators, we derive stationarity
+conditions for affine feedback policies and establish a sufficient
+condition for local Nash equilibrium within this policy class.
+D. Sparse Sensing for Resource-Aware Multi-Robot Coordi-
+nation
+Sparse sensor selection and control-sensing co-design seek
+to balance sensing resources against estimation accuracy or
+control performance [16]–[19]. In multi-robot systems, related
+approaches address sensing and communication constraints
+through selective routing of observations [20], periodic coor-
+dination of sensing and motion [21], and decentralized active
+perception with intermittent exchange of planning information
+[22]. These approaches manage limited sensing and commu-
+nication resources to support estimation and coordination, but
+do not directly address the coupling between feedback policies
+and private state estimation in stochastic dynamic games.
+More closely related to our work, Qiu et al. [2] combine
+decentralized group-lasso estimation with fixed feedback Nash
+policies computed from a deterministic LQ game [23]. In
+contrast, we account for estimation uncertainty when com-
+puting feedback policies, alternating backward policy updates
+with forward minimum-variance estimator updates. Following
+[2], we hold the resulting policies fixed and apply policy-
+adaptive group-lasso regularization that favors measurement
+groups associated with stronger feedback dependence. We
+evaluate the resulting trade-off between sensing resource use
+and expected game cost.
+
+
+3
+E. Iterative LQ (iLQ) Methods
+Differential
+dynamic
+programming
+[24]
+and
+iterative
+LQR [25] solve nonlinear optimal-control problems through
+local approximations; iterative LQ game solvers extend this
+idea to multi-agent objectives [26], [27], while belief-space
+methods account for state uncertainty [8]. We use this local ap-
+proximation technique to extend the affine control–estimation
+computation to smooth nonlinear stochastic games with indi-
+vidual observations.
+III. Stochastic Dynamic Games with Individual Observations
+A. Stochastic Dynamic Games
+We consider an N-robot discrete-time stochastic dynamic
+game over a finite horizon of length T ∈N. Let [N] B
+{1, . . . , N}. Each robot i ∈[N] has state xi
+t
+∈Rni and
+control input ui
+t ∈Rmi. The state evolves subject to stochastic
+dynamics:
+xi
+t+1 B f i
+t (xi
+t, ui
+t) + wi
+t,
+t ∈[T],
+where f i
+t : Rni × Rmi →Rni is a smooth map and the process
+disturbance wi
+t
+∈Rni is Gaussian, wi
+t
+∼N(0, Wi
+t), with
+covariance Wi
+t ∈Rni×ni ⪰0.
+We write the joint state and joint control for all robots
+as xt B [x1⊤
+t , . . . , xN⊤
+t
+]⊤∈Rn and ut B [u1⊤
+t , . . . , uN⊤
+t
+]⊤∈Rm,
+respectively, where n B PN
+i=1 ni and m B PN
+i=1 mi. Stacking the
+individual dynamics yields the joint evolution model
+xt+1 = ft(xt, ut) + wt,
+where the joint map ft : Rn × Rm →Rn is defined by
+ft(xt, ut) B
+h
+f 1
+t (x1
+t , u1
+t )⊤, . . . , f N
+t (xN
+t , uN
+t )⊤i⊤,
+and the joint process noise wt B [w1⊤
+t , . . . , wN⊤
+t
+]⊤∈Rn
+satisfies
+wt ∼N(0, Wt),
+Wt B blockdiag({Wi
+t}N
+i=1) ∈Rn×n.
+Each robot i seeks to minimize an expected cumulative cost
+Ji. Letting ui B {ui
+t}T
+t=1 denote robot i’s control sequence, the
+problem of robot i is
+min
+ui
+E
+
+T
+X
+t=1
+ℓi
+t(xt, ut) + ℓi
+T+1(xT+1)
+
+|                                {z                                }
+Ji
+,
+(1a)
+s.t. xt+1 = ft(xt, ut) + wt,
+(1b)
+x1 ∼N(¯x1, Σ−
+x,1),
+(1c)
+where ℓi
+t : Rn ×Rm →R are smooth stage costs, ℓi
+T+1 : Rn →R
+is a smooth terminal cost, and the joint initial state x1 follows
+a Gaussian prior distribution (1c) with mean ¯x1 and covariance
+Σ−
+x,1 ⪰0. The stage costs ℓi
+t depend on the joint state and joint
+control, and the terminal costs ℓi
+T+1 depend on the joint state.
+The N instances of (1) are coupled and together constitute a
+stochastic dynamic game.
+B. Decentralized Estimation with Individual Observations
+In practice, each robot i does not, in general, observe the
+full joint state xt. Instead, it receives a partial, noisy individual
+observation yi
+t ∈Rpi generated by
+yi
+t B hi
+t(xt) + vi
+t,
+(2)
+where hi
+t : Rn →Rpi is a smooth observation map and vi
+t ∈Rpi
+is Gaussian observation noise, vi
+t ∼N(0, Vi
+t), with covariance
+Vi
+t ∈Rpi×pi ⪰0. Concatenating all robots’ individual noises
+yields vt B [v1⊤
+t , . . . , vN⊤
+t
+]⊤∈Rp, where p B PN
+i=1 pi and
+vt ∼N(0, Vt),
+Vt B blockdiag({Vi
+t}N
+i=1) ∈Rp×p.
+We assume that the process and observation noises are mutu-
+ally independent across robots and time and are independent
+of the initial state.
+C. Individual Estimation and Feedback Control
+Each robot updates its estimate of the joint state using a
+linear estimator Ki
+t ∈Rn×pi:
+ˆxi
+t B ˆxi−
+t + Ki
+t
+h
+yi
+t −hi
+t(ˆxi−
+t )
+i
+,
+which corrects the state prediction ˆxi−
+t
+using its individual
+observation yi
+t. Robot i then computes its feedback control
+input as
+ui
+t B γi
+t(ˆxi
+t),
+with feedback strategy γi
+t.
+D. Knowledge Pattern
+In this work, we seek a feedback Nash strategy for the
+stochastic dynamic game (1) under individual observations (2).
+The following assumption specifies which quantities are shared
+and which remain private.
+Assumption 1 (Knowledge pattern). At each stage t ∈[T],
+robots have the following common and private knowledge:
+1) Common knowledge. The robots’ costs Ji, the system
+and observation maps ft, {hi
+t}i∈[N], the noise covariances
+Wt, Vt, and the initial prior (¯x1, Σ−
+x,1) are common knowl-
+edge among all robots.
+2) Private knowledge. Each robot i’s individual observa-
+tion yi
+t, together with the estimate ˆxi
+t and the control ui
+t
+computed from it, is private and is not communicated
+among robots.
+3) Policies
+and
+estimators.
+The
+feedback
+strategies
+{γi
+t}i∈[N] and linear estimators K are optimized from this
+common knowledge and are shared among all robots.
+To predict its next state estimate ˆxi−
+t+1 using (1b), robot i
+needs the joint control ut, including the other robots’ actual
+control inputs. However, ut is not available since robots do
+not communicate. The realized joint control stacks inputs
+computed from the robots’ different private estimates. There-
+fore, we adopt the following prediction approximation: robot
+i substitutes its own estimate ˆxi
+t for the other robots’ estimates
+
+
+4
+Public Model
+Publicly Computed Gain
+Private Signal
+Physical / latent signal
+Agent 
+Agent 
+Decentralized
+Observation
+Decentralized
+Estimation
+Feedback
+Affine Policy
+Idealized
+Update
+Agent 
+Agent 
+Joint State Evolution
+Fig. 2.
+Knowledge pattern and information flow under decentralized estimation. Each robot i receives an individual observation yi
+t, forms an individual
+estimate ˆxi
+t, and applies an affine feedback policy, producing an imputed joint input ˆui
+t. The model and the offline-computed policies (Γt, αt) and estimators
+{Ki
+t} are public; yi
+t, ˆxi
+t, and ˆui
+t remain private. Robot i forms the next prior state estimate ˆxi−
+t+1 with ˆui
+t, while the stacked realized controls jointly advance the
+state to xt+1, which couples the feedback policies and estimators through the closed-loop state and estimation-error dynamics.
+ˆxj
+t (j , i). We summarize this as the following first-order self-
+projecting belief assumption, which has also been used in [2],
+[8], [14]:
+Assumption 2 (First-order self-projecting beliefs). Robot i
+assumes that every other robot j , i forms the same estimate
+of the joint state as robot i, i.e., robot i imputes ˆxj
+t ←ˆxi
+t.
+Robot i then estimates the other robots’ control inputs based
+on this assumption, i.e.,
+ˆuij
+t B γ j
+t (ˆxi
+t),
+ˆui
+t B γt(ˆxi
+t),
+where γt(·) B [γ1
+t (·)⊤, . . . , γN
+t (·)⊤]⊤is the map from joint
+state to feedback control inputs. Fig. 2 illustrates this process.
+The joint control predicted from robot i’s estimate generally
+differs from the realized joint control, as shown in Fig. 1. This
+information structure creates a mismatch between each robot’s
+estimate of the joint input ˆui
+t and the realized joint input ut, and
+thus makes the search for an equilibrium substantially more
+challenging.
+E. Feedback Nash Equilibrium
+With the knowledge pattern of Assumption 1, we seek
+a local feedback Nash equilibrium of (1). Collect robot i’s
+stagewise strategies into γi B {γi
+t}T
+t=1, the joint profile into
+γ B {γi}i∈[N], and the other robots’ stage-t strategies into
+γ−i
+t
+B {γ j
+t } j,i. The expected cost Ji(γ) is determined by the
+closed-loop trajectories induced via (1b).
+Definition 1 (Local feedback Nash equilibria). Let Gi
+t be robot
+i’s admissible feedback-policy space at stage t, equipped with
+a metric di
+t. A strategy profile γ⋆is a local feedback Nash
+equilibrium if, for every robot i ∈[N], stage t ∈[T], and past
+strategy profile γ1:t−1, there exists ε > 0 such that
+Ji(γ1:t−1, γ⋆
+t:T) ≤Ji(γ1:t−1, γi
+t, γ−i⋆
+t
+, γ⋆
+t+1:T)
+for every γi
+t ∈Gi
+t satisfying di
+t(γi
+t, γi⋆
+t ) < ε. Here γa:b denotes
+the collection of all robots’ strategies over stages a through
+b. Thus, no robot can reduce its expected cost through a
+sufficiently small unilateral change in its stage-t feedback
+policy, with the other robots’ policies and all continuation
+policies fixed.
+Feedback Nash equilibria are well studied under perfect-
+state feedback [28] and under shared observations [8]. Under
+Assumption 1, finding closed-form solutions remains an open
+problem; the next section develops a computational procedure
+for this setting.
+Remark 1 (Affine policy restriction). Though we define the
+feedback Nash equilibrium for arbitrary feedback maps from
+estimates to controls, we emphasize that it is fundamentally
+intractable to find a closed-loop solution without any pre-
+sumption about the policy class to the best of our knowledge.
+Therefore, throughout the remainder of the paper, we restrict
+each robot to an affine policy to solve the stochastic game
+with individual observations. This is motivated by the fact that
+the optimal policy for a single-agent LQG problem and an
+equilibrium policy for a deterministic LQ game belong to the
+affine class (though for these two problems we do not need to
+impose this policy restriction).
+F. Problem Statement
+Following Remark 1, we seek local feedback Nash policies
+in the affine policy class for stochastic dynamic games with
+individual observations. Each robot applies a policy that is
+affine in its joint-state estimate ˆxi
+t:
+ui
+t = γi
+t(ˆxi
+t) = −Γi
+tˆxi
+t −αi
+t.
+(3)
+Here Γi
+t ∈Rmi×n is robot i’s feedback gain and αi
+t ∈Rmi is its
+affine offset. We stack the gains Γt and affine terms αt as
+Γt B
+h
+Γ1⊤
+t
+· · ·
+ΓN⊤
+t
+i⊤,
+αt B
+h
+α1⊤
+t
+· · ·
+αN⊤
+t
+i⊤,
+so that Γi
+t is the i-th block row of Γt, and αi
+t is the i-th
+block of αt. We write (Γ, α) B (Γ1:T, α1:T) for these sequences
+
+
+5
+over the horizon, and K B {Ki
+1:T+1}i∈[N] for the estimation-
+gain sequences. For a single stage t, we write (Γt, αt) and
+{Ki
+t}. Our objective now is to find local affine feedback Nash
+strategies (Γ, α) and estimators K that minimize the trace
+of each robot’s stepwise estimation covariance. The gains K
+determine the recursive estimates ˆxi
+t, and (Γ, α) map these
+estimates to the realized controls through ui
+t = −Γi
+tˆxi
+t−αi
+t. Thus,
+we optimize a parameterized class of observation-dependent
+control strategies for (1).
+In Sec. IV-D, we further sparsify K to permit selected
+measurement groups to be dropped while holding the feedback
+policies fixed, and evaluate the resulting change in expected
+game cost. The policy and estimation gains are computed
+offline and shared before deployment, while observations,
+estimates, and realized controls remain private online.
+IV. Computation of Affine Feedback Nash Strategies
+A. Linear-Quadratic Setup
+Following relevant works [2], [14], we begin with the affine-
+quadratic specialization of (1)-(2), and subsequently extend to
+general nonlinear stochastic games in Sec. IV-E. In this setting,
+robot i’s stage and terminal costs, the joint dynamics, and the
+individual observation models are
+ℓi
+t(xt, ut) = 1
+2x⊤
+t Qi
+txt + qi⊤
+t xt + 1
+2u⊤
+t Ri
+tut + ri⊤
+t ut + ℓi
+const,t,
+ℓi
+T+1(xT+1) = 1
+2x⊤
+T+1Qi
+T+1xT+1 + qi⊤
+T+1xT+1 + ℓi
+const,T+1,
+xt+1 = Atxt + Btut + fconst,t + wt,
+yi
+t = Ci
+txt + hi
+const,t + vi
+t,
+where Qi
+t ⪰0, Ri
+t ≻0, and the residuals ℓi
+const,t, fconst,t, and
+hi
+const,t are known stagewise constants. Partition the joint input
+matrix by robot as
+Bt B
+h
+B1
+t
+· · ·
+BN
+t
+i
+∈Rn×m,
+Bi
+t ∈Rn×mi.
+The block Bi
+t maps robot i’s input into the joint-state dynamics.
+B. Affine Strategies and System Evolution
+Using the affine policies and gain notation defined in
+Sec. III-F, we now derive the joint state and estimation-
+error dynamics. Write ei
+t B xt −ˆxi
+t, et B [e1⊤
+t , . . . , eN⊤
+t
+]⊤,
+Σi
+t B Cov(ei
+t), and Σt B Cov(et). Under Assumption 2, robot i
+imputes the joint input as
+ˆui
+t = −Γtˆxi
+t −αt = −Γt(xt −ei
+t) −αt,
+(4)
+and ui
+t is the i-th block of ˆui
+t. The actual joint control is the
+concatenation of privately computed inputs, i.e.,
+ut =
+N
+X
+i=1
+Πi ˆui
+t = −αt −Γtxt +
+N
+X
+i=1
+ΠiΓtei
+t,
+(5)
+where Πi ∈Rm×m embeds robot i’s input into the stacked
+ut: it is block diagonal with Imi in the (i, i) block and zeros
+elsewhere. The joint state therefore evolves as
+xt+1 = (At −BtΓt)xt +
+N
+X
+i=1
+BtΠiΓtei
+t −Btαt + fconst,t + wt.
+(6)
+Each robot predicts the next state using the imputed joint input
+ˆui
+t and corrects that prediction using its private innovation:
+ˆxi−
+t+1 = Atˆxi
+t + Bt ˆui
+t + fconst,t,
+(7a)
+ˆxi
+t+1 = ˆxi−
+t+1 + Ki
+t+1
+h
+yi
+t+1 −Ci
+t+1ˆxi−
+t+1 −hi
+const,t+1
+i
+= ˆxi−
+t+1 + Ki
+t+1
+h
+Ci
+t+1(xt+1 −ˆxi−
+t+1) + vi
+t+1
+i
+.
+(7b)
+Below, Sec. IV-D develops both dense minimum-variance
+and sparse alternatives for the linear estimation gain Ki
+t.
+Subtracting (7) from (6) yields the following error recursion
+for each robot i, in which the terms multiplied by Bt capture
+the mismatch between realized and imputed joint controls:
+ei−
+t+1 = Atei
+t + Bt
+
+N
+X
+j=1
+ΠjΓtej
+t −Γtei
+t
++ wt,
+(8a)
+ei
+t+1 = ei−
+t+1 −Ki
+t+1
+
+Ci
+t+1ei−
+t+1 + vi
+t+1
+
+.
+(8b)
+The mismatch due to imputation couples the robots’ estimation
+errors, so their cross-covariances must be propagated jointly.
+C. Affine Nash Strategy via Dynamic Programming
+To solve for the affine Nash strategy, we first introduce the
+augmented state zt B [x⊤
+t , e⊤
+t ]⊤and the augmented noise ωt B
+[w⊤
+t , v⊤
+t+1]⊤∼N(0, Ωt), where Ωt = diag{Wt, Vt+1}. Index the
+N +1 blocks of zt by 0, 1, . . . , N, with block 0 equal to xt and
+block i equal to ei
+t. Each Ei ∈Rn×(N+1)n has In in block i and
+0n×n elsewhere.
+E0 B Ex B
+h
+In
+0
+· · ·
+0
+i
+,
+Ei B
+h
+0
+· · ·
+0
+In
+0
+· · ·
+0
+i
+,
+i ∈[N].
+The matrices Ei act as selectors with xt = E0zt and ei
+t = Eizt.
+Set
+Dab B Ea −Eb
+(9)
+for indices a, b ∈{0} ∪[N] (a , b). It follows that
+ˆxi
+t = xt −ei
+t = D0izt,
+ej
+t −eℓ
+t = Djℓzt.
+The affine strategies (3) then become
+ui
+t = −Γi
+tˆxi
+t −αi
+t = −Γi
+tD0izt −αi
+t,
+ut = −αt −
+N
+X
+j=1
+ΠjΓtD0 jzt = −Γz,tzt −αt,
+(10)
+Here Γz,t B PN
+j=1 ΠjΓtD0 j is the joint feedback gain matrix
+for the augmented state zt. Substituting (10) into the linear
+dynamics and the prior/posterior error recursions (6)-(8) and
+stacking the rows yields the closed-loop augmented dynamics
+zt+1 =
+
+F0,t +
+N
+X
+j=1
+L j0,tΓ j
+t D0 j +
+N
+X
+j=1
+N
+X
+ℓ=1
+ℓ, j
+L jℓ,tΓj
+t Djℓ
+
+|                                                  {z                                                  }
+Az,t
+zt
++ E⊤
+0 (fconst,t −Btαt) + Kω,t+1ωt,
+(11)
+where we reuse the already-defined input blocks Bj
+t and write
+
+
+6
+F0,t B E⊤
+0 AtE0 +
+N
+X
+j=1
+E⊤
+j (I −K j
+t+1C j
+t+1)AtE j,
+Lj0,t B −E⊤
+0 Bj
+t ,
+Ljℓ,t B E⊤
+ℓ(I −Kℓ
+t+1Cℓ
+t+1)Bj
+t
+(ℓ, j),
+Kω,t+1 B
+
+I
+I −K1
+t+1C1
+t+1
+−K1
+t+1
+...
+...
+I −KN
+t+1CN
+t+1
+−KN
+t+1
+
+.
+We define robot i’s cost-to-go on the augmented state by
+Ji
+t(zt) B E
+
+T
+X
+τ=t
+ℓi
+τ(xτ, uτ) + ℓi
+T+1(xT+1)
+ zt
+.
+Proposition 1. For any sequences (Γ, α) and K, and for every
+robot i ∈[N] and every stage t ∈[T + 1], robot i’s cost-to-go
+is quadratic in zt,
+Ji
+t(zt) = 1
+2z⊤
+t Pi
+tzt + pi⊤
+t zt + 1
+2ci
+t,
+(12)
+where Pi
+t, pi
+t, ci
+t are computed backward in time, starting from
+the terminal values
+Pi
+T+1 = E⊤
+0 Qi
+T+1E0, pi
+T+1 = E⊤
+0 qi
+T+1, ci
+T+1 = 2ℓi
+const,T+1,
+and, for t = T, . . . , 1,
+Pi
+t = E⊤
+0 Qi
+tE0 + Γ⊤
+z,tRi
+tΓz,t + A⊤
+z,tPi
+t+1Az,t,
+pi
+t = E⊤
+0 qi
+t + Γ⊤
+z,t(Ri
+tαt −ri
+t)
++ A⊤
+z,t
+h
+Pi
+t+1E⊤
+0 ( fconst,t −Btαt) + pi
+t+1
+i
+,
+ci
+t = (Ri
+tαt −2ri
+t)⊤αt + 2ℓi
+const,t + ci
+t+1 + tr(K⊤
+ω,t+1Pi
+t+1Kω,t+1Ωt)
++
+h
+( fconst,t −Btαt)⊤E0Pi
+t+1 + 2pi⊤
+t+1
+i
+E⊤
+0 (fconst,t −Btαt).
+(13)
+Proof. See Appendix A-A.
+□
+We use the quadratic cost expression in Proposition 1
+to derive first-order necessary conditions for affine-policy
+stationarity, which eventually leads to the computation of
+an equilibrium strategy. To this end, we derive first-order
+stationarity conditions for the unconditional expected cost
+¯Ji
+t = E[Ji
+t(zt)] with respect to robot i’s affine gains (Γi
+t, αi
+t).
+We write
+µt B E[zt], Σz,t B Cov(zt), Ξt B E[ztz⊤
+t ] = Σz,t + µtµ⊤
+t . (14)
+Then, it follows that
+¯Ji
+t B E[Ji
+t(zt)] = 1
+2 tr(Pi
+tΞt) + pi⊤
+t µt + 1
+2ci
+t
+(15)
+is robot i’s unconditional expected cost, depending on (µt, Ξt).
+The moments evolve under (11) by
+µt+1 = Az,tµt + E⊤
+0 (fconst,t −Btαt),
+Σz,t+1 = Az,tΣz,tA⊤
+z,t + Kω,t+1ΩtK⊤
+ω,t+1.
+(16)
+With every predictor initialized at the prior mean ¯x1 and the
+stage-1 observation yi
+1 update applied, the initial moments are
+µ1 = [¯x⊤
+1 , 0⊤
+Nn]⊤,
+Ξ1 = Σz,1 + µ1µ⊤
+1 ,
+and the blocks of Cov(z1) are
+Cov(x1) = Σ−
+x,1,
+Cov(x1, ei
+1) = Σ−
+x,1(I −Ki
+1Ci
+1)⊤,
+Cov(ei
+1, ej
+1) = (I −Ki
+1Ci
+1)Σ−
+x,1 · (I −K j
+1C j
+1)⊤+ δi jKi
+1Vi
+1Ki⊤
+1 .
+Here δi j is the Kronecker delta (taking the value 1 when i = j
+and 0 otherwise). These blocks initialize the forward moment
+recursion. The stagewise first-order conditions are as follows.
+Theorem 1 (First-order Nash conditions for affine strategies).
+Let (Γ, α) be a local feedback Nash equilibrium in the affine
+policy class per Definition 1. Then,
+Mt(µt, Ξt)
+
+vec(Γ1
+t )
+...
+vec(ΓN
+t )
+αt
+
+|     {z     }
+gt(Γt,αt)
+= νt(µt, Ξt), t ∈[T].
+(17)
+Here Mt(µt, Ξt), νt(µt, Ξt) have the following block structure:
+Mt(µt, Ξt) =
+" Ht(Ξt)
+−Yt(µt)
+−Gt(µt)
+Zt
+#
+,
+νt(µt, Ξt) =
+"bt(µt, Ξt)
+βt(µt)
+#
+,
+with blocks partitioned by robot as follows:
+Ht(Ξt) = (Hik,t)N
+i,k=1,
+Yt(µt) = (Yik,t)N
+i,k=1,
+Gt(µt) = (Gik,t)N
+i,k=1,
+Zt = (Zik,t)N
+i,k=1,
+bt(µt, Ξt) =
+h
+b⊤
+1,t
+· · ·
+b⊤
+N,t
+i⊤,
+βt(µt) =
+h
+β⊤
+1,t
+· · ·
+β⊤
+N,t
+i⊤.
+The block-row index i identifies the robot whose stationarity
+equation is formed. The block-column index k identifies the
+robot whose control gain vec(Γk
+t ) or offset αk
+t multiplies that
+coefficient block. The explicit block expressions are given in
+(31) in Appendix A-B. Equations (17) are first-order stationar-
+ity conditions for the affine policies in (3). A solution defines
+a local equilibrium under the conditions of Corollary 1 that
+follows.
+Proof. See Appendix A-B.
+□
+Corollary 1 (Local Nash equilibrium in the affine class). Let
+(Γ⋆, α⋆, K⋆) be a candidate affine-policy and estimator triple,
+and let (µ⋆
+t , Ξ⋆
+t ) be the mean and second moment of zt under
+the closed-loop of that same triple, via (16) from the prior (1c).
+Suppose (Γ⋆, α⋆) solves (17) at every stage t when the linear
+system is evaluated at (µ⋆
+t , Ξ⋆
+t ) and at {Ki⋆
+t+1}. If, at every (i, t),
+the Hessian of
+¯Ji
+t with respect to robot i’s own (Γi
+t, αi
+t) is
+positive definite, then the profile γ⋆with γi⋆
+t (ˆxi
+t) = −Γi⋆
+t ˆxi
+t−αi⋆
+t
+is a local feedback Nash equilibrium in the affine class (3).
+Proof. See Appendix A-C.
+□
+Note that the stationarity conditions (17) in Theorem 1 rely
+on the estimator K and the moments (µt, Ξt) of the augmented
+state zt. However, the forward propagation of these moments
+(µt, Ξt) depends on the policy parameters (Γ, α), which are
+updated backward in time via dynamic programming. The
+opposing recursion directions prevent a direct simultaneous
+solve of (Γ, α) and (µt, Ξt). We propose Algorithm 1, which it-
+eratively optimizes (Γ, α) (Line 9) and updates (µt, Ξt) (Line 5)
+under fixed K. The optimized (Γ, α) then satisfy the stationarity
+condition (17) and are consistent with the induced moments
+of the augmented state zt upon convergence of Algorithm 1.
+
+
+7
+Algorithm 1 Offline iterative optimization of (Γ, α) and (µ, Ξ)
+1: Initialize: set (Γ, α) ←(Γinit, αinit).
+2: while convergence criterion (24) and early stopping crite-
+rion is not satisfied do
+3:
+Forward (µ, Ξ): initialize from (¯x1, Σ−
+x,1) and the stage-1
+measurement update under K1.
+4:
+for t = 1, . . . , T do
+5:
+Propagate µt+1, Σz,t+1 by (16) and form Ξt+1 by (14).
+6:
+end for
+7:
+Backward (Γ, α): freeze {(µt, Ξt)}T
+t=1 and K; set Pi
+T+1 =
+E⊤
+0 Qi
+T+1E0, pi
+T+1 = E⊤
+0 qi
+T+1, ci
+T+1 = 2ℓi
+const,T+1.
+8:
+for t = T, . . . , 1 do
+9:
+Solve (17) for (Γt, αt) and update the cost-to-go
+coefficients (Pi
+t, pi
+t, ci
+t) using (13).
+10:
+end for
+11: end while
+12: return (Γ, α) and {(µt, Ξt)}.
+D. Decentralized Sparse Estimation Design
+The iterative procedure in Algorithm 1 treats the estimator
+K as given. We follow the estimator design approach of Qiu
+et al. [2] to reduce measurement usage.
+We first derive the stepwise minimum-variance dense gain.
+Recall the stacked error et
+=
+[e1⊤
+t , . . . , eN⊤
+t
+]⊤and write
+Σt = Cov(et). Stacking (8) as in [2] gives the joint covariance
+recursion used to design K:
+Σ−
+t+1 = (At + Bt)Σt(At + Bt)⊤+ 1N×N ⊗Wt,
+(18a)
+Σt+1 = (INn −Kt+1)Σ−
+t+1(INn −Kt+1)⊤+ Kt+1Vt+1K⊤
+t+1,
+(18b)
+with
+At = blockdiag({At −BtΓt}N
+i=1), Bt =
+
+BtΠ1Γt
+· · ·
+BtΠNΓt
+...
+...
+...
+BtΠ1Γt
+· · ·
+BtΠNΓt
+
+,
+Kt+1 = blockdiag({Ki
+t+1Ci
+t+1}N
+i=1), Kt+1 = blockdiag({Ki
+t+1}N
+i=1).
+Given Σt, the next posterior covariance depends on Γt and Kt+1.
+Let Σi−
+t B Cov(ei−
+t ) denote the i-th diagonal n × n block of the
+stacked prior Σ−
+t . The posterior covariance of robot i is
+Σi
+t = (I −Ki
+tCi
+t)Σi−
+t (I −Ki
+tCi
+t)⊤+ Ki
+tVi
+t Ki⊤
+t .
+(19)
+Setting ∂tr(Σi
+t)/∂Ki
+t = 0 yields the stepwise linear minimum-
+variance (Kalman) gain of the assumed predictor [2], [29]
+Ki⋆
+t
+= Σi−
+t Ci⊤
+t (Ci
+tΣi−
+t Ci⊤
+t + Vi
+t)−1.
+(20)
+At a fixed stage and prior, each Ki⋆
+t
+is computed indepen-
+dently. The prior Σi−
+t
+depends on Γ through (18a), and the
+cost-to-go of Proposition 1 depends on K through (11), so the
+control and estimation designs remain coupled.
+1) Sparse Group-Lasso Gains: The dense gain (20) gen-
+erally processes every available measurement. When sensing
+resources are limited, we instead design a gain K whose
+sensor blocks can be set to zero. Algorithm 1 computes the
+affine policy associated with whichever K is given. Since
+Proposition 1 evaluates expected cost for any K, the sparse
+design can also be compared with the dense Kalman choice
+to quantify the change in expected cost for using fewer sensors.
+We
+assume
+that
+robot
+i’s
+observation
+yi
+t
+is
+assem-
+bled from Pi sensing groups and can be partitioned as
+yi
+t = [yi1⊤
+t
+, . . . , yiPi⊤
+t
+]⊤. Correspondingly, we partition the es-
+timation gain into block columns Ki
+t = [Ki
+t[1], · · · , Ki
+t[Pi]],
+where Ki
+t[ρ] multiplies the innovation associated with sen-
+sor ρ. In the common inter-robot sensing case, each block
+corresponds to robot i’s observation of a particular robot j, so
+sparsity directly determines which robots are observed.
+For a fixed prior covariance Σi−
+t , the unconstrained stepwise
+minimum-variance gain is given by (20). This gain generally
+uses every sensor group. We therefore seek a sparse approxi-
+mation that balances fidelity to the Kalman normal equations
+against a group penalty on the sensor blocks:
+min
+Ki
+t
+Ki
+t
+
+Ci
+tΣi−
+t Ci⊤
+t + Vi
+t
+
+−Σi−
+t Ci⊤
+t
+
+2
+F
+|                                    {z                                    }
+LEstimation
++
+X
+ρ∈[Pi]
+λiρ
+t
+Ki
+t[ρ]
+F
+|               {z               }
+LSparsity
+,
+(21)
+for all i ∈[N] and t ∈[T +1]. Here ∥·∥F denotes the Frobenius
+norm and λiρ
+t ≥0 is the regularization weight for sensor ρ. The
+least-squares term penalizes deviations from the dense Kalman
+normal equations, while the group penalty promotes solutions
+with fewer active measurement groups. A larger value of
+λiρ
+t
+promotes more aggressive sparsification; smaller values
+retain more measurements and more closely approximate the
+dense estimator. Qiu et al. [2] establish the convexity of the
+group-lasso problem (21). We solve it using the fast iterative
+shrinkage-thresholding algorithm (FISTA) [30].
+The continuous group-lasso solution shrinks block norms
+rather than making a binary sensing decision. In practice,
+robot i ultimately either uses or omits sensor group ρ (omitting
+yiρ
+t is equivalent to zeroing Ki
+t[ρ]). Following [2], we apply a
+ratio threshold rth ∈(0, 1] and apply the corrective reset
+Ki
+t[ρ] =
+
+Ki⋆
+t [ρ],
+∥Ki
+t[ρ]∥F ≥rth∥Ki⋆
+t [ρ]∥F,
+[reset]
+0,
+otherwise.
+[zero-out]
+(22)
+Each retained block is restored to its corresponding dense
+Kalman block (“reset”), and blocks whose norms fall below
+the threshold are discarded (“zero-out”). We adopt this hard
+sparsification to provide on/off sensing decisions while limit-
+ing soft attenuation of retained sensors. A sufficient condition
+under which the reset is triggered as the estimation-error
+covariance grows is provided in [2].
+When sparsity decisions correspond to which robots to
+observe (inter-robot sensing, where observation blocks are
+partitioned by robots), the weights λi j
+t
+should reflect how
+strongly robot i’s control depends on robot j’s state. That
+dependence is encoded in the feedback block Γi
+t[j]. Following
+Qiu et al. [2], we use the policy-adaptive regularization
+λi j
+t+1 :=
+L1
+∥Γi
+t[j]∥F + L2
+,
+λi j
+1 :=
+L1
+∥Γi
+1[j]∥F + L2
+,
+(23)
+where L1, L2 > 0 are tuning parameters. Large ∥Γi
+t[j]∥F yields a
+small penalty, so strategically important observations are more
+likely to be retained. As the feedback-block norm approaches
+zero, the penalty approaches λ = L1
+L2 . A constant (static) weight
+λi j
+t ≡λ is recovered as the special case in which adaptation is
+disabled.
+
+
+8
+Algorithm 2 Offline iterative optimization of (Γ, α) and K
+1: Set (Γ, α) ←(Γinit, αinit) and K to the corresponding
+stepwise minimum-variance gains (20).
+2: while convergence criterion (25) and early stopping crite-
+rion is not satisfied do
+3:
+Policy Update: at the current K, optimize (Γ, α) through
+Algorithm 1.
+4:
+Estimator Update: given the new (Γ, α), for t
+=
+1, . . . , T + 1 and each agent i ∈[N], Ki
+t ←(20).
+5: end while
+6: return (Γ, α, K).
+In order to avoid numerical instability, we apply sparse reg-
+ularization only after the dense control-estimation computation
+has terminated, keeping the resulting feedback gains (Γ, α)
+fixed.
+E. Iterative Control–Estimation Optimization
+We compute the dense feedback and estimation gains by
+alternating two steps: update (Γ, α) with K fixed using Algo-
+rithm 1, then update K for the resulting policy using (20). The
+following remark states the conditions satisfied at a fixed point
+of this iteration.
+Remark 2. Consider affine strategies of the form ui
+t = −Γi
+tˆxi
+t −
+αi
+t and linear estimators with gains {Ki
+t}. Let (Γ⋆, α⋆, K⋆)
+induce, via (11)-(18b), the moments {(µ⋆
+t , Ξ⋆
+t )} and prior
+covariances {Σi−⋆
+t
+}. Suppose this triple is a Nash-Kalman triple
+in the following sense:
+1) Control stationarity. For every robot i and stage t,
+the pair (Γi⋆
+t , αi⋆
+t ) is a first-order stationary point of ¯Ji
+t
+with respect to (Γi
+t, αi
+t), given the other robots’ gains,
+the estimation gains {K j⋆}, the cost-to-go coefficients
+induced by (Γ⋆, α⋆, {K j⋆}), and the moments (µ⋆
+t , Ξ⋆
+t ).
+2) Minimum-variance estimation. For every robot i and
+stage t, the gain Ki⋆
+t
+is a stepwise minimum-variance
+estimator for the prior covariance Σi−⋆
+t
+induced by
+(Γ⋆, α⋆, {K j⋆}).
+Then, at every stage t,
+(i) (Γ⋆
+t , α⋆
+t ) solves the coupled system (17) of Theorem 1
+evaluated at (µ⋆
+t , Ξ⋆
+t ) and {Ki⋆
+t+1};
+(ii) each Ki⋆
+t
+satisfies (20) evaluated at Σi−⋆
+t
+.
+In particular, any local Nash equilibrium of the affine-strategy
+game (Corollary 1) in which estimators are restricted to the
+stepwise minimum-variance class must be a fixed point of
+these two conditions.
+Again, K is optimized forward in time as the robots’
+estimation-error covariances propagate forward, while (Γ, α)
+are optimized backward in time. Following Algorithm 1, we
+propose the iterative optimization of (Γ, α) (Line 3) and K
+(Line 4) in Algorithm 2. The optimized (Γ, α) then satisfy
+the stationarity condition (17) and K satisfies the minimum-
+variance condition (20) upon convergence of Algorithm 2.
+iLQ approximation for nonlinear games. The preceding
+LQ formulation provides a basis for treating nonlinear games.
+Following related literature [8], [26], [27], for general smooth
+nonlinear costs, dynamics, and observation models as in (1)-
+(2), we place the LQ characterization above in an outer itera-
+tive linear-quadratic (iLQ) iteration. At each outer iteration
+we linearize about a nominal trajectory, run Algorithm 2
+on the resulting affine-quadratic game, and then roll out a
+new nominal trajectory using the nonlinear dynamics and
+estimation update. In the perfect-state observation setting,
+fixed points of iLQ algorithms are known to approximately
+satisfy the first-order conditions associated with feedback Nash
+equilibria [8], [26], [27].
+Let {˜xt}T+1
+t=1 and {˜ut}T
+t=1 be nominal state and control trajec-
+tories satisfying ˜xt+1 = ft(˜xt, ˜ut). We approximate the costs,
+dynamics, and observations about these trajectories by the
+following affine-quadratic model:
+ℓi
+t(xt, ut) ≈1
+2x⊤
+t Qi
+txt + qi⊤
+t xt + 1
+2u⊤
+t Ri
+tut + ri⊤
+t ut
++ ℓi
+t(˜xt, ˜ut) + 1
+2 ˜x⊤
+t Qi
+t˜xt −ℓi⊤
+x,t˜xt + 1
+2 ˜u⊤
+t Ri
+t ˜ut −ℓi⊤
+u,t ˜ut
+|                                                         {z                                                         }
+ℓi
+const,t
+,
+ft(xt, ut) ≈Atxt + Btut + ft(˜xt, ˜ut) −At˜xt −Bt ˜ut
+|                      {z                      }
+fconst,t
+,
+hi
+t(xt) ≈Ci
+txt + hi
+t(˜xt) −Ci
+t ˜xt
+|         {z         }
+hi
+const,t
+,
+where
+Qi
+t B ℓi
+xx,t, qi
+t B ℓi
+x,t −ℓi
+xx,t˜xt, Ri
+t B ℓi
+uu,t, ri
+t B ℓi
+u,t −ℓi
+uu,t ˜ut,
+At B f ⊤
+x,t, Bt B f ⊤
+u,t,
+Ci
+t B hi⊤
+x,t,
+and ℓi
+xx,t, ℓi
+x,t, ℓi
+uu,t, ℓi
+u,t, fx,t, fu,t, hi
+x,t denote the Hessians and
+gradients of ℓi
+t, ft, and hi
+t evaluated at the nominal state ˜xt
+and control ˜ut.
+Algorithm 3 summarizes the combination of iterative opti-
+mization and iLQ approximation for nonlinear games. From
+the task reference (˜xref, ˜uref), a deterministic iLQ Nash solve
+produces (˜xdet, ˜udet, Γdet, αdet). The outer iteration then lin-
+earizes about the current nominal trajectory, runs Algorithm 2
+on that local affine-quadratic game, and rolls out a new
+nominal trajectory on the nonlinear dynamics.
+Convergence criteria. For the numerical iterations, we set
+ϵALT = ϵiLQ = 10−2 as the stopping tolerances for the control-
+estimation and outer iLQ iterations. The successive-iterate
+residuals are
+dΓ B
+1
+NT
+T
+X
+t=1
+∥Γnew
+t
+−Γold
+t ∥F,
+dα B
+1
+NT
+T
+X
+t=1
+∥αnew
+t
+−αold
+t ∥2,
+dK B
+1
+N(T + 1)
+T+1
+X
+t=1
+v
+u
+t N
+X
+i=1
+∥Ki,new
+t
+−Ki,old
+t
+∥2
+F,
+and, for the outer iLQ iteration,
+dx B
+1
+N(T + 1)
+T+1
+X
+t=1
+∥˜xnew
+t
+−˜xold
+t ∥2, du B
+1
+NT
+T
+X
+t=1
+∥˜unew
+t
+−˜uold
+t ∥2.
+Using the successive-iterate changes above, we consider the
+inner policy-moment iteration converged when
+max{dΓ, dα} < ϵALT,
+(24)
+
+
+9
+Algorithm 3 Iterative LQ approximation for Algorithm 2 in
+nonlinear games
+1: Deterministic iLQ Nash Initialization: using (˜xref, ˜uref),
+solve the nonlinear game by iterative LQ approximation
+to obtain (˜xdet, ˜udet, Γdet, αdet).
+2: Set (˜x, ˜u, Γ, α) ←(˜xdet, ˜udet, Γdet, αdet).
+3: while convergence criterion (26) and early stopping crite-
+rion is not satisfied do
+4:
+Linearization: Based on (˜x, ˜u), form the LQ data
+{Qi
+t, qi
+t, Ri
+t, ri
+t, At, Bt,Ci
+t, fconst,t, hi
+const,t} and the terminal
+quadratic {Qi
+T+1, qi
+T+1}.
+5:
+Policy-Estimator Update: run Algorithm 2 from (Γ, α)
+to obtain (Γ, α, K).
+6:
+Rollout: apply ui
+t = −Γi
+tˆxt −αi
+t on the nonlinear plant
+from the prior ˆx−
+t to obtain a new nominal (˜x, ˜u).
+7: end while
+8: return (Γ, α, K).
+Algorithm 4 Online deployment of the policy and estimator
+1: for t = 1, . . . , T do
+2:
+for i = 1, . . . , N do
+3:
+Estimation: ˆxi
+t ←ˆxi−
+t + Ki
+t
+h
+yi
+t −hi
+t(ˆxi−
+t )
+i
+.
+4:
+Control Computation: ui
+t ←−Γi
+tˆxi
+t −αi
+t.
+5:
+State Prediction: ˆxi−
+t+1 ←ft(ˆxi
+t, ˆui
+t).
+6:
+end for
+7:
+State Update: xt+1 ←ft(xt, ut) + wt.
+8: end for
+9: for i = 1, . . . , N do
+10:
+Estimation: ˆxi
+T+1 ←ˆxi−
+T+1 + Ki
+T+1
+h
+yi
+T+1 −hi
+T+1(ˆxi−
+T+1)
+i
+.
+11: end for
+the control-estimation iteration converged when
+max{dΓ, dα, dK} < ϵALT,
+(25)
+and the outer iLQ iteration converged when
+max{dx, du} < ϵiLQ.
+(26)
+Early-stopping criteria. In the inner iteration of Algorithm 1,
+if either dΓ or dα increases relative to the preceding step, we
+reject the candidate and return the last accepted triple (Γ, α, K).
+In the control-estimation iteration (Algorithm 2), we instead
+evaluate the mean coupled-control stationarity residual defined
+as follows:
+R B
+1
+NT
+T
+X
+t=1
+N
+X
+i=1
+Mt(µt, Ξt)gt(Γt, αt) −νt(µt, Ξt)
+i
+2 .
+(27)
+Here [·]i selects the rows associated with robot i’s feedback
+gain Γi
+t and affine term αi
+t. A candidate is rejected if R
+increases.
+In Section V, we will show that the convergence and
+early-stopping criteria are effective for (Γ, α) to satisfy the
+stationarity condition of (17) across robot tasks.
+Online deployment. Algorithm 4 summarizes online deploy-
+ment of the computed feedback policy and estimator.
+In summary, we propose an iterative control-estimation op-
+timization framework for the stochastic game with individual
+observations that computes a feedback Nash strategy (Γ, α) and
+a minimum-variance estimator K. We evaluate the optimized
+(Γ, α, K) across various multi-robot tasks in Section V.
+V. Experiments
+A. Evaluation Setup
+We evaluate the method from Sec. IV on four example
+multi-robot tasks: planar formation, navigation, drone forma-
+tion, and manipulation (Fig. 3), using dense and sparse esti-
+mators. In dense estimator experiments, we evaluate the joint
+control-estimation design proposed in Algorithm 2 (and Al-
+gorithm 3 for settings with nonlinear dynamics/observations,
+and/or nonquadratic objectives). In sparse estimator exper-
+iments, we evaluate robot performance using the policy-
+adaptive sparse estimator optimized through (21). For each
+task, we conduct Monte Carlo simulations with 100 trials,
+where the random seeds are the same across methods. We also
+evaluate our proposed method in robot hardware validation
+experiments to validate its capability of real-time control and
+estimation of multi-robot systems.
+B. Simulation Tasks
+1) Planar Formation: The planar formation task is inspired
+by the NASA CADRE mission [1] discussed in Sec. I. A
+leading robot tracks a reference path and two following robots
+maintain desired displacements relative to the leader and one
+another.
+Dynamics and cost. We evaluate linear double-integrator (DI)
+and nonlinear unicycle (UC) dynamical models with sampling
+interval ∆t = 0.1 s. Let si
+p,t = [si
+p,x,t, si
+p,y,t]⊤be position and
+si
+v,t = [si
+v,x,t, si
+v,y,t]⊤be Cartesian velocity in the DI model.
+The robot state is xi
+t = [(si
+p,t)⊤, (si
+v,t)⊤]⊤, and the control
+ui
+t = [ai
+x,t, ai
+y,t]⊤is Cartesian acceleration. Its dynamics are
+si
+p,t+1 = si
+p,t + ∆t si
+v,t + 1
+2∆t2ui
+t + wi
+p,t,
+si
+v,t+1 = si
+v,t + ∆t ui
+t + wi
+v,t.
+(DI-Dynamics)
+In the UC model, the robot state xi
+t = [(si
+p,t)⊤, ψi
+t, si
+t]⊤contains
+position, heading angle ψi
+t, and forward speed si
+t. The control
+ui
+t = [ζi
+t, ai
+t]⊤contains heading rate ζi
+t and forward acceleration
+ai
+t. The dynamics are
+si
+p,t+1 = si
+p,t + ∆t si
+t
+h
+cos ψi
+t
+sin ψi
+t
+i⊤+ wi
+p,t,
+ψi
+t+1 = ψi
+t + ∆t ζi
+t + wi
+ψ,t,
+si
+t+1 = si
+t + ∆t ai
+t + wi
+s,t.
+(UC-Dynamics)
+The reference path for Robot 1 (R1) and desired displacements
+between robots are
+sp,t,ref = 5
+h
+cos((t −1)∆t/3)
+sin((t −1)∆t)
+i⊤,
+d21 =
+"−0.5
+−0.5
+#
+, d31 =
+" 0.5
+−0.5
+#
+, d23 =
+"−1
+0
+#
+, d ji = −di j.
+Each robot’s running cost and terminal cost are quadratic:
+
+
+10
+ℓ1
+t = κ1⊤
+t
+·
+h
+∥s1
+p,t −sp,t,ref∥2
+2
+∥u1
+t ∥2
+2
+i⊤,
+ℓ1
+T+1 = κ1
+T+1 · ∥s1
+p,T+1 −sp,T+1,ref∥2
+2,
+ℓi
+t = κi⊤
+t ·
+hP
+j,i ∥si
+p,t −s j
+p,t −dij∥2
+2
+∥ui
+t∥2
+2
+i⊤,
+ℓi
+T+1 = κi
+T+1 ·
+X
+j,i
+∥si
+p,T+1 −s j
+p,T+1 −dij∥2
+2,
+i ∈{2, 3}.
+The vectors κi
+t contain the running-cost weights; terminal
+weights are denoted by κi
+T+1 for all tasks and are listed in
+Table I.
+Observation models. We use two observation models: a linear
+identity sensing model (I-Obs) and a nonlinear decentralized
+range-bearing sensing model (D-Obs). Under I-Obs, every
+robot receives an independently corrupted copy of the joint
+state:
+yi
+t = xt + vi
+t.
+(I-Obs.)
+Under D-Obs, robot i receives one four-channel block per
+robot. Set ∆sij
+p,t = sj
+p,t −si
+p,t for j , i and ∆si0
+p,t = −si
+p,t for
+the self block’s link to the fixed origin. The range and global
+bearing of either link are
+ρi j
+t = ∥∆si j
+p,t∥2, φi j
+t = atan2(∆sij
+p,y,t, ∆sij
+p,x,t), j ∈{0, . . . , 3} \ {i}.
+With hij
+t,DI denoting the block associated with target j, the D-
+Obs model for DI dynamics is
+yi
+t = hi
+t,DI(xt) + vi
+t,
+hii
+t,DI = [ρi0
+t , φi0
+t , si
+v,x,t, si
+v,y,t]⊤,
+(Self Obs.)
+hij
+t,DI = [ρij
+t , φi j
+t , sj
+v,x,t, sj
+v,y,t]⊤,
+j , i.
+(Inter-robot Obs.)
+For UC dynamics, the observation model is
+φij
+body,t = wrap(φij
+t −ψi
+t),
+yi
+t = hi
+t,UC(xt) + vi
+t,
+hii
+t,UC = [ρi0
+t , φi0
+body,t, ψi
+t, si
+t]⊤,
+(Self Obs.)
+hi j
+t,UC = [ρi j
+t , φi j
+body,t, ψj
+t , sj
+t ]⊤,
+j , i.
+(Inter-robot Obs.)
+Noise scales with distance. In practice, observation uncer-
+tainty often increases with sensing distance. We therefore
+introduce the following noise covariance scaling pattern for
+D-Obs:
+σij
+t
+2 = σ2
+0 +
+
+anoise · ∥si
+p,t −s j
+p,t∥2
+2 ,
+where anoise determines how quickly observation noise grows
+with distance ∥si
+p,t −sj
+p,t∥2 between robot i and robot j. For
+I-Obs, the standard deviation of process noise and observation
+noise remain constant as σ0.
+2) Navigation: Three robots track intersecting reference
+paths while penalizing proximity. Navigation tasks use the
+same DI and UC dynamics and the same I-Obs and D-Obs
+models as planar formation. With si
+p,t,ref denoting robot i’s
+reference, its nonlinear running cost and terminal cost are
+ℓi
+t = κi⊤
+t ·
+
+∥si
+p,t −si
+p,t,ref∥2
+2
+P
+j,i
+1
+∥si
+p,t−sj
+p,t∥2
+2+δ
+∥ui
+t∥2
+2
+⊤
+,
+ℓi
+T+1 = κi⊤
+T+1
+
+∥si
+p,T+1 −si
+p,T+1,ref∥2
+2
+P
+j,i
+1
+∥si
+p,T+1−sj
+p,T+1∥2
+2+δ
+⊤
+.
+3) Drone Formation: Three identical quadrotors follow
+separate strands of a triple helix and form a rotating triangle
+as they advance through 3-D space. Each drone tracks its
+assigned path while maintaining the desired relative displace-
+ments to the other two drones.
+Dynamics and cost. For each drone i, let
+xi
+t =
+h
+(si
+p,t)⊤
+(ηi
+t)⊤
+(si
+v,t)⊤
+(ϖi
+t)⊤i⊤∈R12,
+ui
+t =
+h
+ui
+1,t
+ui
+2,t
+ui
+3,t
+ui
+4,t
+i⊤,
+where si
+p,t and si
+v,t are world-frame position and velocity, ηi
+t =
+[ϕi
+t, θi
+t, ψi
+t]⊤contains the ZYX Euler angles, ϖi
+t is body angular
+velocity, and ui
+k,t is rotor k’s thrust deviation from hover. We
+use rigid-body quadrotor dynamics in ZYX Euler coordinates,
+with thrust along the body z axis and rotor-generated body
+torques [31]:
+˙si
+p,t = si
+v,t,
+˙si
+v,t = −ge3 + mqg + 1⊤ui
+t
+mq
+R(ηi
+t)e3,
+˙ηi
+t = TEuler(ηi
+t)ϖi
+t,
+˙ϖi
+t = I−1
+body
+
+τ(ui
+t) −ϖi
+t × Ibodyϖi
+t
+
+.
+The matrix Ibody is the inertia tensor about the center of mass
+expressed in body coordinates; I−1
+body denotes its matrix inverse.
+e3 = [0, 0, 1]⊤is the upward unit vector in the world frame,
+1 ∈R4 is the all-ones vector, R(ηi
+t) is the ZYX body-to-world
+rotation, and TEuler(ηi
+t) maps body rates to Euler-angle rates.
+The torque mixing map is
+τ(ui
+t) =
+
+l · (ui
+2,t −ui
+4,t)
+l · (ui
+3,t −ui
+1,t)
+ζ · (ui
+1,t −ui
+2,t + ui
+3,t −ui
+4,t)
+,
+with arm length l and yaw torque-thrust ratio ζ. We use
+mq = 1 kg, g = 9.81 m/s2, l = 0.20 m, ζ = 0.02 m and
+Ibody = diag(0.005, 0.005, 0.009) kg · m2. We integrate the con-
+tinuous dynamics using fourth-order Runge–Kutta (RK4) in-
+tegration following [31], and add process noise after the step:
+xi
+t+1 = RK4∆t(xi
+t, ui
+t) + wi
+t,
+∆t = 0.05 s.
+The reference path is a +x-oriented triple helix that lasts 12 s
+(T = 240), advances at 1 m/s, has a radius of 3 m and a
+center altitude of 4.5 m, and completes two turns. With phase
+ϑt = (2π/6)(t −1)∆t and δi = 2π(i−1)/3, each robot tracks its
+own strand for t ∈[T + 1]:
+si
+p,t,ref =
+h
+(t −1)∆t
+3 cos(ϑt + δi)
+4.5 + 3 sin(ϑt + δi)
+i⊤.
+Each drone also maintains the desired relative displacements
+to the other two drones:
+ℓi
+t = κi⊤
+t ·
+
+∥si
+p,t −si
+p,t,ref∥2
+2
+P
+j,i ∥si
+p,t −s j
+p,t −(si
+p,t,ref −s j
+p,t,ref)∥2
+2
+∥ui
+t∥2
+2
+,
+ℓi
+T+1 = κi⊤
+T+1 ·
+
+∥si
+p,T+1 −si
+p,T+1,ref∥2
+2
+P
+j,i ∥si
+p,T+1 −s j
+p,T+1 −(si
+p,T+1,ref −s j
+p,T+1,ref)∥2
+2
+.
+Observation model. Each drone observes an independently
+corrupted copy of the 36-dimensional joint state under the
+identity (I-Obs) model.
+
+
+11
+4) Manipulation: Two Franka Panda robots, each with
+seven actuated degrees of freedom, face each other in the
+MuJoCo [32] simulator. They grasp opposite ends of a rigid
+rod and coordinate a 90◦rotation about the vertical axis,
+moving the rod from alignment with +y to alignment with
++x. Each robot tracks its assigned end-effector pose while
+maintaining the desired displacement between the grippers
+under individual noisy observations.
+Dynamics and cost. Each robot follows nonlinear joint dy-
+namics. For robot i, ξi
+t ∈R7 is the vector of actuated joint
+angles, ˙ξi
+t ∈R7 is the joint-velocity vector, and ui
+t ∈R7 is the
+commanded joint-torque vector. Thus xi
+t = [(ξi
+t)⊤, (˙ξi
+t)⊤]⊤∈R14
+evolves as follows:
+xi
+t+1 = fMJ
+ xi
+t, ui
+t + τbias(xi
+t) + wi
+t,
+∆t = 0.05 s,
+where fMJ denotes one nonlinear MuJoCo step and τbias
+compensates the simulated joint bias forces. The iLQ solver
+uses a finite-difference linearization of this discrete-time map
+about each nominal state and control. The horizon is 4 s
+(T = 80).
+Let si
+p,t = si
+p(ξi
+t) and Ri
+t = Ri(ξi
+t) be the end-effector
+position and orientation obtained from forward kinematics.
+The reference position si
+p,t,ref is the desired rod-end position,
+si
+p,t is the end-effector position, Ri
+t,des is the desired palm-
+down grasp orientation, and erot(Ri
+t, Ri
+t,des) is their rotation-
+vector error. For j , i, define ∆sij
+p,t,ref = sj
+p,t,ref −si
+p,t,ref. Arm i’s
+running and terminal costs are
+ℓi
+t = κi⊤
+t ·
+
+∥si
+p,t −si
+p,t,ref∥2
+2
+∥erot(Ri
+t, Ri
+t,des)∥2
+2
+(sj
+p,t −si
+p,t) −∆sij
+p,t,ref
+
+2
+2
+∥ui
+t∥2
+2
+
+,
+ℓi
+T+1 = κi⊤
+T+1 ·
+
+∥si
+p,T+1 −si
+p,T+1,ref∥2
+2
+∥erot(Ri
+T+1, Ri
+T+1,des)∥2
+2
+(sj
+p,T+1 −si
+p,T+1) −∆sij
+p,T+1,ref
+
+2
+2
+
+.
+Observation model. Each arm observes an independently
+corrupted copy of the 28-dimensional joint state under the
+identity (I-Obs) model.
+C. Evaluation Metrics
+1) Robot Cost: We compute analytical expected costs from
+(15) and evaluate realized performance using 100 Monte Carlo
+rollouts with realized states and controls.1 We normalize the
+total cost by the number of time-steps T + 1, and report
+both costs per robot in the task and the average across
+robots. For games with nonlinear dynamics, observations, or
+costs, analytical costs are evaluated on the corresponding iLQ
+approximation, while realized costs use nonlinear rollouts and
+the original costs.
+1Robot cost is an empirical performance metric for these general-sum
+examples; it does not measure equilibrium quality or benefit to every robot.
+2) Stationarity Residual: We measure how closely each
+each computed policy and its associated estimators satisfy the
+coupled affine-control stationarity equation (17), using (27).
+Each policy uses its own saved estimation gains, induced
+moments, and backward cost-to-go coefficients. For nonlinear
+tasks, we evaluate the local LQ model formed at the nominal
+trajectory used in the iLQ iteration that produced its reported
+control gains, including the deterministic baseline’s control
+solve. We propagate µt and Ξt analytically on that fixed model
+using the specified noise covariances.
+3) Task-specific Metrics: For planar formation, drone for-
+mation, and manipulation rollouts, each robot’s task metric is
+the root-mean-square error:
+RMSEi =
+
+1
+T + 1
+T+1
+X
+t=1
+ε2
+t,i
+
+1/2
+,
+ε2
+t,1 = ∥s1
+p,t −sp,t,ref∥2
+2,
+(Planar formation – Leader)
+ε2
+t,i =
+1
+N −1
+X
+j,i
+∥si
+p,t −s j
+p,t −di j∥2
+2,
+(Planar formation – Follower)
+ε2
+t,i = ∥si
+p,t −si
+p,t,ref∥2
+2.
+(Drone formation and manipulation)
+Navigation instead uses the minimum pairwise separation over
+the rollout,
+dmin = min
+t∈[T+1] min
+i< j ∥si
+p,t −s j
+p,t∥2.
+We plot baseline-minus-ours gaps in Fig. 6 so that positive
+values indicate favorable relative performance for our meth-
+ods.2
+D. Dense Estimation Simulations
+We first report the results for the dense estimation sim-
+ulations. We compare our proposed joint control-estimation
+design with the baseline using the metrics in Sec. V-C.
+These simulations evaluate control stationarity, robot cost,
+and task-specific performance under minimum-variance esti-
+mation.
+Baseline. The baseline combines deterministic LQ (iLQ) feed-
+back Nash policies with stepwise minimum-variance estima-
+tors computed for that fixed policy, as in [2].
+Runtime analysis. We ran the offline solver on an AMD
+Ryzen 9 7950X workstation (16 cores, 32 hardware threads,
+approximately 125 GiB RAM). For planar formation tasks,
+each iteration of Algorithm 1 takes 0.95 s. For navigation tasks,
+each iteration of Algorithm 1 takes 0.30 s. For drone formation
+tasks, each iteration of Algorithm 1 takes 7.30 s. For manipu-
+lation tasks, each iteration takes 1.13 s. For planar formation
+and navigation tasks, optimization time is proportional to the
+game horizon T (188 vs. 60). Nonlinear dynamics slow down
+optimization greatly in drone formation due to the additional
+outer iLQ iterations required in Algorithm 3. Such slowdown
+is less severe in manipulation tasks than drone formation tasks
+2In navigation tasks, we use ours-minus-baseline for the gap in minimum
+distance to preserve the interpretation of positive values.
+
+
+12
+-6
+-4
+-2
+0
+2
+4
+6
+x [m]
+-6
+-4
+-2
+0
+2
+4
+y [m]
+0
+1
+2
+3
+4
+x [m]
+0
+1
+2
+3
+4
+y [m]
+0
+5
+10
+x [m]
+-2.5
+0.0
+2.5
+y [m]
+2.5
+5.0
+7.5
+z [m]
+-0.15
+0.00
+0.15
+x [m]
+-0.15
+0.00
+0.15
+y [m]
+0.15
+0.30
+z [m]
+(a) Planar Formation
+(b) Navigation
+(c) Drone Formation
+(d) Manipulation
+Reference path
+Robot 1
+Robot 2
+Robot 3
+Initial
+Current point
+Fig. 3.
+Illustrations of the four multi-robot tasks: planar formation, navigation, drone formation, and manipulation. The left image in each panel shows a
+snapshot from the MuJoCo [32] simulator and the right image plots the robot trajectories.
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+10
+−6
+10
+−4
+10
+−2
+Stationarity Residual ℛ
+Observation noise
+Process noise
+Planar Formation
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+10
+−7
+10
+−5
+10
+−3
+Observation noise
+Process noise
+Navigation
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+10
+−7
+10
+−6
+10
+−5
+10
+−4
+Observation noise
+Process noise
+Drone Formation
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+10
+−4
+10
+−2
+10
+0
+Observation noise
+Process noise
+Manipulation
+DI-I
+DI-D
+UC-I
+UC-D
+Drone Formation
+Manipulation
+Ours
+Baseline
+Fig. 4. Stationarity residual R across noise levels, dynamics, and observation models (solid curves: our proposed method; dashed curves: baseline).
+as the MuJoCo [32] simulator provides a built-in linearized
+dynamics for robot arms, which speeds up optimization.
+How closely do the computed policies satisfy the stationar-
+ity equations? Figure 4 shows that the joint design generally
+reduces the coupled-control stationarity residual compared to
+the baseline. This reveals that the deterministic-policy baseline
+does not generally satisfy the coupled-control stationarity
+equations evaluated here, while the proposed design yields
+orders-of-magnitude smaller final residuals (27) in the tested
+cases.
+How
+does
+performance
+vary
+across
+noise
+scales?
+For
+each
+task,
+we
+scale
+the
+process
+and
+observation
+noise
+standard
+deviations
+by
+factors
+χw
+and
+χv,
+re-
+spectively. We evaluate both methods’ performance under
+(χw, χv) ∈{(1, 1), (1, 2), (1, 4), (2, 1)}. At each noise level, the
+policy and estimators are re-optimized since the covariance
+varies. Our method outperforms the baseline in all tasks with
+all models at every noise level. In most tasks, we observe an
+increasing mean performance gap as the process or observation
+noise increases, indicating that the mean improvement is larger
+in high-noise scenarios.
+E. Sparse Estimator Simulations
+We next investigate how reducing the number of sensor
+observations affects robot cost and whether policy-adaptive
+regularization improves this trade-off.
+Setup and baselines. For each task, we compute the dense
+policy at nominal noise, (χw, χv)
+=
+(1, 1), and hold its
+feedback gains (Γ, α) fixed throughout the sparse comparison.
+We compare the policy-adaptive group-lasso estimator in (23)
+with static group-lasso regularization at two fixed values of
+λ and with dense minimum-variance estimation. All sparse
+estimator designs apply group-lasso regularization followed by
+corrective reset with rth = 0.2. Figure 7 reports average ana-
+
+
+13
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+0.0
+0.5
+1.0
+Normalized Robot Cost Gap
+Observation noise
+Process noise
+Planar Formation
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+0.05
+0.10
+0.15
+Observation noise
+Process noise
+Navigation
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+0.00
+0.05
+0.10
+0.15
+Observation noise
+Process noise
+Drone Formation
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+0.0
+0.2
+0.4
+Observation noise
+Process noise
+Manipulation
+DI-I
+DI-D
+UC-I
+UC-D
+Drone Formation
+Manipulation
+IQR
+Median
+Mean
+Analytical
+R1
+R2
+R3
+Fig. 5. Analytical and realized robot-cost gaps, normalized over horizon T + 1, across the tested noise levels (baseline minus our proposed method; positive
+values favor ours). Diamond markers with different fills show the mean performance gap for each robot. The square markers show the analytical cost gap
+averaged over robots. The circle markers show the realized cost gap averaged over robots and 100 Monte Carlo rollouts. Boxes show the interquartile range
+(IQR) of the rollout cost gaps.
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+0.000
+0.005
+Task-specific Metric Gap [m]
+Observation noise
+Process noise
+Planar Formation
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+0.0
+0.2
+0.4
+Observation noise
+Process noise
+Navigation
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+0.000
+0.002
+0.004
+Observation noise
+Process noise
+Drone Formation
+χw =1
+χv =4
+χw =1
+χv =2
+χw =1
+χv =1
+χw =2
+χv =1
+0.00
+0.01
+0.02
+Observation noise
+Process noise
+Manipulation
+DI-I
+DI-D
+UC-I
+UC-D
+Drone Formation
+Manipulation
+IQR
+Median
+Mean
+R1
+R2
+R3
+Fig. 6. Realized task-specific metric gap between our method and the baseline at different noise levels (positive values favor our proposed method). Marker
+styles match Fig. 5.
+lytical costs over robots; Fig. 8 shows the retained blocks and
+estimation-error covariance traces over time for the navigation
+task with the DI-D model.
+How many observation blocks does the sparse estimator
+retain? Figure 7 shows that sparse estimation can substantially
+reduce observation use while preserving much of the dense
+design’s performance. For DI-I planar formation, adaptive
+regularization retains 64.0% of observation blocks while in-
+creasing analytical cost from 2.129 to 2.185. More aggressive
+sparsification generally incurs a larger cost. For example, in
+drone formation, increasing the static weight from 0.0001 to
+0.001 reduces usage from 69.0% to 18.5%, while cost rises
+from 0.099 to 0.248.
+Does policy adaptation improve the cost–usage trade-off?
+At comparable sensor usage, policy-adaptive regularization
+can outperform static regularization. In DI-D navigation, both
+adaptive regularization and static λ = 0.05 retain 18.6%
+of observation blocks, but their analytical costs are 0.592
+and 0.657, respectively. In manipulation, adaptive L1 = 0.02
+reduces usage from 34.9% to 31.2% and cost from 4.585 to
+2.032 relative to static λ = 0.005. The trade-off remains sen-
+sitive to the regularization setting: for UC-I planar formation,
+adaptation reduces usage from 82.9% to 38.9% relative to
+static λ = 0.01, with a small cost increase from 5.068 to 5.206.
+How does adaptation change observation selection? Fig-
+ure 8 examines DI-D navigation in more detail. Static λ = 0.01
+retains about 49% of observation blocks for each robot;
+increasing λ to 0.05 reduces usage to 18–19% and produces
+larger covariance peaks. The adaptive estimator assigns dif-
+ferent observation schedules to the robots, retaining 17.5%,
+17.5%, and 20.8% for robots 1–3, respectively. Its covariance
+traces are not uniformly lower than those of the strongly
+regularized static estimator, yet its robot cost is lower at the
+same mean usage. This comparison illustrates the value of
+selecting observations according to their influence on feedback
+decisions.
+F. Robot Hardware Demonstration
+We implemented our proposed method as a Robot Operating
+System (ROS) package and deployed it on two Clearpath
+Jackals (UC dynamics) for the navigation task described in
+Sec. V-B2, with ∆t = 0.2 s and T = 50 (Fig. 9). Offline
+optimization averaged 1.67 s per iteration of Algorithm 1 on
+a Dell Latitude 5420 with an Intel Core i7-1185G7 and 15
+GiB of RAM. A Vicon system supplies the joint state used to
+construct an independently noise-corrupted I-Obs stream for
+each robot. Optimization for both robots run on the laptop;
+each uses its own observation stream and private estimate.
+
+
+14
+25
+50
+75
+100
+Mean usage (%)
+10
+0
+10
+1
+Normalized Analytical Cost
+Planar Formation
+25
+50
+75
+100
+Mean usage (%)
+0.5
+0.6
+Navigation
+25
+50
+75
+100
+Mean usage (%)
+0.1
+0.2
+Drone Formation
+50
+75
+100
+Mean usage (%)
+2
+4
+Manipulation
+DI-I
+DI-D
+UC-I
+UC-D
+Drone Formation
+Manipulation
+Dense
+Static, lower λ
+Static, higher λ
+Adaptive (single setting)
+Adaptive, lower L1
+Adaptive, higher L1
+Fig. 7. Analytical robot cost versus mean sensor-block usage for dense estimation, two static regularization levels, and policy-adaptive regularization. Sensor-
+block usage is the fraction of activated sensor-blocks over all sensor-blocks over the horizon (cf. Fig. 8). The drone formation and manipulation panels each
+show two adaptive settings. Solid lines connect the dense design to static designs, while dashed lines connect the dense design to adaptive designs; lower and
+farther left indicate a better cost-usage trade-off.
+3
+2
+1
+Sensor
+usage
+49%
+λ = 0.01
+3
+2
+1
+18%
+λ = 0.05
+3
+2
+1
+17%
+Adapt
+0.0
+0.1
+0.2
+tr(Σ1
+t )
+0.0
+0.4
+0.8
+0.0
+0.5
+1.0
+3
+2
+1
+Sensor
+usage
+49%
+3
+2
+1
+19%
+3
+2
+1
+17%
+0.0
+0.1
+0.2
+tr(Σ2
+t )
+0.0
+0.4
+0.8
+0.0
+0.5
+1.0
+3
+2
+1
+Sensor
+usage
+49%
+3
+2
+1
+19%
+3
+2
+1
+21%
+0
+20
+40
+60
+Time step
+0.0
+0.1
+0.2
+tr(Σ3
+t )
+0
+20
+40
+60
+Time step
+0.0
+0.4
+0.8
+0
+20
+40
+60
+Time step
+0.0
+0.3
+0.6
+R1
+R2
+R3
+Unmeasured
+Measured
+Sparse
+Dense
+Fig. 8.
+Sensor-block selection and estimation-error covariance in the decentralized double-integrator navigation model (DI-D). Columns compare static
+λ = 0.01, static λ = 0.05, and policy-adaptive regularization; rows correspond to the three robots. In each row, the upper strip marks observed blocks in white
+and omitted blocks in black over time, with mean block usage shown at the right. The lower plot shows the trace of that robot’s estimation-error covariance
+for the sparse estimator (solid) and dense estimator (dashed). Stronger sparsification lowers usage while increasing estimation uncertainty.
+The laptop sends the resulting commands to the two Jackals
+at 5 Hz.
+Our method reduces each robot’s cost from 1.239 to
+0.409 (normalized over the time horizon) and increases min-
+imum separation from 0.290 m to 0.894 m. This validates our
+method’s advantage over the baseline in both reducing robot
+cost and improving navigation performance.
+VI. Conclusion
+Motivated by the challenge of multi-robot coordination
+in communication-restricted environments, we proposed an
+iterative control and estimation optimization framework to find
+affine feedback Nash policies and corresponding minimum-
+variance estimators for linear-quadratic stochastic dynamic
+games with individual noisy sensor observations. We extended
+this framework to nonlinear setups using iLQ approximation.
+To reduce sensor usage, we applied the policy-adaptive group-
+lasso estimator of Qiu et al. [2] that provides a tunable
+trade-off between robot cost and observation use. Across four
+multi-robot simulation tasks, the proposed method reduces
+stationarity residuals and robot costs relative to deterministic
+Nash baselines. Future work will investigate more challenging
+scenarios such as stress test in larger-scale robot systems with
+more aggressively nonlinear dynamics and measurements.
+
+
+15
+−2
+−1
+0
+1
+2
+x [m]
+−1
+0
+1
+y [m]
+Robot 1
+Robot 2
+t = 1.6 s
+Robot 1
+Robot 2
+t = 3.6 s
+Robot 1
+Robot 2
+t = 5.6 s
+Robot 1
+Robot 2
+t = 8.6 s
+(a) Robot trajectories
+(b) Trajectory snapshots of our method
+Robot 1
+Robot 2
+Ours
+Baseline
+Fig. 9. Navigation with two Clearpath Jackals. (a) Plotted robot trajectories (solid: ours, dashed: baseline). (b) Time-stamped snapshots of the robots executing
+the proposed controller and estimator.
+Appendix A
+Proofs of the Main Results
+A. Proof of Proposition 1
+Proof. We prove this by backward induction on τ. For τ =
+T + 1:
+Ji
+T+1(zT+1) = E
+"1
+2x⊤
+T+1Qi
+T+1xT+1 + qi⊤
+T+1xT+1 + ℓi
+const,T+1
+ zT+1
+#
+= 1
+2z⊤
+T+1E⊤
+0 Qi
+T+1E0zT+1 + qi⊤
+T+1E0zT+1 + ℓi
+const,T+1,
+i.e., Pi
+T+1 = E⊤
+0 Qi
+T+1E0, pi
+T+1 = E⊤
+0 qi
+T+1, and ci
+T+1 = 2ℓi
+const,T+1.
+Suppose Ji
+τ(zτ) is quadratic for t + 1 ≤τ ≤T + 1. For τ = t,
+it follows from xt = E0zt and ut = −Γz,tzt −αt that
+Ji
+t(zt) = E
+h
+ℓi
+t(xt, ut) + Ji
+t+1(zt+1)
+ zt
+i
+= 1
+2z⊤
+t E⊤
+0 Qi
+tE0zt + qi⊤
+t E0zt + 1
+2(Γz,tzt + αt)⊤Ri
+t(Γz,tzt + αt)
+−ri⊤
+t (Γz,tzt + αt) + ℓi
+const,t + E
+h
+Ji
+t+1(zt+1)
+ zt
+i
+.
+Substituting (11), we obtain
+E
+h
+Ji
+t+1(zt+1)
+ zt
+i
+= 1
+2z⊤
+t A⊤
+z,tPi
+t+1Az,tzt
++
+h
+(fconst,t −Btαt)⊤E0Pi
+t+1 + pi⊤
+t+1
+i
+Az,tzt
++ 1
+2ci
+t+1 + 1
+2tr(K⊤
+ω,t+1Pi
+t+1Kω,t+1Ωt)
++ 1
+2(fconst,t −Btαt)⊤E0Pi
+t+1E⊤
+0 (fconst,t −Btαt)
++ pi⊤
+t+1E⊤
+0 (fconst,t −Btαt).
+This expression is quadratic with respect to zt. Collecting
+coefficients of zt yields the backward recursion (13), which
+completes the proof.
+□
+B. Proof of Theorem 1
+Proof. Write ⟨X, Y⟩B tr(X⊤Y) and recall
+Γz,t =
+N
+X
+k=1
+ΠkΓtD0k,
+Az,t = F0,t +
+N
+X
+j=1
+Lj0,tΓj
+t D0j +
+N
+X
+j=1
+X
+ℓ,j
+Ljℓ,tΓ j
+t Djℓ.
+With (Pi
+t+1, pi
+t+1, µt, Ξt) held fixed in the backward stage solve,
+the part of ¯Ji
+t in (15) that depends on (Γt, αt) is obtained by
+substituting the recursions in Proposition 1 for (Pi
+t, pi
+t, ci
+t):
+¯Ji
+t = 1
+2 tr(Γ⊤
+z,tRi
+tΓz,tΞt) + µ⊤
+t Γ⊤
+z,t(Ri
+tαt −ri
+t) + 1
+2α⊤
+t Ri
+tαt −ri⊤
+t αt
++ 1
+2 tr(A⊤
+z,tPi
+t+1Az,tΞt)
++
+
+Pi
+t+1E⊤
+0 (fconst,t −Btαt) + pi
+t+1
+⊤Az,tµt
++ 1
+2(fconst,t −Btαt)⊤E0Pi
+t+1E⊤
+0 (fconst,t −Btαt)
++ pi⊤
+t+1E⊤
+0 (fconst,t −Btαt) + (Γt, αt)-independent terms.
+Variation of
+¯Ji
+t with respect to Γi
+t. A variation δΓi
+t induces
+δΓz,t = Πi(δΓi
+t)D0i,
+δAz,t = Li0,t(δΓi
+t)D0i +
+X
+ℓ,i
+Liℓ,t(δΓi
+t)Diℓ.
+i) The stage-control quadratic depends on Γt only through Γz,t.
+Expanding
+Γ⊤
+z,tRi
+tΓz,t =
+N
+X
+j=1
+N
+X
+k=1
+D⊤
+0 jΓ j⊤
+t Ri
+jk,tΓk
+t D0k
+and taking the first variation of 1
+2 tr(Γ⊤
+z,tRi
+tΓz,tΞt) with respect
+to Γi
+t gives
+* N
+X
+k=1
+Ri
+ik,tΓk
+t D0kΞtD⊤
+0i, δΓi
+t
++
+.
+ii) The closed-loop quadratic 1
+2 tr(A⊤
+z,tPi
+t+1Az,tΞt) varies as
+*
+L⊤
+i0,tPi
+t+1Az,tΞtD⊤
+0i +
+X
+ℓ,i
+L⊤
+iℓ,tPi
+t+1Az,tΞtD⊤
+iℓ, δΓi
+t
++
+.
+iii) The mean-dependent cross term µ⊤
+t Γ⊤
+z,t(Ri
+tαt−ri
+t) contributes
+*
+N
+X
+k=1
+Ri
+ik,tαk
+t −ri
+i,t
+µ⊤
+t D⊤
+0i, δΓi
+t
++
+,
+while
+
+Pi
+t+1E⊤
+0 (fconst,t −Btαt) + pi
+t+1
+⊤Az,tµt contributes
+D
+L⊤
+i0,t
+
+Pi
+t+1E⊤
+0 (fconst,t −Btαt) + pi
+t+1
+
+µ⊤
+t D⊤
+0i, δΓi
+t
+E
++
+X
+ℓ,i
+D
+L⊤
+iℓ,t
+
+Pi
+t+1E⊤
+0 (fconst,t −Btαt) + pi
+t+1
+
+µ⊤
+t D⊤
+iℓ, δΓi
+t
+E
+.
+Collecting i)-iii), setting the coefficient of every δΓi
+t to zero,
+and vectorizing with vec(AXB)
+=
+(B⊤⊗A) vec(X) and
+vec(Aαv⊤) = (v ⊗A)α yields the block row in Γi
+t
+X
+k
+Hik,t vec(Γk
+t ) −
+X
+k
+Yik,tαk
+t = bi,t,
+with Hik,t, Yik,t, and bi,t as in (31).
+Variation of
+¯Ji
+t with respect to αi
+t. Proceeding as for Γi
+t, the
+first variation in δαi
+t is
+
+
+16
+*X
+k
+Zik,tαk
+t −
+X
+k
+Gik,t vec(Γk
+t ) −βi,t, δαi
+t
++
+.
+Setting ∇αi
+t ¯Ji
+t = 0 yields the block row in αi
+t
+X
+k
+Zik,tαk
+t −
+X
+k
+Gik,t vec(Γk
+t ) = βi,t,
+with Zik,t, Gik,t, and βi,t as in (31).
+Collecting the coefficients of the two block rows gives the
+explicit expressions
+Hik,t = (D0iΞtD⊤
+0k) ⊗Ri
+ik,t + (D0iΞtD⊤
+0k) ⊗(L⊤
+i0,tPi
+t+1Lk0,t)
++
+X
+ℓ,i
+(D0iΞtD⊤
+kℓ) ⊗(L⊤
+i0,tPi
+t+1Lkℓ,t)
++
+X
+ℓ,i
+(DiℓΞtD⊤
+0k) ⊗(L⊤
+iℓ,tPi
+t+1Lk0,t)
++
+X
+ℓ,i
+X
+r,k
+(DiℓΞtD⊤
+kr) ⊗(L⊤
+iℓ,tPi
+t+1Lkr,t),
+(31a)
+bi,t = −vec
+
+L⊤
+i0,tPi
+t+1F0,tΞtD⊤
+0i
+
+−
+X
+ℓ,i
+vec
+
+L⊤
+iℓ,tPi
+t+1F0,tΞtD⊤
+iℓ
+
+−vec
+
+ri
+i,tµ⊤
+t D⊤
+0i + L⊤
+i0,t
+
+Pi
+t+1E⊤
+0 fconst,t + pi
+t+1
+
+µ⊤
+t D⊤
+0i
++
+X
+ℓ,i
+L⊤
+iℓ,t
+
+Pi
+t+1E⊤
+0 fconst,t + pi
+t+1
+
+µ⊤
+t D⊤
+iℓ
+,
+(31b)
+Yik,t = (D0iµt) ⊗Ri
+ik,t + (D0iµt) ⊗(L⊤
+i0,tPi
+t+1E⊤
+0 Bk
+t )
++
+X
+ℓ,i
+(Diℓµt) ⊗(L⊤
+iℓ,tPi
+t+1E⊤
+0 Bk
+t ),
+(31c)
+Zik,t = Ri
+ik,t + Bi⊤
+t E0Pi
+t+1E⊤
+0 Bk
+t ,
+(31d)
+βi,t = ri
+i,t + Bi⊤
+t E0
+h
+Pi
+t+1(F0,tµt + E⊤
+0 fconst,t) + pi
+t+1
+i
+,
+(31e)
+Gik,t = (D0kµt)⊤⊗Ri
+ik,t + (D0kµt)⊤⊗
+
+Bi⊤
+t E0Pi
+t+1Lk0,t
+
++
+X
+r,k
+(Dkrµt)⊤⊗
+
+Bi⊤
+t E0Pi
+t+1Lkr,t
+
+.
+(31f)
+Coupled linear systems for Γi
+t and αi
+t. Stacking the first-order
+conditions in (Γi
+t, αi
+t) over i ∈[N] yields (17), which completes
+the proof.
+□
+C. Proof of Corollary 1
+Proof. Equation (17) is the stacked first-order condition
+∇(Γi
+t,αi
+t) ¯Ji
+t = 0 for every i. The moments that enter that linear
+system are (µ⋆
+t , Ξ⋆
+t ), the statistics of zt generated by the
+candidate itself through (16); they are held fixed while dif-
+ferentiating ¯Ji
+t in (Γi
+t, αi
+t). Positive definiteness of the Hessian
+with respect to (Γi
+t, αi
+t) is the second-order sufficient condition
+for a strict local minimizer of ¯Ji
+t in (Γi
+t, αi
+t). Hence no agent has
+a profitable local unilateral deviation in the affine class (3).
+□
+Appendix B
+Special Cases for Stochastic Dynamic Games
+A. Single-agent LQG reduction
+Corollary 2 (Single-agent LQG reduction). For N
+= 1
+there is no control-imputation mismatch, so ˆxt is the Kalman
+conditional-mean estimate (E[et | ˆxt] = 0). Write
+Pxx,t+1 B E0Pt+1E⊤
+0 ,
+px,t+1 B E0pt+1,
+(32)
+and assume Rt + B⊤
+t Pxx,t+1Bt is nonsingular. Then (17) re-
+duces to the classical LQG (certainty-equivalent) affine law
+ut = −Γtˆxt −αt with
+Γt = (Rt + B⊤
+t Pxx,t+1Bt)−1B⊤
+t Pxx,t+1At,
+αt = (Rt + B⊤
+t Pxx,t+1Bt)−1 h
+rt + B⊤
+t (Pxx,t+1 fconst,t + px,t+1)
+i
+.
+(33)
+Proof. For N = 1 the only active channel is the estimate
+channel, with L10,t = −E⊤
+0 Bt and D01zt = ˆxt. Moreover,
+F0,t = E⊤
+0 AtE0 on the state block that enters the cost, and
+Γz,tzt = Γtˆxt under ut = −Γz,tzt −αt. The coefficients in (32)
+extract that state block of (Pt+1, pt+1).
+Variation of ¯Jt with respect to αt. From (31), after extracting
+the state block,
+Zt = Rt + B⊤
+t Pxx,t+1Bt,
+βt = rt + B⊤
+t
+ Pxx,t+1 fconst,t + px,t+1
+ ,
+so Ztαt = βt is exactly the second line of (33).
+Variation of ¯Jt with respect to Γt. Since ˆxt is the conditional
+mean, the error et = xt −ˆxt is uncorrelated with ˆxt, so
+Cov(xt, ˆxt) = Cov(ˆxt) and
+D01ΞtD⊤
+01 = E[ˆxtˆx⊤
+t ].
+The variation in i)-ii) of the proof of Theorem 1 therefore
+reduces to
+D
+Rt + B⊤
+t Pxx,t+1Bt
+
+Γt Cov(ˆxt) −B⊤
+t Pxx,t+1At Cov(ˆxt), δΓt
+E
+plus mean-direction residuals involving αt. Substituting the
+solution for αt cancels those residuals and leaves
+
+Rt + B⊤
+t Pxx,t+1Bt
+
+Γt Cov(ˆxt) = B⊤
+t Pxx,t+1At Cov(ˆxt).
+Right cancellation of Cov(ˆxt) yields the first line of (33).
+□
+B. Deterministic LQ game reduction
+Corollary 3 (Deterministic LQ game reduction). Suppose
+the initial state is deterministic and there is no process or
+measurement noise (Σ−
+x,1 = 0, Wt = 0, Vi
+t = 0), so that ei
+t ≡0
+for all i ∈[N]. Write
+Pi
+xx,t+1 B E0Pi
+t+1E⊤
+0 ,
+pi
+x,t+1 B E0pi
+t+1.
+Then, writing
+Ξt = µtµ⊤
+t ,
+(34)
+the Γ block of (17) is determined along the mean trajectory,
+and (17) reduces to the classical deterministic feedback Nash
+equations in both Γt and αt for each i ∈[N]:
+N
+X
+k=1
+
+Ri
+ik,t + Bi⊤
+t Pi
+xx,t+1Bk
+t
+
+Γk
+t = Bi⊤
+t Pi
+xx,t+1At,
+N
+X
+k=1
+
+Ri
+ik,t + Bi⊤
+t Pi
+xx,t+1Bk
+t
+
+αk
+t = ri
+i,t + Bi⊤
+t (Pi
+xx,t+1 fconst,t + pi
+x,t+1).
+(35)
+In particular, ui
+t = −Γi
+txt −αi
+t, the standard full-state determin-
+istic Nash strategy. See Appendix B-B for a detailed proof.
+
+
+17
+Proof. With Wt = 0, Vi
+t = 0, and et ≡0, one has zt = E⊤
+0 xt.
+Every error channel disappears, and the only surviving chan-
+nels are (L j0,t, D0j) with
+Lj0,t = −E⊤
+0 Bj
+t ,
+D0jE⊤
+0 = I,
+F0,t = E⊤
+0 AtE0,
+and the joint map reduces to the full-state law ut = −Γtxt −αt.
+The closed-loop state evolves deterministically, so (34) holds.
+Variation of ¯Ji
+t with respect to αi
+t. Specializing the variations
+i)-iii) in the proof of Theorem 1–or directly the blocks in (31)–
+yields
+X
+k
+
+Ri
+ik,t + Bi⊤
+t Pi
+xx,t+1Bk
+t
+
+αk
+t = ri
+i,t + Bi⊤
+t (Pi
+xx,t+1 fconst,t + pi
+x,t+1),
+i.e., the second block of (35).
+Variation of ¯Ji
+t with respect to Γi
+t. Likewise, the control-cost
+and closed-loop variations reduce to
+Hik,t = (D0iΞtD⊤
+0k) ⊗Ri
+ik,t + (D0iΞtD⊤
+0k) ⊗
+
+Bi⊤
+t Pi
+xx,t+1Bk
+t
+
+,
+since Lk0,t = −E⊤
+0 Bk
+t and D0kE⊤
+0 = I. With (34), D0iΞtD⊤
+0k =
+(D0iµt)(D0kµt)⊤, so each factor is an outer product of the
+mean state. Substituting the solution for αt cancels the mean
+residuals and leaves
+X
+k
+
+Ri
+ik,t + Bi⊤
+t Pi
+xx,t+1Bk
+t
+
+Γk
+t = Bi⊤
+t Pi
+xx,t+1At,
+which is the first block of (35).
+□
+These reductions connect the construction to classical
+single-agent LQG control and deterministic full-state games.
+Under individual observations, however, the preceding equilib-
+rium interpretation remains restricted to the affine policy class
+and sufficient conditions (Corollary 1).
+Appendix C
+Experimental Parameters
+This section collects the parameters used for reproducing
+robot tasks in Sec. V. Table I lists weights for robot cost.
+Table II lists the standard deviations for initial states and noise.
+Table III lists the values of distance-dependent noise scaling
+term αnoise. Table IV lists the regularization settings for sparse
+estimator design.
+In addition, for navigation tasks, the proximity denominator
+uses δ = 0.03. In sparse estimator design, the reset threshold
+uses rth = 0.2.
+TABLE I
+Robot cost weights for each task.
+Task
+Robot i
+κi
+t
+κi
+T+1
+Planar formation
+1
+[240, 0.025]⊤
+288
+2, 3
+[150, 0.025]⊤
+180
+Navigation
+1, 2, 3
+[0.3, 0.6, 0.1]⊤
+[0.36, 0.6]⊤
+Drone formation
+1, 2, 3
+[20, 10, 0.05]⊤
+[100, 50]⊤
+Manipulation
+1, 2
+[42, 8, 40, 0.5]⊤
+[252, 48, 240]⊤
+TABLE II
+Nominal standard-deviation scales σ0 at (χw, χv) = (1, 1).
+Model & Task
+Initial state
+Process noise
+Observation noise
+DI
+[ 1
+24 , 1
+24 , 0.2, 0.2]
+[0, 0, 0.2, 0.2]
+[ 1
+24 , 1
+24 , 0.2, 0.2]
+UC
+[ 1
+24 , 1
+24 , 4
+75 , 1
+5 ]
+[0, 0, 1
+20 , 1
+5 ]
+[ 1
+24 , 1
+24 , 1
+15 , 1
+5 ]
+Drone formation
+[
+I3
+20 ,
+I3
+20 ,
+I3
+5 ,
+I3
+5 ]
+[0, 0,
+3
+400 ,
+3
+800 ]
+[
+I3
+320 ,
+I3
+320 ,
+I3
+128 ,
+I3
+128 ]
+Manipulation
+[0.04I7, 0.10I7]
+[0, 0.04I7]
+[0.06I7, 0.18I7]
+TABLE III
+Distance-dependent noise coefficients αnoise for D-Obs.
+Model
+Observation block
+anoise
+DI
+Self
+[ 1
+600 ,
+1
+6000 , 0, 0]
+Inter-robot
+[ 1
+600 ,
+1
+6000 ,
+1
+600 ,
+1
+600 ]
+UC
+Self
+[ 1
+600 ,
+1
+6000 , 0, 0]
+Inter-robot
+[ 1
+600 ,
+1
+6000 ,
+1
+6000 ,
+1
+600 ]
+TABLE IV
+Sparse-estimator regularization settings.
+Task
+Static λ
+Adaptive L1
+L2
+Planar formation
+0.01, 0.05
+0.7
+2
+Navigation
+0.01, 0.05
+0.1
+2
+Drone formation
+0.0001, 0.001
+0.002, 0.005
+2
+Manipulation
+0.001, 0.005
+0.01, 0.02
+2
+Acknowledgment
+This
+work
+was
+sponsored
+by
+NASA
+under
+grants
+80NSSC21M0071 and 80NSSC24M0070, by the NSF un-
+der grants 2336840 and 2409535, by ARL under cooper-
+ative agreement W911NF-25-2-0021, by ARO under grant
+W911NF-26-1-A268, by ONR under grant N00014-24-1-
+2797, and by AFOSR under grant FA9550-22-1-0403.
+The authors would like to thank Xinjie Liu for helpful
+discussions in paper writing.
+References
+[1] M. Saboia, F. Rossi, V. Nguyen, G. Lim, D. Aguilar, and J.-P.
+de la Croix, “Cadre moondb: Distributed database for multi-robot
+information-sharing and map-merging for lunar exploration,” in Int.
+Workshop on Autonomous Agents and Multi-Agent Systems for Space
+Applications, 2024.
+[2] T. Qiu, F. Fotiadis, X. Liu, C. Ellis, J. Milzman, W. Suttle, U. Topcu, and
+D. Fridovich-Keil, “Linear-quadratic gaussian games with distributed
+sparse estimation,” IEEE Control Systems Letters, 2026.
+[3] D. Bertsekas, Dynamic programming and optimal control: Volume I.
+Athena scientific, 2012, vol. 4.
+[4] F. L. Lewis, L. Xie, and D. Popa, Optimal and robust estimation: with
+an introduction to stochastic control theory.
+CRC press, 2017.
+[5] H. S. Witsenhausen, “A counterexample in stochastic optimum control,”
+SIAM Journal on Control, vol. 6, no. 1, pp. 131–147, 1968.
+[6] A. Gupta, A. Nayyar, C. Langbort, and T. Basar, “Common information
+based markov perfect equilibria for linear-gaussian games with asym-
+metric information,” SIAM Journal on Control and Optimization, vol. 52,
+no. 5, pp. 3228–3260, 2014.
+[7] A. Gupta, C. Langbort, and T. Bas¸ar, “Dynamic games with asymmet-
+ric information and resource constrained players with applications to
+security of cyberphysical systems,” IEEE Transactions on Control of
+Network Systems, vol. 4, no. 1, pp. 71–81, 2016.
+[8] W. Schwarting, A. Pierson, S. Karaman, and D. Rus, “Stochastic
+dynamic games in belief space,” IEEE Transactions on Robotics, vol. 37,
+no. 6, pp. 2157–2172, 2021.
+[9] M. Pachter, “On linear-quadratic gaussian dynamic games,” in Inter-
+national Symposium on Dynamic Games and Applications.
+Springer,
+2016, pp. 301–322.
+
+
+18
+[10] ——, “Lqg dynamic games with a control-sharing information pattern,”
+Dynamic Games and Applications, vol. 7, no. 2, pp. 289–322, 2017.
+[11] D. Vasal and A. Anastasopoulos, “Signaling equilibria for dynamic lqg
+games with asymmetric information,” in 2016 IEEE 55th Conference on
+Decision and Control (CDC).
+IEEE, 2016, pp. 6901–6908.
+[12] N. Heydaribeni and A. Anastasopoulos, “Linear equilibria for dynamic
+lqg games with asymmetric information and dependent types,” in 2019
+IEEE 58th Conference on Decision and Control (CDC).
+IEEE, 2019,
+pp. 5971–5976.
+[13] B. Hambly, R. Xu, and H. Yang, “Linear-quadratic gaussian games with
+asymmetric information: Belief corrections using the opponents actions,”
+arXiv preprint arXiv:2307.15842, 2023.
+[14] Y. Guan, I. Shames, and T. Summers, “Forward-backward dynamic
+programming for lqg dynamic games with partial and asymmetric
+information,” arXiv preprint arXiv:2603.18304, 2026.
+[15] ——, “Best response convergence for zero-sum stochastic dynamic
+games with partial and asymmetric information,” arXiv preprint
+arXiv:2501.06181, 2025.
+[16] V. Tzoumas, L. Carlone, G. J. Pappas, and A. Jadbabaie, “Lqg con-
+trol and sensing co-design,” IEEE Transactions on Automatic Control,
+vol. 66, no. 4, pp. 1468–1483, 2020.
+[17] Y. Zhong, N. Yang, L. Huang, G. Shi, and L. Shi, “Sparse sensor se-
+lection for distributed systems: An l1-relaxation approach,” Automatica,
+vol. 165, p. 111670, 2024.
+[18] F. Fotiadis and K. G. Vamvoudakis, “Input-output data-driven sensor
+selection,” in 2024 IEEE 63rd Conference on Decision and Control
+(CDC).
+IEEE, 2024, pp. 4506–4511.
+[19] ——, “Input–output data-driven sensor selection for cyber-physical
+systems,” Automatica, vol. 186, p. 112829, 2026.
+[20] A. Kassir, R. Fitch, and S. Sukkarieh, “Communication-aware infor-
+mation gathering with dynamic information flow,” The International
+Journal of Robotics Research, vol. 34, no. 2, pp. 173–200, 2015.
+[21] M. Lauri, E. Hein¨anen, and S. Frintrop, “Multi-robot active information
+gathering with periodic communication,” in 2017 IEEE International
+Conference on Robotics and Automation (ICRA).
+IEEE, 2017, pp.
+851–856.
+[22] G. Best, O. M. Cliff, T. Patten, R. R. Mettu, and R. Fitch, “Dec-
+MCTS: Decentralized planning for multi-robot active perception,” The
+International Journal of Robotics Research, vol. 38, no. 2–3, pp. 316–
+337, 2019.
+[23] T. Bas¸ar and G. J. Olsder, Dynamic noncooperative game theory. SIAM,
+1998.
+[24] Y. Tassa, N. Mansard, and E. Todorov, “Control-limited differential
+dynamic programming,” in 2014 IEEE International Conference on
+Robotics and Automation (ICRA).
+IEEE, 2014, pp. 1168–1175.
+[25] W. Li and E. Todorov, “Iterative linear quadratic regulator design for
+nonlinear biological movement systems,” in First International Con-
+ference on Informatics in Control, Automation and Robotics, vol. 2.
+SciTePress, 2004, pp. 222–229.
+[26] D. Fridovich-Keil, E. Ratner, L. Peters, A. D. Dragan, and C. J. Tomlin,
+“Efficient iterative linear-quadratic approximations for nonlinear multi-
+player general-sum differential games,” in 2020 IEEE international
+conference on robotics and automation (ICRA). IEEE, 2020, pp. 1475–
+1481.
+[27] F. Laine, D. Fridovich-Keil, C.-Y. Chiu, and C. Tomlin, “The computa-
+tion of approximate generalized feedback nash equilibria,” SIAM Journal
+on Optimization, vol. 33, no. 1, pp. 294–318, 2023.
+[28] D. Fridovich-Keil, Smooth Game Theory, 2024. [Online]. Available:
+https://clearoboticslab.github.io/documents/smooth game theory.pdf
+[29] G. Welch and G. Bishop, “An introduction to the kalman filter,” 1995.
+[30] A. Beck and M. Teboulle, “A fast iterative shrinkage-thresholding algo-
+rithm for linear inverse problems,” SIAM journal on imaging sciences,
+vol. 2, no. 1, pp. 183–202, 2009.
+[31] R. Busetto, E. Cereda, M. Forgione, G. Maroni, D. Piga, and D. Palossi,
+“Nonlinear system identification for a nano-drone benchmark,” Control
+Engineering Practice, vol. 172, p. 106871, 2026.
+[32] E. Todorov, T. Erez, and Y. Tassa, “Mujoco: A physics engine for model-
+based control,” in 2012 IEEE/RSJ international conference on intelligent
+robots and systems.
+IEEE, 2012, pp. 5026–5033.

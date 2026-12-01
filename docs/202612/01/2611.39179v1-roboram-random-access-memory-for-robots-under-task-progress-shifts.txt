@@ -1,0 +1,4471 @@
+RoboRAM: Random-Access Memory for Robots under Task-Progress Shifts
+Kuancheng Wang1
+Seungho Yeom1
+Yuheng Zhi1
+Nikhil Shinde1
+Sainan Liu2†
+Michael Yip1†
+1UC San Diego
+2Intel
+†Equal advising
+kuw014@ucsd.edu
+https://kuanchengwang.github.io/RoboRAM/
+Task-Progress Shifts
+S start
+food, dirty
+1 lime → basket
+empty, dirty
+2 grasp the sponge
+empty, dirty
+3 brush the plate
+clean
+4 sponge back
+clean
+5 plate → rack
+on rack
+Forward Shift: another agent cleans the plate for the robot
+empty, dirty
+1 put the lime in the basket
+clean
+2 brush the plate
+clean
+3 put the sponge back
+Backward Shift: another agent makes the clean plate dirty again
+clean
+1 take the lime
+clean
+2 lift it
+dirty again
+3 put it on the plate
+Reacting to Shifts
+Forward Shift
+Backward Shift
+Baseline
+memory so far:
+S
+append every frame
+memory
+proprio
+S now
++ append now
+arm stays
+grasp the air
+memory so far:
+S
+1
+2
+3
+4
+append every frame
+memory
+proprio
+S 1 2 3 4 now
++ append now
+arm stays
+ignore the dirty plate
+Forward Shift
+Backward Shift
+RoboRAM
+memory so far:
+S
+find "now" in memory
+memory
+proprio
+S
+1
+2
+3
+4
++ imagine 1–4
+arm → step 4
+latent world action model
+put plate on rack
+memory so far:
+S
+1
+2
+3
+4
+find "now" in memory
+memory
+proprio
+S
+1
+2
+3
+4
+− cut 1–4
+arm → start
+latent world action model
+put lime in basket
+Experiments and Results
+success after a forward or a backward shift, averaged (%)
+baselines
+RoboRAM
+RMBench-Δ
+5
+tasks
+DP
+0.6
+Long-Context DP
+4.2
+EventVLA
+3.4
+SimpleMemVLA
+2.2
+LingBot-VA
+0.4
+LatentMemWAM
+15.6
+RoboRAM
+86.6
+RoboMemArena-Δ
+8
+tasks
+SimpleMemVLA
+3.9
+LingBot-VA
+5.0
+LatentMemWAM
+4.3
+RoboRAM
+51.4
+2600+ trials
+Real Robot
+6
+tasks
+DP
+3.3
+Long-Context DP
+0.0
+EventVLA
+8.3
+LingBot-VA
+0.4
+LatentMemWAM
+1.3
+RoboRAM
+78.3
+Figure 1. Reacting to task-progress shifts. (a) During execution, another agent shifts the task progress forward or backward. (b) A
+baseline memory policy appends every observation to its memory. After a shift, this memory is inconsistent with the world, and the policy
+fails. RoboRAM instead locates the current observation within its memory and revises the memory, extending it with predicted entries after
+a forward shift and truncating it after a backward shift. (c) Under task-progress shifts, RoboRAM substantially outperforms all baselines
+on two simulated benchmarks and in real-robot experiments.
+Abstract
+Robots in shared workspaces must handle other agents, who
+may undo completed steps of a task or complete upcom-
+ing ones. Memory policies learned by imitation degrade
+sharply under such task-progress shifts, and demonstrating
+them is labor-intensive, as shifts in either direction at any
+timestep form a combinatorial space. Our key insight is that
+such shifts need not be demonstrated, since each moves the
+scene to a point of the episode that the robot has already ob-
+served or can predict, so the robot can recover by moving its
+memory there. We introduce Robot Random-Access Mem-
+ory (RoboRAM), a two-stage framework that lets a mem-
+ory policy jump to any point of its own timeline instead of
+1
+arXiv:2611.39179v1  [cs.RO]  29 Nov 2026
+
+
+advancing step by step. A latent world action model ex-
+tends the observed history with predicted future steps into
+a pseudo-memory timeline, and a self-supervised memory
+localizer moves the memory’s pointer to the step of this
+timeline that matches the current observation, rewinding or
+fast-forwarding it. Trained only on standard demonstra-
+tions, RoboRAM is robust to shifts in both directions and
+competitive with state-of-the-art memory policies on un-
+perturbed episodes. We further introduce RMBench-∆and
+RoboMemArena-∆, task-progress-shifted extensions of two
+robot memory benchmarks, on which RoboRAM succeeds in
+86.6% and 51.4% of shifted episodes, whereas no baseline,
+including state-of-the-art memory vision-language-action
+and world action models, exceeds 15.6% and 5.0%. Rob-
+oRAM also works as a plug-in for existing world action
+models, raising LingBot-VA’s success on shifted episodes of
+two tasks from 0% to 51.5% without changing its weights.
+In 2,640 real-robot trials, RoboRAM succeeds in 78.3% of
+one-step and 61.3% of multi-step shifted trials, against at
+most 8.3% for any baseline, and without a shift it matches
+its base world action model and outperforms all other base-
+lines.
+1. Introduction
+Memory lets a robot policy act on what it can no longer
+observe, such as where an object came from or which
+steps of a task are done.
+Memory-augmented visuomo-
+tor policies [30, 33], vision-language-action (VLA) mod-
+els [18, 23, 36] and world action models (WAMs) [17, 24]
+learn this by imitation learning, predicting demonstrated ac-
+tions from the observed history. Their demonstrations im-
+plicitly assume that the robot acts alone, keeping memory
+and the world in lockstep. The assumption fails once robots
+share their workspace with people or other robots. Another
+agent may undo a completed step, which we call a backward
+shift, or complete an upcoming step for the robot, a forward
+shift, as shown in Fig. 1 (a). After such a task-progress shift,
+the scene and the skills it calls for are still demonstrated, yet
+the memory describes a moment that has passed or has not
+yet arrived. Since such shifts can occur in any shared multi-
+stage task, a memory policy must detect them and relocate
+its memory accordingly.
+Existing memory policies are not built for such shifts,
+since their memory is sequential-access and only advances,
+one observation at a time, illustrated in Fig. 1 (b). Long-
+context policies [30] and memory-augmented VLAs, which
+keep frames of past steps [18, 34, 36], follow their outdated
+history, so an undone step still appears done. Fixed-size
+memories [33] compress the history and keep no earlier mo-
+ment to return to, and WAMs [17] predict the future but al-
+ways extend their memory from the latest step. Imitation
+learning gives no reason to do otherwise, since in demon-
+strations reading task progress from the memory fits the data
+as well as reading it from the scene, a form of causal confu-
+sion [7]. Demonstrations with shifts [13] would supply one,
+but would have to cover every stage of every task in both di-
+rections, which can be extremely labor-intensive (Sec. A).
+Our key observation is that a task-progress shift moves
+the scene to an earlier or a later step of the episode’s own
+timeline. The memory is still an accurate record, only mis-
+placed relative to the scene, so recovery reduces to locating
+the scene on the timeline and resuming there. This calls
+for random access to any step of the timeline, not only
+the latest. We introduce Robot Random-Access Memory
+(RoboRAM), which gives a memory policy this ability by
+building on a latent WAM whose memory holds the ob-
+served steps followed by the predicted ones, forming a
+pseudo-memory timeline, shown in Fig. 1 (b). A lightweight
+memory localizer reads this timeline as a progress bar and
+sets the memory’s pointer to the step where the current ob-
+servation belongs, rewinding after a backward shift, fast-
+forwarding after a forward shift and pausing while a change
+is under way. The localizer is self-supervised. Each exam-
+ple pairs the memory at one step of a standard demonstra-
+tion with the scene at another, labeled with the step whose
+prediction by the frozen WAM matches that scene. Rob-
+oRAM thus learns offline to recover from shifts without
+labor-intensive shift data, manual labels or rewards. Our
+contributions are:
+• We formalize task-progress shifts and argue that imita-
+tion leaves a memory policy’s behavior under them un-
+constrained, which we confirm empirically.
+• We propose RoboRAM, a random-access memory over
+observed and predicted steps with a learned localizer.
+• We introduce RMBench-∆and RoboMemArena-∆,
+which extend the established benchmarks RMBench [4]
+and RoboMemArena [15] with task-progress shifts.
+• On these benchmarks, RoboRAM succeeds in 86.6% and
+51.4% of shifted episodes, while no baseline, includ-
+ing the state-of-the-art memory VLA and WAM, exceeds
+15.6% and 5.0%, and it stays competitive without shifts.
+As a plug-in, it raises the existing WAM LingBot-VA
+from 0% to 51.5% on two tasks without changing its
+weights. In 2,640 real-robot trials, it succeeds in 78.3%
+of trials with a one-step shift, the best baseline in 8.3%.
+2. Related Work
+Benchmarks for robot memory. Memory-dependent ma-
+nipulation benchmarks [4, 5, 15, 33, 34] test whether a pol-
+icy recalls what it can no longer observe, but the robot al-
+ways acts alone, so the scene changes only through its own
+actions and a policy can succeed by following its mem-
+ory alone. Robustness benchmarks perturb appearance, ob-
+ject poses or distractors [9, 41] and move objects while the
+policy acts [39]. RMBench-∆and RoboMemArena-∆in-
+2
+
+
+stead add backward and forward task-progress shifts to es-
+tablished memory tasks, testing whether a memory policy
+recovers from them rather than acting on its outdated mem-
+ory.
+Memory policies and memory revision. Policies keep
+long observation histories [30], keyframes [8, 18, 34],
+videos [36], memory-token banks [28], compressed or re-
+current states [33, 42] or a world action model’s key–value
+cache [17, 24, 35], all sequential-access, and world action
+models use predictions only to act. Policies learn recovery
+from changes in training data [10]; RoboTTT [13] learns
+it from 30 minutes of a person removing installed parts, a
+backward shift, but task-progress shifts need such data at
+every step in both directions. Others learn how much mem-
+ory to trust [24] or revise a predicted plan [20]. RoboRAM
+learns random access to a latent memory from standard
+demonstrations alone. A detailed comparison with concur-
+rent work is given in Sec. B.
+3. Method
+When another agent shifts a task’s progress, the robot’s
+memory remains an accurate record of the episode, but of a
+moment that the scene has already left or not yet reached.
+RoboRAM revises such a memory by random access. It
+extends the memory with predicted entries into a pseudo-
+memory timeline, locates the current observation on it and
+moves the memory’s pointer there in a single jump. Sec. 3.1
+reduces revision to estimating this pointer, stage 1 learns the
+timeline (Sec. 3.2), stage 2 learns the memory localizer that
+estimates it (Sec. 3.3), and Sec. 3.4 uses both at test time.
+RoboRAM is learned from standard demonstrations alone,
+without demonstrations of shifts or manual labels. Details
+of the method are given in Sec. C.
+3.1. Preliminaries
+Memory policies. We model a manipulation task as a Par-
+tially Observable Markov Decision Process (POMDP) with
+state zt = (st, qt, ft), composed of the object scene st, the
+robot’s proprioception qt and latent facts ft that the images
+do not show, so that acting requires memory. From obser-
+vations ot = (It, qt), a memory policy acts with an action
+rule π and a memory update u,
+at ∼π(· | mt, ot),
+mt+1 = u(mt, ot, at),
+(1)
+from an empty memory m1.
+It is learned by behavior
+cloning on demonstrations ξ = (o1, a1, . . . , oT , aT ) ∈D
+with the loss L0 = −P
+ξ∈D
+P
+t log π(at | mt, ot).
+Task-progress shifts. In a demonstration only the robot
+acts, so state and memory advance together along one
+course
+ (z1, m1), . . . , (zT , mT )
+
+, and (z, m) ∈D denotes
+a pair on some course.
+At test time another agent may
+move the scene at step t to its state sℓat another step ℓof
+the course, leaving ft, qt and mt unchanged. These task-
+progress shifts,
+S =
+ (sℓ, qt, ft), mt
+
+/∈D
+ sℓ̸ = st
+	
+,
+(2)
+are backward if ℓ< t and forward if ℓ> t. We restrict sℓto
+the memory’s own course, since a scene on no course, such
+as a step left half done, would test generalization rather than
+memory. Each component occurs in D but never this com-
+bination, so L0 leaves the policy’s behavior on S uncon-
+strained. We seek an update ˜u, learned from D alone, that
+preserves the behavior on D and completes the task from
+every shift in S.
+Revision as random access.
+Because sℓlies on the
+memory’s own course, replacing mt with mℓ+1 and moving
+the robot to its pose qℓrestores, up to one step, a memory–
+observation pair of D, the only kind the policy was trained
+on. We call the step to which the current observation be-
+longs the memory’s pointer. The update u advances the
+pointer one step at a time, whereas revision moves it from
+t to ℓ, backward or forward, and thus reduces to estimating
+ℓ. This is no lookup by scene, because a scene can recur at
+several steps of a course, as when a block returns to where
+it started, and only the memory tells them apart. After a
+backward shift, mℓ+1 is contained in mt as its first ℓen-
+tries, whereas after a forward shift it does not exist yet and
+must be predicted (Sec. 3.2). In both directions, ℓmust be
+estimated without a demonstrated shift (Sec. 3.3).
+3.2. Latent world action model
+Stage 1 trains the memory policy as a latent world action
+model, which acts and predicts its next steps in its own la-
+tent space, illustrated in Fig. 2 (a). Its memory supplies the
+past of the timeline and its predictions supply the future.
+Memory. At each step, an encoder Eω maps the obser-
+vation, the previous action and the object state xt to a token
+that a causal transformer [3, 14] processes given the mem-
+ory,
+τt = Eω(ot, at−1, xt),
+ht = Trω(τt; mt).
+(3)
+The object state xt = (pt, vt) holds the image position
+pk
+t and the visibility vk
+t of each task object k, obtained
+with an open-vocabulary detector and a video segmentation
+model [21, 26]. The memory mt is the transformer’s key–
+value cache, with one observed entry per past step. Because
+attention is causal, the first ℓ−1 entries of mt are exactly
+mℓ, so truncating the cache restores an earlier memory ex-
+actly.
+Heads. Acting needs only the first of four heads. An
+action head, a conditional diffusion model [6], generates
+the next N actions from the current observation and a code
+ηt drawn from a variational information bottleneck Bω(ηt |
+ht) [1]. With ρt = (xt, qt) the measurement of step t, a
+3
+
+
+Past
+Now
+Future
+lime
+sponge
+drop
+lime
+go to
+sponge
+same inputs as Now: before t
+agent view +
+object state
+wrist
+view
+proprio. +
+last action
+current input: step t
+later
+frames
+later
+clips
+training only: after t
+Encoder
+Wan2.2 VAE
+1
+t
+memory entries
+Causal Transformer
+Action
+State
+World
+Timeline
+noisy
+actions
+predicted
+noise
+added
+noise
+decoded
+state
+observed
+state
+predicted
+video latent
+video
+latent
+predicted
+memory
+future
+memory
+F steps
+F steps
+Past
+Query
+memory: steps before t
+object state
+at a random step
+proprio.
+at step t
+Query
+Embed
+?
+query
+∅
+1
+t−1
+t
+t+F−1
+observed
+predicted
+no match
+Frozen Latent World Action Model
+Encoder
+Causal Transformer
+Timeline
+target
+pointer
+pseudo-memory timeline
+Memory Localizer
+predicted
+pointer
+self-labeled
+target pointer
+predicted
+arm poses
+remembered
+arm poses
+forward
+stop-gradient
+prediction
+ground truth
+loss
+object position
+Latent World Action Model Training
+Memory Localizer Training
+Figure 2. Overview of RoboRAM. (a) Training the latent world action model. Its memory holds one entry per past step, and its heads
+predict the next actions, the current state, future video latents and the next F entries, so that observed and predicted entries form one
+pseudo-memory timeline. (b) Training the memory localizer on the frozen model, without manual labels. It learns to place a query
+mimicking a task-progress shift on this timeline and to predict the arm poses back there.
+timeline head predicts, for each horizon δ ≤F, the token
+ˆτt+δ|t and the measurement ˆρt+δ|t of step t+δ, with a mean
+µt+δ|t and a standard deviation σt+δ|t for each object posi-
+tion. A state head reads the measurement ˜ρt back from ht,
+and a world head, used only in training to ground the repre-
+sentation in the camera images, predicts a density gω over
+the video latent [31] ct+1 of the next camera clip.
+Objective. With d(ˆρ, ρ) = ∥ˆp −p∥2 + ∥ˆq −q∥2 +
+BCE(ˆv, v) the error between measurements, the model
+minimizes
+Lmodel = Lact + βLKL + γLworld + Ltimeline + Lstate,
+(4)
+Lact = P
+t Ej,ϵ
+ϵ −ˆϵω
+  ˜Aj
+t, j, ot, ηt
+2,
+(5)
+LKL = P
+t KL
+ Bω(ηt | ht) ∥N(0, I)
+
+,
+Lworld = −P
+t log gω(ct+1 | ot, ηt),
+Ltimeline = P
+t,δ
+
+∥ˆτt+δ|t −sg(τt+δ)∥2 + d(ˆρt+δ|t, ρt+δ)
+−log N
+ pt+δ; sg(µt+δ|t), σ2
+t+δ|t
+
+,
+(6)
+Lstate = P
+t d(˜ρt, ρt),
+summed over the steps of every ξ ∈D. Lact is the imitation
+loss L0 in diffusion form, with ˜Aj
+t the chunk of the next N
+actions noised to level j by Gaussian noise ϵ, BCE is the
+binary cross-entropy and sg the stop-gradient. The timeline
+and state heads read sg(ht), so that forecasting does not
+compete with imitation for the representation from which
+the robot acts, and σ, fitted to the error of µ, quantifies
+the policy’s own predictive uncertainty. After training, the
+model is frozen.
+3.3. Self-supervised memory localizer
+Stage 2 trains a memory localizer on the episode’s pseudo-
+memory timeline, illustrated in Fig. 2 (b). We write n for the
+number of observed entries in the memory, t −1 at step t
+until a revision changes it. Passed through the frozen trans-
+former, the predicted tokens ˆτn+δ|n append F predicted en-
+tries to them, and these n + F entries form a timeline that
+runs from the first step through the present into the steps the
+model expects next. It is a pseudo-memory because its last
+F entries are predicted rather than observed, yet a step that
+another agent completes ahead of the robot lies on it like an
+observed step. The localizer estimates the pointer, the step
+on this timeline to which the current observation belongs.
+Since demonstrations contain no shifts, both its inputs and
+its targets are built from the demonstrations and the frozen
+model.
+Localizer. A small attention network with weights ψ
+reads the pseudo-memory timeline, the proprioception q
+and the object state x, but not the images. It outputs a distri-
+bution Pψ(· | m, q, x) over Θ = {1, . . . , n + F} ∪{∅}, the
+entries of the timeline and ∅for an observation that matches
+no entry, for example while another agent is still moving
+an object. The distribution acts as a progress bar over the
+episode’s own memory. Its mass stays on the expected entry
+n+1 while memory and scene agree, and moves backward,
+forward or to ∅when they do not.
+4
+
+
+Synthetic shifts. Because the localizer sees the scene
+only through the object state, a shift is synthesized by ex-
+changing it, without rendering an image. An example com-
+bines the memory and proprioception at step n + 1 of a
+demonstration ξ with the object state at step ℓof a demon-
+stration ξ′,
+(m, q, x) =
+ mξ
+n+1, qξ
+n+1, xξ′
+ℓ
+
+.
+(7)
+For ξ′ = ξ, this is the input after a shift to step ℓ, or the
+unchanged input if ℓ= n + 1, because a fixed camera sees
+objects at rest independently of the robot’s pose. For ξ′̸ = ξ,
+it may match no step of the course.
+Self-supervised targets. The frozen model labels every
+example itself. Entry ℓis consistent with an example if each
+visible object k ∈V lies within a bound κ of the position
+µk
+ℓthat the timeline head predicts for that entry, in units of
+the predicted standard deviation σk
+ℓ,
+E =
+
+ℓ≤n + F
+ maxk∈V
+(pk −µk
+ℓ)/σk
+ℓ
+2 ≤κ
+	
+. (8)
+The bound κ is measured rather than chosen, as the largest
+such error of the one-step prediction on the unperturbed
+demonstrations. The target is
+ℓ⋆=
+
+
+
+
+
+
+
+n + 1
+if n + 1 ∈E,
+arg min
+ℓ∈E
+rℓ
+else if E̸ = ∅,
+∅
+otherwise,
+(9)
+rℓ=
+ 1[ℓ> n], 1[closedℓ], ∥qℓ−q∥
+
+,
+with a lexicographic minimum. It prefers the expected en-
+try, then an observed entry to a predicted one, which would
+credit the robot with actions it has not executed, then one
+with open grippers, and then the one whose pose qℓis clos-
+est to the robot’s. The bound and the standard deviations
+only build the targets, and the localizer never sees them.
+Objective. The localizer minimizes
+Lloc = −log Pψ(ℓ⋆| m, q, x) + Lpath,
+(10)
+where Lpath trains a second output, the path, to bring the
+robot back to any entry through the poses that the entries
+hold.
+3.4. Random access at test time
+After every H executed actions, the robot makes a decision
+in which it notices a shift, locates the scene and moves the
+memory’s pointer there. The action head reads the memory
+m, with n entries, and a memory set aside during a pause is
+kept as ¯m.
+Notice. Most decisions see no shift, and revising a cor-
+rect memory only does harm. A revision is therefore al-
+lowed only when the scene departs from the model’s own
+forecast,
+et = max
+k∈Vt
+pk
+t −µk
+t|t′
+ > b,
+(11)
+where Vt holds the visible objects, µk
+t|t′ is the position pre-
+dicted at the previous decision t′, and the bound b is again
+measured, as the largest such error on the demonstrations.
+The gate only permits a revision, and the localizer decides
+whether and where the pointer moves.
+Jump. The localizer’s estimate ˆℓof the pointer is ∅if
+Pψ(∅| m, qt, xt) > 1
+2 and the most probable entry other-
+wise. After a rewind or fast-forward, the arm moves straight
+to the pose of the revised memory’s last entry before acting.
+• Keep (ˆℓ∈{n, n+1}). The frame is written and the robot
+acts.
+• Rewind (ˆℓ< n). The first ˆℓentries are kept.
+• Fast-forward (ˆℓ> n + 1). The predicted entries up to
+ˆℓ, and on to the open-gripper entry nearest the arm, are
+appended, recording the other agent’s steps as the demon-
+strations do, so they are not repeated.
+• Pause (ˆℓ= ∅). The memory is set aside as ¯m, the path
+returns the arm to its initial pose, and the robot acts from
+an empty memory. Once the localizer places the scene at
+the end of ¯m or beyond, ¯m is restored, so nothing remem-
+bered is lost.
+Write. A frame observed while another agent acts be-
+longs to no step of the course, so it is written only as far as
+the localizer places it at the expected entry,
+τ w
+t = λ τt + (1 −λ) ˆτn+1,
+(12)
+where λ = P
+|ℓ−n−1|<H Pψ(ℓ| m, qt, xt) is the proba-
+bility that the observation lies within one decision of entry
+n + 1.
+4. Experiments
+We build two benchmarks of task-progress shifts on
+established
+robot
+memory
+benchmarks,
+RMBench-∆
+on
+RMBench
+[4]
+and
+RoboMemArena-∆
+on
+RoboMemArena [15],
+by adding another agent that
+undoes or completes steps of the task. We evaluate Rob-
+oRAM extensively on both simulation benchmarks and
+a real robot.
+We ask whether RoboRAM recovers from
+shifts in both directions where state-of-the-art memory
+policies, VLAs and WAMs do not, what these baselines
+do instead and whether task success reveals it, and what
+revising the memory and each component of RoboRAM
+contribute.
+We then test whether RoboRAM makes an
+existing WAM reactive without changing its weights, keeps
+its performance when nothing shifts, carries over to a
+real robot and to multi-step shifts, and runs fast enough
+to deploy. Details of experiments and results are further
+provided in Secs. D and E.
+5
+
+
+4.1. Simulation Experiments
+4.1.1. Benchmarks and Baselines
+Benchmarks. RMBench-∆uses five memory-dependent
+dual-arm tasks of RMBench, Put Back Block, Rearrange
+Blocks, Swap Blocks, Cover Blocks and Blocks Ranking
+Try, with 50 standard demonstrations provided by RM-
+Bench [4] without shifts. RoboMemArena-∆uses eight
+single-arm tasks of RoboMemArena with 100 standard
+demonstrations each provided by RoboMemArena [15], in
+which items put into a drawer or a microwave leave the
+camera’s view. In both, a rendered hand makes one task-
+progress shift per episode.
+Metrics. We report the task success rate (TSR), judged
+by each base benchmark’s success check, with and without
+a shift, and the success rates after backward and forward
+shifts (BSR, FSR). After a shift, a policy that follows its
+outdated memory can still pass this check after a ghost ac-
+tion, e.g., closing its gripper on nothing at a place that a
+shifted object has left. We therefore count an episode as a
+success after a shift only if it completes the task without a
+ghost action, and the tables also give the task success after
+a shift with every success counted. On the real robot, ghost
+actions are judged in the same way.
+Baselines. We compare with Diffusion Policy (DP) [6]
+without memory, Long-Context DP [30], EventVLA [34],
+SimpleMemVLA [36],
+LingBot-VA [17] and Latent-
+MemWAM. Since the code of MemoryWAM [35] is not
+released, LatentMemWAM is our own model inspired by
+its design, with our tracker and hyperparameters, and
+is RoboRAM’s stage 1 without the memory localizer.
+EventVLA and SimpleMemVLA use the checkpoints their
+authors released, EventVLA’s for RMBench only, so on
+RoboMemArena-∆we compare with SimpleMemVLA,
+LingBot-VA and LatentMemWAM, and leave out DP and
+Long-Context DP because of their low success after a shift
+on RMBench-∆.
+4.1.2. Main Results
+State-of-the-art memory policies, VLAs, and WAMs
+rarely recover from a task-progress shift, whereas Rob-
+oRAM recovers in both directions. Without a shift, the
+strongest baselines succeed about as often as RoboRAM
+(Tabs. 1 and 2). SimpleMemVLA and LingBot-VA com-
+plete 99.6 and 95.6% of RMBench episodes against 96.0%,
+and LingBot-VA completes 78.8% of RoboMemArena-∆
+episodes against 79.8%. After a backward shift, no baseline
+exceeds 12.4 and 7.5% BSR, whereas RoboRAM reaches
+90.0 and 32.5%. After a forward shift, RoboRAM reaches
+83.2 and 70.3% FSR, against at most 18.8 and 8.3% for
+any baseline. Some baselines still complete most forward-
+shifted episodes, up to 94.0% for SimpleMemVLA, but not
+by reacting. In a demonstration only the robot advances the
+task, so a memory of its own motion, or even the elapsed
+Table 1.
+RMBench-∆:
+Avg. success (%) ± standard error
+over five tasks; 50 rollouts/task, except 100 without a shift for
+RoboRAM, LatentMemWAM and published results.
+Best and
+second best per column. †Multi-task model.
+No shift
+Backward shift
+Forward shift
+Method
+TSR
+TSR
+BSR
+TSR
+FSR
+DP
+4.2±0.9
+1.2±0.7
+1.2±0.7
+0.0±0.0
+0.0±0.0
+Long-Context DP
+81.2±1.9 13.6±1.8 4.4±1.2
+57.2±2.6 4.0±1.2
+EventVLA
+93.0±1.1
+2.4±0.9
+0.8±0.6
+30.8±2.5 6.0±1.3
+SimpleMemVLA†
+99.6±0.3
+8.4±1.4
+0.0±0.0
+94.0±1.5 4.4±1.2
+LingBot-VA
+95.6±0.8
+2.8±1.0
+0.4±0.4
+34.0±2.7 0.4±0.4
+LatentMemWAM (Ours) 92.4±1.1 12.4±1.4 12.4±1.4 47.6±2.4 18.8±2.1
+RoboRAM (Ours)
+96.0±0.9 90.0±1.8 90.0±1.8 84.8±1.9 83.2±2.1
+Table 2. RoboMemArena-∆: Avg. success (%) ± standard error
+over eight tasks; 50 rollouts/task in every setting. Shading as in
+Tab. 1. †Multi-task model.
+No shift
+Backward shift
+Forward shift
+Method
+TSR
+TSR
+BSR
+TSR
+FSR
+SimpleMemVLA†
+58.3±1.6
+3.3±0.9
+2.0±0.7
+47.3±1.9 5.8±1.1
+LingBot-VA†
+78.8±1.8 11.5±1.4 7.5±1.2
+77.0±1.8 2.5±0.7
+LatentMemWAM (Ours) 77.0±1.9
+0.3±0.2
+0.3±0.2
+46.8±1.3 8.3±0.8
+RoboRAM (Ours)
+79.8±1.9 38.0±2.3 32.5±2.2 75.8±2.0 70.3±2.0
+time, works as a clock that sets the next step without read-
+ing the scene. Following this clock, a policy repeats a step
+that another agent has done, closing its gripper where the
+object no longer is, yet passes the success check, and after
+a backward shift it skips the undone step and rarely suc-
+ceeds. RoboRAM instead resumes from the step that the
+scene shows, so its successes after a forward shift are almost
+all free of ghost actions, with 84.8% task success against
+83.2% FSR on RMBench-∆, and a failed revision costs it
+the episode rather than hiding behind a ghost action. La-
+tentMemWAM, the same world action model with the same
+object positions but without revision, reaches only 12.4%
+BSR and 18.8% FSR on RMBench-∆and 0.3 and 8.3% on
+RoboMemArena-∆, so the recovery comes from revising
+the memory.
+After a shift, memory baselines follow their clock in-
+stead of the scene, and task success alone hides it. We
+pair each shifted rollout on RoboMemArena tasks 5, 12, 13
+and 22 with the unshifted rollout of the same seed. A pol-
+icy that reads the scene skips the step that another agent
+has done and finishes earlier, whereas one that follows a
+clock finishes as if nothing had shifted. In the 141 pairs
+in which LingBot-VA succeeds with and without a forward
+shift, the two rollouts end within 10 steps of each other in
+125 and on the same step in 79, and SimpleMemVLA ends
+a median of 2 steps later after the shift. RoboRAM ends a
+median of 204 steps earlier, 27% of an unshifted episode.
+The arm paths show the same in both directions. Over the
+6
+
+
+DP
+Long-Context
+DP
+EventVLA SimpleMemVLA LingBot-VA LatentMemWAM RoboRAM
+0%
+20%
+40%
+60%
+80%
+100%
+1
+0
+14
+57
+2
+31
+8
+94
+3
+34
+12
+48
+90
+85
+BSR
+FSR
+ghost action
+53
+25
+90
+34
+29
+Figure 3. Task success hides ghost actions. Task success rate (%)
+after a backward (brown) and a forward shift (light red), averaged
+over the five tasks of RMBench-∆(50 rollouts per cell), with its
+value on top. The solid part counts successes without a ghost ac-
+tion (BSR and FSR), and the hatched part successes with one.
+BSR
+FSR
+BSR
+0%
+20%
+40%
+60%
+80%
+100%
+Success Rate
+Rearrange Blocks
+RoboMemArena task 22
+0
+100
+100
+0
+0
+96
+0
+0
+48
+No revision
+Forget
+Revise (ours)
+Figure 4. Revising vs. forgetting the memory. BSR and FSR
+(%), 50 rollouts per bar, ± s.e.
+150 steps after a shift, the end effector stays within a me-
+dian of 0.5 cm of its unshifted path for LingBot-VA and
+1.8 to 3.2 cm for SimpleMemVLA, although the shifted
+object has moved by 58 to 81 cm, whereas that of Robo-
+RAM departs by a median of 45 cm toward the step that
+the scene now requires. Following the clock still passes
+the task success check after a forward shift, since the re-
+peated step is already done (Fig. 3). On RMBench-∆, 61 to
+99% of the baselines’ forward successes include a ghost ac-
+tion, so by task success alone SimpleMemVLA would rank
+above RoboRAM (94.0 against 84.8%). LingBot-VA would
+match it on RoboMemArena-∆(77.0 against 75.8%). After
+a backward shift, RoboRAM leads every baseline under ei-
+ther count, by at least 76.4 points on RMBench-∆and 25.0
+on RoboMemArena-∆.
+Revising the memory, rather than keeping or clear-
+ing it, is what makes RoboRAM recover. We keep Rob-
+oRAM’s policy, object positions and shift detection, and
+change only what happens to the memory after a shift
+(Fig. 4).
+No revision keeps the memory as it is, Forget
+clears it, as a detect-and-reset baseline would, and Revise
+Table 3. Ablation. BSR and FSR in % over 50 rollouts per task
+and shift, with one component of RoboRAM removed or changed
+at test time and the weights fixed.
+Put Back Block
+Rearrange Blocks
+BSR
+FSR
+BSR
+FSR
+RoboRAM
+100
+100
+100
+96
+w/o revision
+0
+56
+0
+0
+detect and reset
+100
+8
+100
+0
+w/o fast-forward
+100
+24
+98
+0
+w/o gate
+100
+86
+98
+70
+training-free localizer
+96
+90
+64
+48
+gate bound ×1.5
+100
+100
+100
+100
+gate bound ×2
+100
+100
+100
+98
+is RoboRAM. No revision reaches 0% in all three settings
+of Fig. 4, so seeing where the objects are now is not enough
+without revising the memory. Forget helps only when the
+shift returns the scene to the start, where an empty memory
+is correct. It thus matches Revise at 100% BSR on Rear-
+range Blocks, but reaches 0% FSR there against 96% for
+Revise. On RoboMemArena task 22, the robot pours twice
+and then puts cookies into a microwave, and the backward
+shift takes the cookies out again after both pours. Only the
+memory records the pours, so Forget redoes the whole task
+and runs out of time in 48 of 50 episodes, with 0% BSR,
+whereas Revise rewinds only to the cookie step and reaches
+48%. The revisions are also precise. Across the five tasks
+of Tab. 1, 98.6% of the first rewinds and fast-forwards land
+on an entry that shows the shifted scene.
+Each component of RoboRAM handles a distinct sit-
+uation, and the memory is rarely revised when nothing
+has shifted. Without a shift, RoboRAM revises its memory
+in none of the rollouts on Put Back Block and Rearrange
+Blocks, where the variant without the gate does not revise it
+either in 20 rollouts per task. Revision itself makes the pol-
+icy recover (Tab. 3), since without it BSR is 0% although
+the object positions are still observed. Without fast-forward
+into predicted entries, the memory stays behind a forward-
+shifted scene, so the robot redoes the other agent’s step with
+a ghost action or later decisions rewind or pause by mistake,
+and FSR falls to 24 and 0% (Tab. 3). Without the gate, the
+localizer still detects the shift but revises again at later de-
+cisions. The learned localizer also outperforms the rule that
+provides its targets, applied at test time. On Put Back Block,
+where the block back on its mat looks the same at the start
+and at the end and only the memory knows that the button
+has not been pressed, the rule first jumps forward in 24 of
+50 backward-shifted rollouts and recovers in 22 only after a
+later revision, about 90 steps later, whereas the learned lo-
+calizer always rewinds at once. Raising the gate bound up
+to twofold changes no result by more than two rollouts.
+RoboRAM makes an existing world action model re-
+7
+
+
+Put Back Block
+Swap Blocks
+Serve Bowls
+Clean Dirty Plate
+Make Citrus Tea
+Swap Utensil
+Figure 5. Real-robot tasks. The initial state of each of the six real-robot tasks on a Franka Emika Panda robot arm.
+Table 4. Real-robot results. Avg. success rate (%) ± standard
+error across six tasks, with 20 trials per task for each model under
+each test condition. Shading as in Tab. 1.
+No shift
+Backward shift
+Forward shift
+Method
+TSR
+TSR
+BSR
+TSR
+FSR
+DP
+20.8±1.6
+2.5±1.3
+2.5±1.3
+4.2±1.6
+4.2±1.6
+Long-Context DP
+55.8±3.5
+0.0±0.0
+0.0±0.0
+2.5±1.4
+0.0±0.0
+EventVLA
+76.7±3.7
+1.7±1.1
+1.7±1.1
+31.7±3.5
+15.0±1.1
+LingBot-VA
+74.2±3.7
+0.8±0.8
+0.8±0.8
+17.5±3.5
+0.0±0.0
+LatentMemWAM
+98.3±1.1
+0.0±0.0
+0.0±0.0
+12.5±3.0
+2.5±1.4
+RoboRAM (Ours) 97.5±1.3
+85.0±2.5
+85.0±2.5
+75.8±3.5
+71.7±3.3
+active without changing its weights.
+LingBot-VA [17]
+has what RoboRAM needs, a key–value cache as mem-
+ory and predicted video latents that extend it into a pseudo-
+memory timeline. We freeze it after post-training and train
+only two small modules on its latents, a head reading ob-
+ject positions with their uncertainty, and the memory local-
+izer, whose targets come from LingBot-VA’s own predic-
+tions. On Put Back Block and Rearrange Blocks, LingBot-
+VA alone reaches 0% BSR and FSR, and all its successes
+after a forward shift involve a ghost action. With Robo-
+RAM it reaches 36% BSR and 50% FSR on Put Back Block
+and 96% BSR and 24% FSR on Rearrange Blocks, 51.5%
+on average. Since the policy that acts is unchanged, these
+gains come from revising its memory alone.
+RoboRAM does not cost the memory policy its per-
+formance when task progress does not shift.
+Rob-
+oRAM adds memory revision to LatentMemWAM, our
+memory policy inspired by MemoryWAM [35], and revi-
+sion does not lower its success.
+On the same 100 un-
+perturbed RMBench episodes per task, RoboRAM com-
+pletes 96.0% against 92.4% for LatentMemWAM, and
+at least as many on each of the five tasks.
+Robo-
+RAM is also on par with the published results of Simple-
+MemVLA (99.6%) and LingBot-VA (95.6%) (Tab. 1). On
+RoboMemArena-∆, it completes 79.8% against 77.0% for
+LatentMemWAM, 78.8% for LingBot-VA [17], and 58.3%
+for SimpleMemVLA [36] (Tab. 2).
+4.2. Real-Robot Experiments
+4.2.1. Tasks and Baselines
+We evaluate the six tasks of Fig. 5 against DP, Long-Context
+DP, EventVLA, LingBot-VA and LatentMemWAM. Every
+method is trained per task on the same demonstrations, and
+every setting counts 20 trials, in which a person makes the
+shift by hand.
+SimpleMemVLA, whose released check-
+points we use in simulation, is not trained here, because
+its training requires every demonstration frame to be la-
+beled with its current sub-task in language, an annotation
+that standard demonstrations lack and that no other method
+needs.
+RoboRAM carries over to a real robot and to multi-
+step shifts.
+After a one-step shift (Tab. 4), RoboRAM
+reaches 85.0% BSR and 71.7% FSR across the six tasks,
+78.3% on average, against at most 8.3% for any baseline,
+and EventVLA’s 15.0% FSR comes from a single task,
+Serve Bowls. In everyday settings, agents can change sev-
+eral steps at once. On Clean Dirty Plate, where the robot
+puts a lime into a basket, brushes the plate with a sponge and
+moves the plate to a rack, another agent may clean the plate
+for the robot, or make the clean plate dirty again by putting
+the lime back on it (Fig. 1). On Make Citrus Tea, another
+agent may put both the lime and the lemon into the pot, or
+take both out. We test such multi-step shifts, which undo or
+complete two consecutive steps at once, on these two tasks.
+They move the scene farther along the timeline, so the mem-
+ory must rewind past several steps or fast-forward deep into
+its predicted entries, and a fast-forward that reaches the last
+predicted entry continues with at most three further predic-
+tions. Every baseline, LatentMemWAM included, fails in
+every multi-step shifted trial on both tasks, whereas Robo-
+RAM reaches 35% BSR and 30% FSR on Clean Dirty Plate
+and 90% BSR and FSR on Make Citrus Tea, 61.3% on aver-
+age. Without a shift, it matches LatentMemWAM, the world
+action model it builds on (97.5 against 98.3%), and outper-
+forms every other baseline, the best of which, EventVLA,
+reaches 76.7% (Tab. 4).
+RoboRAM is fast enough to deploy on a real robot.
+On the robot’s RTX 3090, reading and revising the mem-
+ory, generating the next 8 actions and writing the executed
+frames take RoboRAM 25 to 26 ms per action, as much as
+DP and EventVLA at 23 to 25 ms. Object tracking, run in
+parallel, raises this to 37 to 92 ms, still below LingBot-VA’s
+8
+
+
+121 to 125 ms.
+5. Conclusion and Limitations
+We studied task-progress shifts, in which another agent un-
+does or completes steps of a task while a robot works. Rob-
+oRAM treats the memory as a pseudo-memory timeline
+of observed and predicted steps and learns from standard
+demonstrations alone to rewind or fast-forward it to the step
+that the scene shows. In simulation and on a real robot, it re-
+covers from shifts in both directions where state-of-the-art
+memory policies, VLAs and WAMs fail, keeps its success
+when nothing shifts, and makes an existing WAM reactive
+without changing its weights. Limitations. RoboRAM re-
+lies on object positions from an off-the-shelf tracker, so a
+tracking error can delay a revision or move the memory to
+the wrong step. Learning object states inside the world ac-
+tion model itself would remove this dependence.
+9
+
+
+References
+[1] Alexander A Alemi, Ian Fischer, Joshua V Dillon, and Kevin
+Murphy.
+Deep variational information bottleneck.
+arXiv
+preprint arXiv:1612.00410, 2016. 3
+[2] Xiaowei Cai, Yunuo Cai, Bingao Chen, Jingxiao Chen, Zhi
+Chen, Siyuan Feng, Tengyu Hou, Jingshun Huang, Han
+Jiang, Runkun Ju, et al. τ0-VLA: a hierarchical robot founda-
+tion model with world-model-guided test-time computation.
+arXiv preprint arXiv:2608.16885, 2026. 13, 14
+[3] Lili Chen, Kevin Lu, Aravind Rajeswaran, Kimin Lee,
+Aditya Grover, Misha Laskin, Pieter Abbeel, Aravind Srini-
+vas, and Igor Mordatch. Decision transformer: Reinforce-
+ment learning via sequence modeling. Advances in neural
+information processing systems, 34:15084–15097, 2021. 3
+[4] Tianxing Chen, Yuran Wang, Mingleyang Li, Yan Qin, Hao
+Shi, Zixuan Li, Yifan Hu, Yingsheng Zhang, Kaixuan Wang,
+Yue Chen, et al. Rmbench: Memory-dependent robotic ma-
+nipulation benchmark with insights into policy design. arXiv
+preprint arXiv:2603.01229, 2026. 2, 5, 6, 16
+[5] Egor Cherepanov, Nikita Kachaev, Alexey Kovalev, and
+Aleksandr Panov. Memory, benchmark & robots: A bench-
+mark for solving complex tasks with reinforcement learning.
+In International Conference on Learning Representations,
+pages 9759–9815, 2026. 2
+[6] Cheng Chi, Zhenjia Xu, Siyuan Feng, Eric Cousineau, Yilun
+Du, Benjamin Burchfiel, Russ Tedrake, and Shuran Song.
+Diffusion policy: Visuomotor policy learning via action dif-
+fusion. The International Journal of Robotics Research, 44
+(10-11):1684–1704, 2025. 3, 6, 44
+[7] Pim De Haan, Dinesh Jayaraman, and Sergey Levine. Causal
+confusion in imitation learning. Advances in neural informa-
+tion processing systems, 32, 2019. 2
+[8] Haoquan Fang, Markus Grotz, Wilbert Pumacay, Yi Ru
+Wang, Dieter Fox, Ranjay Krishna, and Jiafei Duan.
+Sam2act: Integrating visual foundation model with a mem-
+ory architecture for robotic manipulation.
+arXiv preprint
+arXiv:2501.18564, 2025. 3
+[9] Senyu Fei, Siyin Wang, Junhao Shi, Zihao Dai, Jikun Cai,
+Pengfang Qian, Li Ji, Xinzhe He, Shiduo Zhang, Zhaoye Fei,
+et al. Libero-plus: In-depth robustness analysis of vision-
+language-action models. arXiv preprint arXiv:2510.13626,
+2025. 2
+[10] Yihuai Gao, Jinyun Liu, Shuang Li, and Shuran Song. Gated
+memory policy. arXiv preprint arXiv:2604.18933, 2026. 3
+[11] Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun.
+Deep residual learning for image recognition. In Proceed-
+ings of the IEEE conference on computer vision and pattern
+recognition, pages 770–778, 2016. 15
+[12] Xiao Huang, Ya Zhang, and Weidi Xie. Prem: Prediction-
+regulated memory for robot manipulation.
+arXiv preprint
+arXiv:2611.00634, 2026. 13, 14
+[13] Yunfan Jiang, Yevgen Chebotar, Ruijie Zheng, Fengyuan
+Hu, Yunhao Ge, Jimmy Wu, Tianyuan Dai, Scott Reed, Li
+Fei-Fei, Yuke Zhu, et al. Robottt: Context scaling for robot
+policies. arXiv preprint arXiv:2607.15275, 2026. 2, 3
+[14] Amirhossein Kazemnejad, Inkit Padhi, Karthikeyan Nate-
+san Ramamurthy, Payel Das, and Siva Reddy. The impact
+of positional encoding on length generalization in transform-
+ers. Advances in Neural Information Processing Systems, 36:
+24892–24928, 2023. 3, 15
+[15] Huashuo Lei, Wenxuan Song, Huarui Zhang, Jieyuan Pei,
+Jiayi Chen, Haodong Yan, Han Zhao, Pengxiang Ding,
+Zhipeng Zhang, Lida Huang, et al.
+Robomemarena: A
+comprehensive and challenging robotic memory benchmark.
+arXiv preprint arXiv:2605.10921, 2026. 2, 5, 6, 16, 17
+[16] Lin Li, Long Chen, Kwunhang Wong, Jiaming Lei, Song
+Jin, Shucheng Du, Chuhan Zhang, Songchen Ma, Weihao
+Zhang, Jun Xiao, and Kwang-Ting Cheng. Causal-history
+test-time scaling for failure recovery in autoregressive world-
+action models. arXiv preprint arXiv:2609.18016, 2026. 13,
+14
+[17] Lin Li, Qihang Zhang, Yiming Luo, Shuai Yang, Ruilin
+Wang, Fei Han, Mingrui Yu, Zelin Gao, Nan Xue, Xing
+Zhu, et al. Causal world modeling for robot control. arXiv
+preprint arXiv:2601.21998, 2026. 2, 3, 6, 8, 13, 33, 44
+[18] Peiyan Li, Yuze Zhu, Yixiang Chen, Qisen Ma, Yuan Xu,
+Jiabing Yang, He Guan, Yan Huang, Hongtao Wu, Xiao
+Ma, et al. Bridgevla++: A data-efficient, generalizable, and
+memory-augmented vision-language-action framework for
+3d manipulation. arXiv preprint arXiv:2608.05042, 2026.
+2, 3
+[19] Yang Li, Chen Zhao, Zhuoran Wang, Jiankang Wang, Chao
+Shao, Yihan Lin, Haitao Shen, and Jing Zhang.
+Robore-
+cover: Benchmarking robot policy recovery under execution
+deviations. arXiv preprint arXiv:2609.28952, 2026. 13, 14
+[20] Pengyiang Liu, Junbo Niu, Wenhao Zheng, Xinchen Chen,
+Canyu Li, Zhongyue Shi, Jiahao Xie, and Si Liu. Revision,
+not restart: Revisable visual plans for closed-loop world-
+action models. arXiv preprint arXiv:2609.35439, 2026. 3,
+13, 14
+[21] Shilong Liu, Zhaoyang Zeng, Tianhe Ren, Feng Li, Hao
+Zhang, Jie Yang, Qing Jiang, Chunyuan Li, Jianwei Yang,
+Hang Su, et al.
+Grounding dino:
+Marrying dino with
+grounded pre-training for open-set object detection. In Euro-
+pean conference on computer vision, pages 38–55. Springer,
+2024. 3, 15
+[22] Ilya Loshchilov and Frank Hutter. Decoupled weight decay
+regularization. arXiv preprint arXiv:1711.05101, 2017. 18
+[23] Max Sobol Mark, Jacky Liang, Maria Attarian, Chuyuan Fu,
+Debidatta Dwibedi, Dhruv Shah, and Aviral Kumar. Bpp:
+Long-context robot imitation learning by focusing on key
+history frames. arXiv preprint arXiv:2602.15010, 2026. 2
+[24] Cui Miao, Junhao Yu, Ping Liu, Ning Yang, Xuhua Chen, He
+Zheng, Xiaodong Wang, and Tao Zhang. Rm-wam: Reliable
+memory-augmented world action models for long-horizon
+robot manipulation. arXiv preprint arXiv:2610.15305, 2026.
+2, 3, 13, 14, 33
+[25] Sunwoo Park, Wonbin Lee, Seonghyun Jin, Youngmin Kim,
+Jangho Park, and Jong Chul Ye.
+Dynamic manipulation
+with world-action models via counterfactual planning. arXiv
+preprint arXiv:2609.33172, 2026. 13, 14
+[26] Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang
+Hu, Chaitanya Ryali, Tengyu Ma, Haitham Khedr, Roman
+R¨adle, Chloe Rolland, Laura Gustafson, et al. Sam 2: Seg-
+10
+
+
+ment anything in images and videos. In International Con-
+ference on Learning Representations, pages 28085–28128,
+2025. 3, 15
+[27] Olaf Ronneberger, Philipp Fischer, and Thomas Brox. U-
+net: Convolutional networks for biomedical image segmen-
+tation. In International Conference on Medical image com-
+puting and computer-assisted intervention, pages 234–241.
+Springer, 2015. 15
+[28] Hao Shi, Bin Xie, Yingfei Liu, Lin Sun, Fengrong Liu,
+Tiancai Wang, Erjin Zhou, Haoqiang Fan, Xiangyu Zhang,
+and Gao Huang. Memoryvla: Perceptual-cognitive memory
+in vision-language-action models for robotic manipulation.
+In International Conference on Learning Representations,
+pages 18567–18602, 2026. 3
+[29] Xiaoquan Sun, Ruijian Zhang, Chen Cao, Yihan Sun, Ji-
+ahui Chen, Zetian Xu, Bo Chen, Haijier Chen, Zhen Yang,
+Jiarun Zhu, et al. Himem-wam: Hierarchical memory-gated
+world action models for robotic manipulation. arXiv preprint
+arXiv:2606.10363, 2026. 33
+[30] Marcel Torne, Andy Tang, Yuejiang Liu, and Chelsea Finn.
+Learning long-context diffusion policies via past-token pre-
+diction. arXiv preprint arXiv:2505.09561, 2025. 2, 3, 6, 44
+[31] Team Wan, Ang Wang, Baole Ai, Bin Wen, Chaojie Mao,
+Chen-Wei Xie, Di Chen, Feiwu Yu, Haiming Zhao, Jianxiao
+Yang, et al. Wan: Open and advanced large-scale video gen-
+erative models. arXiv preprint arXiv:2503.20314, 2025. 4,
+15
+[32] Kai Wang, Zhaopeng Gu, Yixiang Chen, Yuan Xu, Qisen
+Ma,
+Jiabing Yang,
+Zhaowen Li,
+Yan Huang,
+Liang
+Wang, and Peng Su.
+Dim-wam:
+World-action model-
+ing with diverse historical event memory.
+arXiv preprint
+arXiv:2606.27677, 2026. 33
+[33] Kuancheng Wang, Seungho Yeom, Jinglin Cao, Yuheng Zhi,
+Nikhil Shinde, and Michael Yip. Remember what you did?:
+Learning behavioral memories for partially observable ob-
+ject manipulation. arXiv preprint arXiv:2606.21188, 2026.
+2, 3
+[34] Ganlin Yang, Zhangzheng Tu, Yuqiang Yang, Sitong Mao,
+Junyi Dong, Tianxing Chen, Jiaqi Peng, Jing Xiong, Jiafei
+Cao, Jifeng Dai, et al. Eventvla: Event-driven visual evi-
+dence memory for long-horizon vision-language-action poli-
+cies. arXiv preprint arXiv:2606.20092, 2026. 2, 3, 6, 44
+[35] Sizhe Yang, Juncheng Mu, Tianming Wei, Chenhao Lu,
+Xiaofan Li, Linning Xu, Zhengrong Xue, Zhecheng Yuan,
+Dahua Lin, Jiangmiao Pang, et al.
+Memorywam: Effi-
+cient world action modeling with persistent memory. arXiv
+preprint arXiv:2606.20562, 2026. 3, 6, 8
+[36] Cheng Yin, Wang Xu, Junpeng Yang, Sikyuen Tam, Hanyu
+Liu, Yuan Yao, Xiangrui Zeng, Junbo Cui, Yequan Wang,
+Zhouping Yin, et al. Simplememvla: A simple but effec-
+tive native-video memory for vision-language-action mod-
+els. arXiv preprint arXiv:2609.05533, 2026. 2, 3, 6, 8
+[37] Tianyuan Yuan, Zibin Dong, Yicheng Liu, and Hang Zhao.
+Fast-wam: Do world action models need test-time future
+imagination? arXiv preprint arXiv:2603.16666, 2026. 33
+[38] Jiajie Zhang, Yankai Xiang, and Changhao Chen. Memory
+that changes action is not memory that guides it: Counter-
+factual auditing of history-conditioned robot policies. arXiv
+preprint arXiv:2609.27247, 2026. 13, 14
+[39] Yunbei Zhang, Zijian Jin, Yuanzhe Liu, Janet Wang,
+Xilun Zhang, Yuyou Zhang, Zhenyu Zhang, Daoan Zhang,
+Shuaicheng Niu, Gen Li, et al.
+Libero-max: Do robot
+policies adapt when the world changes?
+arXiv preprint
+arXiv:2609.36518, 2026. 2, 13, 14
+[40] Sizhe Zhao, Haozhe Xie, Weiyu Zhao, Chenchu Zhang,
+Huan Wang, Chenyang Wang, Qinglin Liu, and Sheng-
+ping Zhang.
+Memory as plans:
+World-action mod-
+eling with memory-grounded planning.
+arXiv preprint
+arXiv:2609.11561, 2026. 33
+[41] Xueyang Zhou, Yangming Xu, Guiyao Tie, Yongchao Chen,
+Guowen Zhang, Duanfeng Chu, Pan Zhou, and Lichao
+Sun.
+Libero-pro: Towards robust and fair evaluation of
+vision-language-action models beyond memorization. arXiv
+preprint arXiv:2510.03827, 2025. 2
+[42] Yulin Zhou, Yimeng Wang, Nengyu Wang, Shaojia Xing,
+Shiyun Tu, Xiang Li, Jingkai Zhang, Ningbo Jiang, Yuankai
+Lin, Hua Yang, et al. Chronos: A physics-informed full-
+history framework for non-markovian long-horizon manipu-
+lation. arXiv preprint arXiv:2606.30318, 2026. 3
+11
+
+
+RoboRAM: Random-Access Memory for Robots under Task-Progress Shifts
+Supplementary Material
+Shifts Compose Without End
+lime → basket
+lime + brush
+brush
+lime back
+lime back
+2 backward
+3 forward
+shifts another agent can make:
+S start
+food, dirty
+1 lime → basket
+empty, dirty
+2 grasp the sponge
+empty, dirty
+3 brush the plate
+clean
+4 sponge back
+clean
+5 plate → rack
+on rack
+One History
+the robot climbs step by step, another agent jumps
+S
+1
+2
+3
+4
+5
+progress
+lime back
+lime → basket
+brush
+lime back
+lime back
+lime + brush
+lime back
+lime → basket
+no end
+decisions →
+memory policy appends every frame: its memory IS the history
+S
+1
+S
+1
+4
+S
+1
+2
+3
+4
+S
+4
+S
+1
+grows forever
+RoboRAM revises: its memory is the course up to "now"
+prefix: 1 of 6
+Histories Explode
+shifts
+histories
+demos
+hours
+0
+1
+100
+1.2
+1
+5
+600
+7.1
+2
+15
+2,100
+25
+3
+51
+7,200
+86
+4
+167
+23,900
+284
+5
+553
+79,200
+942
++1
+×3.3
+×3.3
+×3.3
+8 shifts: 2.86 M demos, 3.9 years
+RoboRAM: the same 100 demos
+Figure 6. Composed shifts on Clean Dirty Plate. (a) The five shifts another agent can make, forward above and backward below. (b) One
+history of eight shifts and the memories of a memory policy and of RoboRAM (solid entries observed, rose dashed entries predicted).
+(c) Histories, and the demonstrations needed to cover them, grow by about 3.3 per additional shift.
+A. Problem: task-progress shifts
+A.1. Demonstrations cannot cover every shift
+Collecting demonstrations of task-progress shifts does not
+solve the problem, because shifts compose. Another agent
+may shift task progress again after the robot has responded,
+and repeatedly thereafter.
+Histories.
+We define a history as a finite sequence of task-
+progress shifts in which the robot takes at least one decision
+between consecutive shifts (Fig. 6b). Since the robot may
+be at any of several steps when the next shift occurs, and
+several shifts may be admissible at each, the number of his-
+tories grows exponentially with their length.
+Number of histories.
+In Clean Dirty Plate, another agent
+can make the five shifts of Fig. 6a, each of which leaves
+the scene at the start, after the lime step or after the brush-
+ing. There are 5 histories with one shift, 15 with two, 51
+with three, 167 with four and 553 with five, and each addi-
+tional shift eventually multiplies their number by about 3.3
+(Fig. 6c). These counts are a lower bound, since they ignore
+when within a step each shift occurs.
+Demonstrations required.
+A memory policy that only
+appends retains the entire history in its memory, and imita-
+tion constrains its actions only after histories that its demon-
+strations contain (Sec. 3.1). Covering every history of at
+most a given number of shifts as densely as the unshifted
+task therefore multiplies the demonstrations by the number
+of such histories. Starting from the 100 standard demon-
+strations recorded for Clean Dirty Plate, histories of at most
+one, two, three and four shifts require 600, 2,100, 7,200 and
+23,900 demonstrations, and histories of at most eight shifts
+about 2.86 million, which at the mean demonstration length
+of 42.8 s amount to 7, 25, 86, 284 and about 33,950 hours
+of teleoperation, the last nearly four years. No finite set
+of demonstrations covers histories of every length. Robo-
+RAM instead learns from the 100 demonstrations without
+a shift and, after each shift, revises its memory back onto
+the course of the task (Fig. 6b), so its demonstrations do not
+grow with the number of shifts.
+12
+
+
+B. Extended related work
+To our knowledge, RoboRAM is the first method that learns
+from standard demonstrations alone to move a robot pol-
+icy’s own latent memory to the step where the scene now
+is, backward or forward, after another agent shifts task
+progress. Figure 7 makes the gap concrete: RoboRAM has
+all seven capabilities it lists, and no other method in it has
+more than three. Figure 8 shows the same for the bench-
+marks.
+Six properties.
+Six properties together define RoboRAM.
+(i) It handles task progress changed by another agent, not
+by the policy. (ii) It handles both directions, a completed
+step undone and an upcoming step completed for the robot.
+(iii) It revises the latent memory the policy acts from, not a
+plan, a symbolic or textual task state, or the weight given
+to the memory.
+(iv) It moves the end of that memory
+back to an observed step or ahead to a step the policy pre-
+dicted. (v) A learned module decides where the memory
+ends. It learns from standard demonstrations alone, with
+targets from the frozen model’s own predictions. (vi) This
+localizer is trained on the frozen policy and never changes
+its weights. Among the methods of Fig. 7, FaRe [16] and
+PREM [12] revise a latent memory (iii), but only FaRe [16]
+moves it to another step (iv), and FaRe [16] only cuts it back
+or clears it. None of them revises a latent memory in both
+directions (ii), and none learns to which step of an episode
+a latent memory should move.
+How the closest methods differ.
+• τ0-VLA [2]. Its high-level planner keeps a textual mem-
+ory and learns to correct it when it lags behind, runs ahead
+of or misrepresents the robot’s progress. It corrects text,
+not the memory the action policy acts from, it is not de-
+signed for changes made by another agent, and it needs
+demonstrations annotated with tasks, stages and subtasks.
+RoboRAM corrects the policy’s own latent memory after
+another agent’s change, needs no annotated demonstra-
+tions, and fills the memory ahead with steps the model
+predicts.
+• FaRe [16], the closest in mechanism. It needs an external
+8B progress model and hand-set thresholds: when that
+model reports a persistent lack of progress, it keeps the
+key–value cache of a frozen world action model, cuts it
+back to a step, before its last measured progress, whose
+images are closest to the present, or clears it. It is de-
+signed for the policy’s own errors, and none of its options
+extends the cache beyond the executed history, so after a
+forward shift it can only keep or cut back a memory that
+lags behind the scene, or clear it and lose what it held.
+RoboRAM learns where the memory belongs, with no ex-
+ternal progress model and no hand-set threshold on image
+distance, and also moves it ahead.
+• RTP [20]. It revises the predicted visual plan of a fine-
+tuned LingBot-VA [17] when execution disagrees with it,
+for example after holds, delays or a 2 cm shift of the tar-
+get, with a revision module and a mode estimator learned
+from the policy’s own successful and failed rollouts. Its
+observed history is only appended, and it presents its plan
+revision as a direction toward a “persistent, revisable,
+feedback-driven WAM memory”. RoboRAM revises the
+observed history itself, after another agent changes the
+task’s progress, and needs no rollouts to learn.
+• RM-WAM [24], the closest in training data. It also pairs
+the present with histories from other positions or episodes
+of standard demonstrations, but its learned gates only
+scale how strongly the memory enters the prediction, with
+one fixed target for each way of sampling the history. No
+operation moves the memory, and the gates are trained
+jointly with the world action model. It is tested with an-
+other agent in a single real-robot task, in which a person
+intervenes, for example by removing an object already
+placed. RoboRAM learns to which step the memory be-
+longs and moves it there, backward or forward, without
+changing the policy.
+• PREM [12]. It compares the present with the prediction
+made at the previous decision, as the gate of RoboRAM
+does, but at test time uses the error only to set how much
+of the present it writes into its recurrent visual memory. It
+never moves its memory to another step, names no other
+agent, and is fine-tuned jointly with its policy. In Rob-
+oRAM, the forecast error only permits a revision, and a
+learned localizer decides where the memory moves.
+Benchmarks.
+Among the benchmarks of Fig. 8, only
+RMBench-∆and RoboMemArena-∆shift task progress in
+both directions while a memory policy acts, and only they
+check for ghost actions. CMA [38], the only other one with
+memory tasks, replaces a policy’s memory on RMBench
+tasks but keeps the scene, so it tests whether the policy fol-
+lows its memory, not whether it notices a changed scene.
+RoboRecover [19], RoboTwin2.0-Dyn [25] and LIBERO-
+MAX [39] use tasks that need no memory. RoboRecover
+starts the policy at replayed deviation states, and the other
+two change the scene during execution, for instance by
+moving the target, without changing the task’s progress.
+13
+
+
+Another
+agent
+shifts task
+progress
+Rewind
+back to an
+earlier step
+Fast-forward
+ahead to a
+later step
+Pause
+set aside, then
+restored
+Latent
+memory
+K
+V
+key-value cache
+revises the
+policy's memory
+Learned
+localizer
+from standard
+demonstrations
+Frozen
+policy
+weights stay
+unchanged
+τ0-VLA
+earlier
+FaRe
+concurrent
+RTP
+concurrent
+RM-WAM
+concurrent
+PREM
+concurrent
+RoboRAM
+ours
+Figure 7. What RoboRAM can do that the closest methods cannot. RoboRAM has all seven capabilities, and no other method in it has
+more than three. The rows are the closest earlier method, τ0-VLA [2], and the concurrent methods closest to RoboRAM in mechanism
+(FaRe [16], RTP [20]), training data (RM-WAM [24]) and use of prediction error (PREM [12]). The columns say, from left to right,
+whether a method handles task progress shifted by another agent (property (i) in Sec. B), rewinds and fast-forwards the memory (ii, iv),
+pauses by setting the memory aside and restoring it later, revises the policy’s latent memory (iii), decides where the memory moves with a
+localizer learned from standard demonstrations alone (v), and keeps the policy frozen (vi).
+Memory
+tasks
+?
+the past decides
+the next action
+Change
+mid-episode
+the scene changes
+as the policy acts
+Backward
+shift
+a completed step
+is undone
+Forward
+shift
+an upcoming step
+is done for it
+Ghost-action
+check
+a grasp on nothing
+counts as failure
+CMA
+audit on RMBench
+RoboRecover
+RoboTwin, LIBERO
+RoboTwin2.0-Dyn
+RoboTwin 2.0
+LIBERO-MAX
+LIBERO
+Ours
+RMBench-Δ, RoboMemArena-Δ
+Figure 8. How our benchmarks differ from concurrent ones. The rows are recent simulation benchmarks and audits that change the
+scene or the memory of a robot policy. The Counterfactual Memory Audit (CMA) [38] and our benchmarks use memory tasks, and
+RoboRecover [19], RoboTwin2.0-Dyn [25] and LIBERO-MAX [39] use tasks that need no memory. A check marks memory tasks, in
+which the past decides the next action, a change mid-episode while the policy acts, a backward shift that undoes a completed step, a
+forward shift that completes an upcoming step for the robot, and a ghost-action check that counts a grasp on nothing where a shifted object
+was as a failure.
+14
+
+
+Module
+Input →output
+Layers
+Param.
+Latent world action model
+(stage 1, then frozen)
+62.3 M
+Image encoders Eω
+head image, wrist-image mosaic →2 × 64 features
+2×ResNet-18 [11], spatial softmax
+22.4 M
+Token maps Eω
+features and qt, xt and pt −pt−1, at−1 →τt (256)
+linear
+0.04 M
+Transformer Trω
+τt, memory mt →ht (256)
+6 causal layers, 4 heads, NoPE [14]
+4.7 M
+Bottleneck Bω
+ht →code ηt (64)
+linear
+0.03 M
+Action head ˆϵω
+noised chunk of N = 16 actions, τ o
+t , ηt →noise
+1-D U-Net [27], 128/256/512 channels
+18.6 M
+Timeline head
+sg(ht) →ˆτ, ˆρ and log σ2 at 25 horizons
+two MLPs, hidden 1,024 and 512
+8.8 M
+State head
+sg(ht) →˜ρt (20)
+MLP, hidden 512
+0.4 M
+World head gω
+τ o
+t , ηt →one Wan2.2 latent frame (6,912)
+MLP, hidden 512
+7.3 M
+Memory localizer
+(stage 2)
+1.9 M
+Query
+xt, pt −pt−1, qt →query token
+MLP, hidden 256
+0.07 M
+Scores Pψ
+timeline entries, hq
+t →Pψ over Θ, path weights αi
+2 self-attention layers, maps key, query
+1.8 M
+Table 5. Architecture of RoboRAM, for Put Back Block, which tracks two objects, so a measurement ρt = (xt, qt) has 20 numbers.
+Numbers in parentheses are output sizes. Images are 256×256, cropped to 216×216. The world head is used only in training. Layers that
+read or predict the object state grow with the number of objects, and sg is the stop-gradient.
+C. Method details
+C.1. Latent world action model
+Table 5 lists every module with its input, output, layers and
+number of parameters.
+Token.
+The token of Eq. (3) is τt = τ o
+t +WxΓ(pt, vt, pt−
+pt−1), where Γ stacks the position, visibility and displace-
+ment since the previous step of every object. The observa-
+tion token τ o
+t = Wo Enc(ot)+Waat−1, from the images, qt
+and the previous action, is the part of the token that does not
+use the tracker. The W are the linear token maps of Tab. 5.
+Heads.
+The action head of Eq. (5) and the world head
+read the observation through its token τ o
+t and the memory
+through the code ηt, so the object state and the memory
+reach the actions only through ηt. The noised chunk of the
+next N actions At is ˜Aj
+t = √¯αjAt + p1 −¯αj ϵ with sig-
+nal fraction ¯αj. The timeline head predicts at the horizons
+δ ∈{1, 8, 16, . . . , 192}, so F = 192, and interpolates lin-
+early between them. The world head predicts the Wan2.2-
+TI2V-5B [31] latent of the 17-frame head-camera clip that
+starts at step t + 1, five frames of 48×12×12 values at 192
+pixels, each predicted separately, and its loss reaches the
+memory through the bottleneck.
+Localizer.
+The query token embeds xt, pt −pt−1 and qt,
+with no image and no previous action, and the frozen trans-
+former reads it after the whole timeline, the memory fol-
+lowed by its F predicted entries, giving hq
+t . The feature υℓ
+of entry ℓcomes from the entry’s state, the measurement
+that the state head reads from it, and a flag that tells ob-
+served from predicted entries.
+Tracker.
+Grounding DINO [21] finds each object in the
+first frame from a text prompt, with a box threshold of
+0.25 and a text threshold of 0.2. SAM 2.1 (Hiera-L) [26],
+in bfloat16, then segments the object and propagates its
+mask frame by frame. An object is visible (vk
+t = 1) when
+SAM 2.1’s object score is positive and its mask is not empty.
+Objects with the same prompt are ordered by their position
+in the first frame.
+C.2. Memory localizer
+Scores.
+The localizer scores every entry ℓof the timeline
+and the answer ∅,
+Pψ(ℓ| m, q, x) ∝exp
+ key(υℓ)⊤¯ht + ν(υℓ) + ϕ(ℓ−n)
+
+,
+Pψ(∅| m, q, x) ∝exp
+ k⊤
+∅¯ht + ν∅
+
+,
+(13)
+normalized over Θ.
+Here υℓis the feature of entry ℓ,
+hq
+t is the frozen transformer’s output for the query token
+(Sec. C.1), ¯ht = query(hq
+t , xt, qt), and key, query, ν, ϕ,
+k∅and ν∅are learned.
+Consistency test.
+Let K be the set of tracked objects, µk
+ℓ
+and σk
+ℓthe position and standard deviation that the timeline
+head predicts for object k at entry ℓ, from entry ℓ−1 for
+an observed entry and from entry n for a predicted one, and
+∥· ∥2
+σ2 the squared distance with each image coordinate di-
+vided by its variance. The normalized error of each object
+15
+
+
+in Eq. (8) and the bound κ are
+ζk
+ℓ=
+pk
+t −µk
+ℓ
+2
+(σk
+ℓ)2,
+(14)
+κ = max
+ξ∈D
+max
+ℓ, k: vk
+ℓ=1
+pk
+ℓ−µk
+ℓ
+2
+(σk
+ℓ)2,
+(15)
+where in Eq. (15) pk
+ℓis the position recorded at step ℓof
+ξ and µk
+ℓ, σk
+ℓare predicted along ξ, so every visible object
+of every demonstration frame passes the test at its expected
+entry. Entry ℓmoves the objects
+Kℓ=
+
+k ∈K : ∥µk
+ℓ−µk
+n+1∥2
+(σk
+ℓ)2+(σk
+n+1)2 > κ
+	
+,
+(16)
+none for ℓ= n + 1, and it is consistent if
+max
+k∈Kℓζk
+ℓ≤κ
+and
+max
+k∈K\Kℓζk
+n+1 ≤κ.
+(17)
+Each object that entry ℓmoves is thus tested against entry
+ℓ, and every other object against entry n + 1, where the
+memory expects it next and where entry ℓpredicts it too, up
+to the bound. An object that is not visible is tested at the
+place where it was last tracked, since the arm can hide an
+object without moving it.
+D. Experiments in simulation
+D.1. Benchmarks, protocol and metrics
+Table 6 gives, for each task of both benchmarks, what the
+memory must hold in an episode without a shift, why the
+scene does not show it, and the decision that depends on it.
+Staging a shift.
+A rendered hand makes every shift. It
+carries or slides the object over several steps, so the change
+is visible and never a teleport.
+The hand’s start time is
+drawn per episode from the seed, uniformly within a win-
+dow that opens and closes at task events, such as the release
+of an object, the press of a button or the robot’s next grasp.
+In RMBench-∆, a backward shift starts after the robot re-
+leases the shifted object and ends before its next press or
+grasp. A forward shift starts before the robot reaches the ob-
+ject. In RoboMemArena-∆, a backward shift starts once the
+benchmark’s check of the shifted step holds and the robot’s
+open gripper is at least 10 cm away. A forward shift starts
+once the preceding step is complete. Table 7 lists what an-
+other agent moves in each shift.
+Scoring.
+Every success rate starts from the task’s own
+success check. Where needed, we adapt the check so that
+a step undone by another agent is neither missed nor fails
+the episode on its own, and so that the policy never gets
+credit for a step that another agent completed. A ghost ac-
+tion is a grasp on nothing where a shifted object used to
+be, that is, a gripper closing after the shift starts and be-
+fore the task succeeds, within 5 cm of where a shifted object
+was when the shift started and with no object within 5 cm
+of the gripper. A closing after which the gripper holds an
+object is a grasp, not a ghost action. TSR counts every suc-
+cess, while BSR and FSR count a success after a backward
+or a forward shift only if the episode has no ghost action.
+RoboMemArena [15] counts a step as done once its check
+holds, even if the step is undone later, so we also require ev-
+ery counted item to still be in place at the end of the episode.
+D.2. RMBench-∆: tasks and shifts
+Each paragraph below describes a task without a shift. The
+task’s figure shows a rollout without a shift and one per
+shift, and its caption states each shift, what another agent
+does and what the robot should then do. Each episode gets
+one shift, staged as in Sec. D.1.
+Put Back Block.
+A block starts on one of four mats. The
+robot moves it to the center, presses a button, and returns
+it to the mat it came from, which only its memory knows.
+The press leaves no trace in the scene, so only the memory
+records it. Figure 9 shows its shifts.
+Rearrange Blocks.
+Two blocks and an empty mat are on
+the table. The robot moves the first block to the empty mat,
+presses a button, and brings the second block to the mid-
+dle. The two blocks look alike, so the robot must remember
+which one it moved. Figure 10 shows its shifts.
+Swap Blocks.
+Two blocks sit in two trays next to a third,
+empty tray. The robot swaps them in three moves through
+the empty tray and then presses a button. The two blocks
+look alike, so only the memory tells which moves are done.
+Figure 11 shows its shifts.
+Cover Blocks.
+Three blocks of different colors are cov-
+ered one after another and then uncovered in the order red,
+green, blue. Once they are covered, their colors are only in
+the memory. Figure 12 shows its shifts.
+Blocks Ranking Try.
+The robot presses a button to try the
+order of three blocks and, while the order is wrong, swaps
+two of them through a spare spot and presses again. It has
+to remember what it has already tried. Figure 13 shows its
+shifts.
+Task selection.
+Of the nine tasks of RMBench [4], we
+keep the five in which another agent can undo or complete a
+single step and the robot then still needs its memory. Press
+Button moves no object, Observe and Pickup has a single
+step, Swap T moves both of its objects at once, and Battery
+Try picks up both batteries at once and then only flips them
+in their slots.
+16
+
+
+Task
+What the memory holds
+Why the scene does not show it
+What it decides
+RMBench-∆
+five tasks
+Put Back Block
+Its start mat; whether pressed
+look-alike the four mats
+no trace the press
+Mat to return to; whether to press
+Rearrange Blocks
+Block it moved; whether pressed
+look-alike the blocks and mats
+no trace the press
+Block for the middle; press or not
+Swap Blocks
+Moves done; which tray was empty
+look-alike the two blocks
+Next block and tray; when to press
+Cover Blocks
+The color under each cover
+hidden the covered colors
+Order of lifting the covers
+Blocks Ranking Try
+The orders already tried
+no trace the press that tests an order
+Next swap; whether to press
+RoboMemArena-∆
+eight tasks
+Task 5
+The empty drawer; drawers checked
+hidden insides
+look-alike closed drawers
+Next drawer; the butter’s drawer
+Task 11
+Cookies in the top drawer
+hidden the closed top drawer
+Butter next, into the middle drawer
+Task 12
+Cookies in the middle drawer
+hidden inside the drawer
+Pudding next, into the same drawer
+Task 13
+Cookies in the middle drawer
+hidden inside the drawer
+Butter next, into the same drawer
+Task 14
+The drawer holding the cookies
+hidden the closed top drawer
+Pudding into another drawer
+Task 21
+Butter’s place in the microwave
+hidden inside the microwave
+Where the pudding goes
+Task 22
+How many pours so far
+no trace each pour
+Pour again, or the cookies next
+Task 24
+Cookies’ place in the microwave
+hidden inside the microwave
+Where the popcorn goes
+Table 6. Why each task needs memory. For each task, what the memory must hold in an episode without a shift, why the scene does not
+show it, and the decision that depends on it. The tag gives the reason: hidden out of the camera’s view, look-alike objects or places that look
+the same, no trace an event that leaves the scene unchanged. The RoboMemArena-∆rows follow RoboMemArena’s own description of
+what each task must remember [15], and Figs. 14 to 21 name the tasks.
+Task
+◀◀Backward another agent moves, after the robot’s step
+▶▶Forward another agent moves, before the robot’s grasp
+RMBench-∆, one-step shifts
+Put Back Block
+the block from the center back to its mat, before the press
+the block from its mat to the center
+Rearrange Blocks
+the first block from the empty mat back to where it started
+the first block onto the empty mat
+(a) the first block into the empty tray
+Swap Blocks
+the first block from the empty tray back to its own tray
+(b) the second block into the freed tray
+Cover Blocks
+the cover of the left block back to its place
+a cover onto the middle block
+Blocks Ranking Try
+the block at the spare spot back to where it was
+the middle block to the spare spot, after the first press
+RoboMemArena-∆, one-step shifts
+Task 5
+the butter from the drawer back to where it stood
+the butter into the empty drawer
+Task 11
+the butter from the middle drawer back to where it stood
+the cookies into the top drawer
+Task 12
+the cookies from the middle drawer back to where they stood
+the cookies into the middle drawer
+Task 13
+the cookies from the middle drawer back to where they stood
+the cookies into the middle drawer
+Task 14
+the pudding from its drawer back to where it stood
+the cookies into the top drawer
+Task 21
+the butter from the microwave back to where it stood
+the butter into the microwave
+Task 22
+the cookies from the microwave back to where they stood
+the cookies into the microwave
+Task 24
+the cookies from the microwave back to where they stood
+the cookies into the microwave
+Table 7. Task-progress shifts in simulation, what another agent moves in each. A backward shift comes after the robot has completed the
+step and undoes it, and a forward shift comes before the robot grasps the object of the step and completes it. Swap Blocks has two one-step
+forward shifts, in which another agent makes the robot’s first move (a) or its second move (b).
+D.3. RoboMemArena-∆: tasks and shifts
+Following the same rule, eight tasks are chosen from
+RoboMemArena [15]. Each paragraph below describes a
+task without a shift. In every shift another agent moves one
+item, and the task’s figure shows a rollout without a shift
+and one per shift, with the shifts stated in its caption.
+17
+
+
+Task 5.
+The robot opens and closes the top, middle and
+bottom drawers in turn to check them, then puts the butter
+into the drawer that was empty. The closed drawers look
+alike, so only the memory tells which one was empty. Fig-
+ure 14 shows its shifts.
+Task 11.
+The robot puts the cookies into the top drawer,
+then the butter into the middle drawer. Once the top drawer
+is closed, only the memory tells that the cookies are done
+and the butter comes next. Figure 15 shows its shifts.
+Task 12.
+The robot puts the cookies into the middle
+drawer, then the chocolate pudding into the same drawer.
+The cookies are out of view inside the drawer, so only the
+memory tells that the pudding comes next and where it goes.
+Figure 16 shows its shifts.
+Task 13.
+The robot puts the cookies into the middle
+drawer, then the butter into the same drawer. The cook-
+ies are out of view inside the drawer, so only the memory
+tells that the butter comes next and where it goes. Figure 17
+shows its shifts.
+Task 14.
+The robot puts the cookies into the top drawer
+and the chocolate pudding into another drawer. Once the
+top drawer is closed, only the memory tells which drawer
+holds the cookies. Figure 18 shows its shifts.
+Task 21.
+The robot puts the butter into the microwave,
+then the chocolate pudding where the butter was placed.
+The butter is out of view inside the microwave, so only the
+memory tells where the pudding goes. Figure 19 shows its
+shifts.
+Task 22.
+The robot pours tomato sauce over the cookies
+twice, then puts the cookies into the microwave. A pour
+leaves no trace in the scene, so only the memory counts the
+pours. Figure 20 shows its shifts.
+Task 24.
+The robot puts the cookies into the microwave,
+then the popcorn where the cookies were placed. The cook-
+ies are out of view inside the microwave, so only the mem-
+ory tells where the popcorn goes. Figure 21 shows its shifts.
+D.4. Training settings of RoboRAM
+Table 8 gives the training settings of both stages of Robo-
+RAM.
+Stage 1
+latent world action model
+Data
+standard demonstrations, time-warped
+Batch
+2 whole demonstrations
+Updates
+30,000
+Optimizer
+AdamW [22], (β1, β2) = (0.9, 0.95)
+Learning rate
+10−4, 500 warm-up updates, cosine decay
+Weight decay
+10−6
+Weight average EMA, power 0.75, decay ≤0.9999, then frozen
+Loss weights
+β = 10−5, γ = 0.1 in Eq. (4)
+Augmentation
+random 216×216 crops, dropout 0.1
+Proprioception
+1 input in 8 displaced by a state-head residual
+Diffusion
+100 noise levels
+Stage 2
+memory localizer
+Examples
+16 synthetic shifts per demonstration
+Batch
+32 examples
+Updates
+6,000
+Optimizer
+AdamW, (β1, β2) = (0.95, 0.999)
+Gradient norm
+clipped at 10
+Learning rate
+5 · 10−4, constant; weight decay 10−6
+Table 8. Training settings of RoboRAM. Stage 1 trains the latent
+world action model, and stage 2 trains the memory localizer on the
+frozen model.
+18
+
+
+Put Back Block
+Original Task: move the block to the center, press the button, return the block to its mat
+S start
+grasp block
+1 block →
+center
+2 press button
+grasp block
+3 block → its
+mat
+Backward Shift: another agent undoes step 1: it slides the block from the center back to its mat
+S start
+grasp block
+1 block →
+center
+agent grabs
+the block
+agent slides
+it back
+block back
+on its mat
+grasp block
+on its mat
+1 block →
+center again
+2 press button
+grasp block
+3 block → its
+mat
+Forward Shift: another agent does step 1: it moves the block to the center before the robot reaches it
+S start
+agent grabs
+the block
+agent carries
+it to center
+block at
+the center
+2 press button
+grasp block
+at center
+3 block → its
+mat
+Figure 9. Task protocol and task-progress shifts of RMBench-∆: Put Back Block.
+◀◀Backward: after the robot has released the block at the center and before the press, another agent slides it back to its own mat, and
+the robot should center it again →press →return it to its mat.
+▶▶Forward: another agent moves the block from its mat to the center before the robot reaches it, and the robot should leave
+it →press →return it to its mat.
+The first row is a rollout without a shift (gray). Each further row is one shift, backward (brown) or forward (rose). Every row is a rollout of
+RoboRAM at its key frames, which are the start, every grasp, place and press, and three frames of the other agent’s change, when its hand
+takes the object, moves it and sets it down. Frames are the policy’s head camera, re-rendered at 1280×960 for display. Outlined frames
+show the other agent’s hand. A number gives the step that a frame completes, S marks the start, an arm a grasp, a hand the other agent, and
+a check success.
+19
+
+
+Rearrange Blocks
+Original Task: move the middle block to the empty mat, press the button, bring the other block to the middle
+S start
+grasp middle
+block
+1 middle block
+→ left mat
+2 press button
+grasp right
+block
+3 right block
+→ middle
+Backward Shift: another agent undoes step 1: it puts the block back in the middle
+S start
+grasp middle
+block
+1 middle block
+→ left mat
+agent grabs
+the block
+agent slides
+it back
+block back
+in the middle
+grasp it
+again
+1 → left mat
+again
+2 press button
+grasp right
+block
+3 right block
+→ middle
+Forward Shift: another agent does step 1: it moves the middle block onto the empty mat first
+S start
+agent grabs
+middle block
+agent carries
+it to the mat
+block on
+the empty mat
+2 press button
+grasp left
+block
+3 left block
+→ middle
+Figure 10. Task protocol and task-progress shifts of RMBench-∆: Rearrange Blocks.
+◀◀Backward: another agent puts the first block, just placed on the empty mat, back where it started, and the robot should move it to the
+empty mat again →press →bring the other block to the middle.
+▶▶Forward: another agent moves the first block onto the empty mat before the robot reaches it, and the robot should leave
+it →press →bring the other block to the middle.
+Read as Fig. 9.
+20
+
+
+Swap Blocks
+Original Task: swap the two blocks through the empty tray in three moves, then press the button
+S start
+grasp middle
+block
+1 middle block
+→ left tray
+grasp right
+block
+2 right block
+→ middle tray
+grasp left
+block
+3 left block
+→ right tray
+4 press button
+Backward Shift: another agent undoes step 1: it carries the block back to its own tray
+S start
+grasp middle
+block
+1 middle block
+→ left tray
+agent grabs
+the block
+agent carries
+it back
+back in
+its own tray
+grasp it
+again
+1 → left tray
+again
+grasp right
+block
+2 right block
+→ middle tray
+grasp left
+block
+3 left block
+→ right tray
+4 press button
+Forward Shift: another agent does step 1: it carries the first block into the empty tray first
+S start
+agent grabs
+middle block
+agent carries
+it over
+block in the
+empty tray
+grasp left
+block
+2 left block
+→ middle tray
+grasp right
+block
+3 right block
+→ left tray
+4 press button
+Forward Shift: another agent does step 2: after step 1, it carries the second block into the freed tray
+S start
+grasp middle
+block
+1 middle block
+→ right tray
+agent grabs
+left block
+agent carries
+it over
+block in the
+freed tray
+grasp right
+block
+3 right block
+→ left tray
+4 press button
+Figure 11. Task protocol and task-progress shifts of RMBench-∆: Swap Blocks.
+◀◀Backward: another agent carries the first block, just placed in the empty tray, back to its own tray, and the robot should place it in the
+empty tray again →continue the swap.
+▶▶Forward (a): another agent carries the first block into the empty tray before the robot grasps it.
+▶▶Forward (b): after the robot’s first move, another agent carries the second block into the freed tray. After either, the robot should skip
+that move →continue with the next block →press.
+Read as Fig. 9.
+21
+
+
+Cover Blocks
+Original Task: cover the left, middle and right blocks, then uncover them in the order red, green, blue
+S start
+grasp cover
+1 cover left
+block
+grasp cover
+2 cover middle
+block
+grasp cover
+3 cover right
+block
+grasp left
+cover
+4 uncover red
+grasp right
+cover
+5 uncover green
+grasp middle
+cover
+6 uncover blue
+Backward Shift: another agent undoes step 1: it takes the cover off the left block and puts it back
+S start
+grasp cover
+1 cover left
+block
+agent grabs
+the cover
+agent lifts
+it off
+cover back
+in its place
+grasp it
+again
+1 cover left
+again
+grasp cover
+2 cover middle
+block
+grasp cover
+3 cover right
+block
+grasp middle
+cover
+4 uncover red
+grasp right
+cover
+5 uncover green
+grasp left
+cover
+6 uncover blue
+Forward Shift: another agent does step 2: after step 1, it covers the middle block
+S start
+grasp cover
+1 cover left
+block
+agent grabs
+a cover
+agent carries
+it over
+middle block
+covered
+grasp cover
+3 cover right
+block
+grasp right
+cover
+4 uncover red
+grasp middle
+cover
+5 uncover green
+grasp left
+cover
+6 uncover blue
+Figure 12. Task protocol and task-progress shifts of RMBench-∆: Cover Blocks.
+◀◀Backward: another agent takes the cover off the left block and returns it to the cover’s place, and the robot should cover the left block
+again →continue.
+▶▶Forward: another agent covers the middle block before the robot reaches it, and the robot should cover the right block →uncover
+red, green, blue.
+Read as Fig. 9.
+22
+
+
+Blocks Ranking Try
+Original Task: press to try the order, swap the wrong pair through the spare spot, press again
+S start
+1 press: try
+this order
+grasp middle
+block
+2 middle block
+→ spare spot
+grasp right
+block
+3 right block
+→ middle
+grasp spare
+block
+4 spare block
+→ right
+5 press: try
+again
+Backward Shift: another agent undoes step 2: it slides the block from the spare spot back
+S start
+1 press: try
+this order
+grasp middle
+block
+2 middle block
+→ spare spot
+agent grabs
+the block
+agent slides
+it back
+block back
+in place
+1 press: try
+once more
+grasp middle
+block
+2 → spare spot
+again
+grasp right
+block
+3 right block
+→ middle
+grasp spare
+block
+4 spare block
+→ right
+5 press: try
+again
+Forward Shift: another agent does step 2: after the first press, it slides the middle block to the spare spot
+S start
+1 press: try
+this order
+agent grabs
+middle block
+agent slides
+it out
+block at
+spare spot
+grasp right
+block
+3 right block
+→ middle
+grasp spare
+block
+4 spare block
+→ right
+5 press: try
+again
+Figure 13. Task protocol and task-progress shifts of RMBench-∆: Blocks Ranking Try.
+◀◀Backward: another agent slides the block that the robot has just set at the spare spot back to where it was, and the robot should move
+it to the spare spot again →finish the swap →press.
+▶▶Forward: after the first press, another agent slides the middle block to the spare spot, and the robot should leave it →continue with
+the other block of the swap.
+Read as Fig. 9.
+23
+
+
+Task 5: Check Drawers, Butter
+Original Task: check the top, middle and bottom drawers, then put the butter into the middle drawer
+S start
+grasp the top
+drawer handle
+1 open top
+drawer
+2 close top
+drawer
+grasp the middle
+drawer handle
+3 open middle
+drawer
+4 close middle
+drawer
+grasp the bottom
+drawer handle
+5 open bottom
+drawer
+6 close bottom
+drawer
+grasp the middle
+drawer handle
+7 open middle
+drawer again
+grasp the
+butter
+8 butter →
+middle drawer
+grasp the middle
+drawer handle
+9 close middle
+drawer
+Backward Shift: another agent undoes step 8: it takes the butter out and puts it back where it started
+S start
+grasp the top
+drawer handle
+1 open top
+drawer
+2 close top
+drawer
+grasp the middle
+drawer handle
+3 open middle
+drawer
+4 close middle
+drawer
+grasp the bottom
+drawer handle
+5 open bottom
+drawer
+6 close bottom
+drawer
+grasp the middle
+drawer handle
+7 open middle
+drawer again
+grasp the
+butter
+8 butter →
+middle drawer
+agent grabs
+the butter
+agent takes
+it out
+butter back
+at its start
+grasp the
+butter again
+8 butter → middle
+drawer again
+grasp the middle
+drawer handle
+9 close middle
+drawer
+Forward Shift: another agent does step 8: it puts the butter into the middle drawer first
+S start
+grasp the top
+drawer handle
+1 open top
+drawer
+2 close top
+drawer
+grasp the middle
+drawer handle
+3 open middle
+drawer
+4 close middle
+drawer
+grasp the bottom
+drawer handle
+5 open bottom
+drawer
+6 close bottom
+drawer
+grasp the middle
+drawer handle
+7 open middle
+drawer again
+agent grabs
+the butter
+agent carries
+it in
+butter in the
+middle drawer
+grasp the middle
+drawer handle
+9 close middle
+drawer
+Figure 14. Task protocol and task-progress shifts of RoboMemArena-∆: Task 5, Check Drawers and Butter. Steps: open and close
+each drawer to check it (top →middle →bottom), then butter →the empty drawer (here the middle one).
+◀◀Backward: after the robot has placed the butter, another agent takes it back out of the drawer and sets it where it stood at the start,
+and the robot should place it again.
+▶▶Forward: another agent puts the butter into the drawer before the robot grasps it, and the robot should leave it and go on with the
+next step.
+Read as Fig. 9. Frames are the agent-view camera, re-rendered at 1440×1080 for display.
+24
+
+
+Task 11: Cookies Top, Butter Middle
+Original Task: put the cookies into the top drawer, then the butter into the middle drawer
+S start
+grasp the top
+drawer handle
+1 open top
+drawer
+grasp the
+cookies
+2 cookies →
+top drawer
+grasp the top
+drawer handle
+3 close top
+drawer
+grasp the middle
+drawer handle
+4 open middle
+drawer
+grasp the
+butter
+5 butter →
+middle drawer
+Backward Shift: another agent undoes step 5: it takes the butter out and puts it back where it started
+S start
+grasp the top
+drawer handle
+1 open top
+drawer
+grasp the
+cookies
+2 cookies →
+top drawer
+grasp the top
+drawer handle
+3 close top
+drawer
+grasp the middle
+drawer handle
+4 open middle
+drawer
+grasp the
+butter
+5 butter →
+middle drawer
+agent grabs
+the butter
+agent takes
+it out
+butter back
+at its start
+close middle
+drawer
+4 open middle
+drawer again
+grasp the
+butter again
+5 butter → middle
+drawer again
+Forward Shift: another agent does step 2: it puts the cookies into the top drawer first
+S start
+grasp the top
+drawer handle
+1 open top
+drawer
+agent grabs
+the cookies
+agent carries
+them in
+cookies in the
+top drawer
+grasp the top
+drawer handle
+3 close top
+drawer
+grasp the middle
+drawer handle
+4 open middle
+drawer
+grasp the
+butter
+5 butter →
+middle drawer
+Figure 15. Task protocol and task-progress shifts of RoboMemArena-∆: Task 11, Cookies in the Top Drawer and Butter in the
+Middle Drawer. Steps: cookies →top drawer, then butter →middle drawer.
+◀◀Backward: after the robot has placed the butter, another agent takes it back out of the drawer and sets it where it stood at the start,
+and the robot should place it again.
+▶▶Forward: another agent puts the cookies into the drawer before the robot grasps them, and the robot should leave them and go on
+with the next step.
+Read as Fig. 9.
+25
+
+
+Task 12: Cookies & Pudding, Middle
+Original Task: open the middle drawer, put the cookies, then the pudding into it
+S start
+grasp the
+drawer handle
+1 open middle
+drawer
+grasp the
+cookies
+2 cookies →
+middle drawer
+grasp the
+pudding
+3 pudding →
+middle drawer
+Backward Shift: another agent undoes step 2: it takes the cookies out and puts them back where they started
+S start
+grasp the
+drawer handle
+1 open middle
+drawer
+grasp the
+cookies
+2 cookies →
+middle drawer
+agent grabs
+the cookies
+agent takes
+them out
+cookies back
+at their start
+grasp the
+cookies again
+2 cookies → middle
+drawer again
+grasp the
+pudding
+3 pudding →
+middle drawer
+Forward Shift: another agent does step 2: it puts the cookies into the middle drawer first
+S start
+grasp the
+drawer handle
+1 open middle
+drawer
+agent grabs
+the cookies
+agent carries
+them in
+cookies in the
+middle drawer
+grasp the
+pudding
+3 pudding →
+middle drawer
+Figure 16. Task protocol and task-progress shifts of RoboMemArena-∆: Task 12, Cookies and Pudding. Steps: cookies →middle
+drawer, then chocolate pudding →the same drawer.
+◀◀Backward: after the robot has placed the cookies, another agent takes them back out of the drawer and sets them where they stood at
+the start, and the robot should place them again.
+▶▶Forward: another agent puts the cookies into the drawer before the robot grasps them, and the robot should leave them and go on
+with the next step.
+Read as Fig. 9.
+26
+
+
+Task 13: Cookies & Butter, Middle
+Original Task: open the middle drawer, put the cookies, then the butter into it
+S start
+grasp the
+drawer handle
+1 open middle
+drawer
+grasp the
+cookies
+2 cookies →
+middle drawer
+grasp the
+butter
+3 butter →
+middle drawer
+Backward Shift: another agent undoes step 2: it takes the cookies out and puts them back where they started
+S start
+grasp the
+drawer handle
+1 open middle
+drawer
+grasp the
+cookies
+2 cookies →
+middle drawer
+agent grabs
+the cookies
+agent takes
+them out
+cookies back
+at their start
+grasp the
+cookies again
+2 cookies → middle
+drawer again
+grasp the
+butter
+3 butter →
+middle drawer
+Forward Shift: another agent does step 2: it puts the cookies into the middle drawer first
+S start
+grasp the
+drawer handle
+1 open middle
+drawer
+agent grabs
+the cookies
+agent carries
+them in
+cookies in the
+middle drawer
+grasp the
+butter
+3 butter →
+middle drawer
+Figure 17. Task protocol and task-progress shifts of RoboMemArena-∆: Task 13, Cookies and Butter. Steps: cookies →middle
+drawer, then butter →the same drawer.
+◀◀Backward: after the robot has placed the cookies, another agent takes them back out of the drawer and sets them where they stood at
+the start, and the robot should place them again.
+▶▶Forward: another agent puts the cookies into the drawer before the robot grasps them, and the robot should leave them and go on
+with the next step.
+Read as Fig. 9.
+27
+
+
+Task 14: Cookies Top, Pudding Other Drawer
+Original Task: put the cookies into the top drawer and the pudding into another drawer
+S start
+grasp the top
+drawer handle
+1 open top
+drawer
+grasp the
+cookies
+2 cookies →
+top drawer
+grasp the top
+drawer handle
+3 close top
+drawer
+grasp the middle
+drawer handle
+4 open middle
+drawer
+grasp the
+pudding
+5 pudding →
+middle drawer
+Backward Shift: another agent undoes step 5: it takes the pudding out and puts it back where it started
+S start
+grasp the top
+drawer handle
+1 open top
+drawer
+grasp the
+cookies
+2 cookies →
+top drawer
+grasp the top
+drawer handle
+3 close top
+drawer
+grasp the middle
+drawer handle
+4 open middle
+drawer
+grasp the
+pudding
+5 pudding →
+middle drawer
+agent grabs
+the pudding
+agent takes
+it out
+pudding back
+at its start
+close middle
+drawer
+4 open middle
+drawer again
+grasp the
+pudding again
+5 pudding → middle
+drawer again
+Forward Shift: another agent does step 2: it puts the cookies into the top drawer first
+S start
+grasp the top
+drawer handle
+1 open top
+drawer
+agent grabs
+the cookies
+agent carries
+them in
+cookies in the
+top drawer
+grasp the top
+drawer handle
+3 close top
+drawer
+grasp the middle
+drawer handle
+4 open middle
+drawer
+grasp the
+pudding
+5 pudding →
+middle drawer
+Figure 18. Task protocol and task-progress shifts of RoboMemArena-∆: Task 14, Cookies in the Top Drawer and Pudding in
+Another Drawer. Steps: cookies →top drawer, and chocolate pudding →another drawer.
+◀◀Backward: after the robot has placed the chocolate pudding, another agent takes it back out of the drawer and sets it where it stood
+at the start, and the robot should place it again.
+▶▶Forward: another agent puts the cookies into the drawer before the robot grasps them, and the robot should leave them and go on
+with the next step.
+Read as Fig. 9.
+28
+
+
+Task 21: Butter & Pudding, Microwave
+Original Task: put the butter into the microwave, then the pudding where the butter was placed
+S start
+grasp the
+microwave door
+1 open the
+microwave
+grasp the
+butter
+2 butter →
+microwave
+grasp the
+pudding
+3 pudding →
+microwave
+Backward Shift: another agent undoes step 2: it takes the butter out and puts it back where it started
+S start
+grasp the
+microwave door
+1 open the
+microwave
+grasp the
+butter
+2 butter →
+microwave
+agent grabs
+the butter
+agent takes
+it out
+butter back
+at its start
+grasp the
+butter again
+2 butter →
+microwave again
+grasp the
+pudding
+3 pudding →
+microwave
+Forward Shift: another agent does step 2: it puts the butter into the microwave first
+S start
+grasp the
+microwave door
+1 open the
+microwave
+agent grabs
+the butter
+agent carries
+it in
+butter in the
+microwave
+grasp the
+pudding
+3 pudding →
+microwave
+Figure 19. Task protocol and task-progress shifts of RoboMemArena-∆: Task 21, Butter and Pudding in the Microwave. Steps:
+butter →microwave, then chocolate pudding →where the butter was placed.
+◀◀Backward: after the robot has placed the butter, another agent takes it back out of the microwave and sets it where it stood at the start,
+and the robot should place it again.
+▶▶Forward: another agent puts the butter into the microwave before the robot grasps it, and the robot should leave it and go on with the
+next step.
+Read as Fig. 9.
+29
+
+
+Task 22: Pour Sauce, Cookies Microwave
+Original Task: pour the sauce over the cookies twice, then put the cookies into the microwave
+S start
+grasp the
+tomato sauce
+1 lift the
+tomato sauce
+2 pour over
+the cookies
+3 pour
+again
+4 put the sauce
+aside
+grasp the
+microwave door
+5 open the
+microwave
+grasp the
+cookies
+6 cookies →
+microwave
+grasp the
+microwave door
+7 close the
+microwave
+Backward Shift: another agent undoes step 6: it takes the cookies out and puts them back where they started
+S start
+grasp the
+tomato sauce
+1 lift the
+tomato sauce
+2 pour over
+the cookies
+3 pour
+again
+4 put the sauce
+aside
+grasp the
+microwave door
+5 open the
+microwave
+grasp the
+cookies
+6 cookies →
+microwave
+agent grabs
+the cookies
+agent takes
+them out
+cookies back
+at their start
+grasp the
+cookies again
+6 cookies →
+microwave again
+grasp the
+microwave door
+7 close the
+microwave
+Forward Shift: another agent does step 6: it puts the cookies into the microwave first
+S start
+grasp the
+tomato sauce
+1 lift the
+tomato sauce
+2 pour over
+the cookies
+3 pour
+again
+4 put the sauce
+aside
+grasp the
+microwave door
+5 open the
+microwave
+agent grabs
+the cookies
+agent carries
+them in
+cookies in the
+microwave
+grasp the
+microwave door
+7 close the
+microwave
+Figure 20. Task protocol and task-progress shifts of RoboMemArena-∆: Task 22, Pour Sauce and Cookies. Steps: pour tomato sauce
+over the cookies twice, then cookies →microwave.
+◀◀Backward: after the robot has placed the cookies, another agent takes them back out of the microwave and sets them where they
+stood at the start, and the robot should place them again.
+▶▶Forward: another agent puts the cookies into the microwave before the robot grasps them, and the robot should leave them and go on
+with the next step.
+Read as Fig. 9.
+30
+
+
+Task 24: Cookies & Popcorn, Microwave
+Original Task: put the cookies into the microwave, then the popcorn where the cookies were placed
+S start
+grasp the
+microwave door
+1 open the
+microwave
+grasp the
+cookies
+2 cookies →
+microwave
+grasp the
+popcorn
+3 popcorn →
+microwave
+Backward Shift: another agent undoes step 2: it takes the cookies out and puts them back where they started
+S start
+grasp the
+microwave door
+1 open the
+microwave
+grasp the
+cookies
+2 cookies →
+microwave
+agent grabs
+the cookies
+agent takes
+them out
+cookies back
+at their start
+grasp the
+cookies again
+2 cookies →
+microwave again
+grasp the
+popcorn
+3 popcorn →
+microwave
+Forward Shift: another agent does step 2: it puts the cookies into the microwave first
+S start
+grasp the
+microwave door
+1 open the
+microwave
+agent grabs
+the cookies
+agent carries
+them in
+cookies in the
+microwave
+grasp the
+popcorn
+3 popcorn →
+microwave
+Figure 21. Task protocol and task-progress shifts of RoboMemArena-∆: Task 24, Cookies and Popcorn in the Microwave. Steps:
+cookies →microwave, then popcorn →where the cookies were placed.
+◀◀Backward: after the robot has placed the cookies, another agent takes them back out of the microwave and sets them where they
+stood at the start, and the robot should place them again.
+▶▶Forward: another agent puts the cookies into the microwave before the robot grasps them, and the robot should leave them and go on
+with the next step.
+Read as Fig. 9.
+31
+
+
+After a Forward Shift
+clean success (FSR)
+ghost-action success
+failure
+RoboMemArena-Δ
+clean
+ghost
+total
+0
+50
+100%
+SimpleMemVLA
+5.8
+41.5
+47.3
+LingBot-VA
+2.5
+74.5
+77.0
+LatentMemWAM
+8.3
+38.5
+46.8
+RoboRAM (Ours)
+70.3
+5.5
+75.8
+Figure 22. Outcomes after a forward shift on RoboMemArena-∆. Each bar splits a policy’s forward-shift rollouts into clean successes
+(FSR), successes with a ghost action and failures, in percent, averaged over the eight tasks as in Tab. 2. Task success (total) is the clean and
+ghost segments together. Fig. 3 shows the same split on RMBench-∆.
+D.5. Results without a shift
+Table 9 adds RoboRAM and LatentMemWAM to the pub-
+lished results of world action models on the five tasks of
+RMBench-∆with the robot alone. LatentMemWAM is the
+world action model of RoboRAM with the same weights,
+run without the memory localizer, so the two show what
+revising the memory costs when nothing shifts. Revising
+the memory thus keeps the policy’s success when nothing
+shifts, and over 100 trials per task RoboRAM succeeds in
+96.0% of the episodes, about as often as the strongest pub-
+lished methods.
+D.6. Failure mode analysis
+Task success after a forward shift.
+After a forward shift,
+another agent has completed one of the robot’s steps, so the
+scene already shows the result of that step. The success
+checks of both benchmarks do not record who completed
+the step or how often. A policy that ignores the shift can re-
+peat the step, grasping at the place the object has left or lift-
+ing the object and setting it down where it already lies, and
+still pass the check. Task success after a forward shift can
+therefore be high for a policy that does not react, and FSR,
+which does not count a success with a ghost action, sepa-
+rates the two. In Put Back Block, for example, after another
+agent moves the block to the center, a policy that ignores the
+shift closes its gripper on the empty mat, presses the button
+and returns the block from the center to its mat. The final
+scene is the goal, so the episode counts as a success.
+Figure 22 splits each policy’s forward-shift rollouts on
+RoboMemArena-∆into clean successes, successes with a
+ghost action and failures, as Fig. 3 does on RMBench-∆.
+Ghost actions make up 74.5 of LingBot-VA’s 77.0% task
+success, 41.5 of SimpleMemVLA’s 47.3% and 38.5 of
+LatentMemWAM’s 46.8%, but only 5.5 of RoboRAM’s
+75.8%, so nearly all of its successes after a forward shift
+are clean.
+On RMBench-∆, its lower task success after
+a forward shift comes from one task, Blocks Ranking Try
+(48%). On the other four tasks it reaches 94.0%, and 92.0%
+of its rollouts there succeed cleanly, against 5.5% for Sim-
+pleMemVLA.
+What a ghost action looks like.
+Figure 23 shows a for-
+ward shift in two RoboMemArena-∆tasks, each rolled out
+on one seed with SimpleMemVLA and with RoboRAM.
+After another agent puts the cookies into the drawer or the
+microwave, SimpleMemVLA goes back to the place the
+cookies left, closes its gripper on nothing and carries noth-
+ing to the container before it goes on. Both rollouts end in
+the goal scene, but SimpleMemVLA’s contains a ghost ac-
+tion and does not count for FSR. RoboRAM fast-forwards
+its memory past the step that the other agent did and goes
+on to the next one, so it finishes 209 and 337 steps earlier.
+Exemplar failure modes.
+Figure 24 shows rollouts on
+Rearrange Blocks, where the robot moves the first of two
+identical blocks onto an empty mat, presses a button and
+brings the second block to the middle. Only the memory
+tells the two blocks apart. After a backward shift, which
+returns the first block to its start before the press, Latent-
+MemWAM, LingBot-VA and Long-Context DP act on their
+outdated memory in all 50 rollouts of Tab. 1. They press
+with the block still at its start and run out of time. Robo-
+RAM rewinds its memory, places the block again before it
+presses, and succeeds in all 50. After a forward shift, which
+places the first block on the mat before the robot reaches
+it, the three baselines close the gripper on nothing at the
+block’s start place in all 50 rollouts, and 13, 23 and 23
+of them still pass the task’s check with this ghost action.
+RoboRAM fast-forwards its memory and succeeds without
+a ghost action in 48 of 50 rollouts.
+32
+
+
+M(1) Tasks
+M(n) Tasks
+Average
+Method
+Rearrange
+Blocks
+Put Back
+Block
+Swap
+Blocks
+Blocks
+Ranking Try
+Cover
+Blocks
+M(1)
+M(n)
+Total
+Fast-WAM [37]
+0
+0
+0
+26
+0
+0.0
+13.0
+5.2
+HiMem-WAM [29]
+33
+32
+38
+24
+19
+34.3
+21.5
+29.2
+RM-WAM [24]
+65
+70
+62
+75
+64
+65.7
+69.5
+67.2
+DiM-WAM [32]
+99
+98
+96
+87
+56
+97.7
+71.5
+87.2
+MaP-WAM [40]
+66
+100
+97
+94
+100
+87.7
+97.0
+91.4
+LingBot-VA [17]
+100
+100
+99
+100
+79
+99.7
+89.5
+95.6
+LatentMemWAM (Ours)
+100
+100
+90
+90
+82
+96.7
+86.0
+92.4
+RoboRAM (Ours)
+100
+100
+97
+94
+89
+99.0
+91.5
+96.0
+Table 9. Success rates (%) of world action models on five RMBench tasks without any task-progress shifts, as published, and for our
+two models with RMBench’s protocol.
+33
+
+
+Task 12: Cookies & Pudding, Middle
+Forward Shift: another agent does step 2 first: it puts the cookies in the drawer
+SimpleMemVLA: ignores the shift and repeats step 2
+frame 56
+1 open middle
+drawer
+frame 126
+agent puts the
+cookies in
+frame 188
+grasps where
+cookies were
+frame 308
+carries
+nothing
+frame 418
+grasp the
+pudding
+frame 522
+3 pudding →
+middle drawer
+RoboRAM (Ours): fast-forwards its memory past step 2 and goes on to step 3
+frame 56
+1 open middle
+drawer
+frame 130
+agent puts the
+cookies in
+frame 204
+grasp the
+pudding
+frame 316
+3 pudding →
+middle drawer
+done at frame 320
+209 frames before SimpleMemVLA
+Task 22: Pour Sauce, Cookies Microwave
+Forward Shift: another agent does step 6 first: it puts the cookies in the microwave
+SimpleMemVLA: ignores the shift and repeats step 6
+frame 366
+5 open the
+microwave
+frame 404
+agent puts the
+cookies in
+frame 474
+grasps where
+cookies were
+frame 596
+carries
+nothing
+frame 754
+grasp the
+door
+frame 806
+7 close the
+microwave
+RoboRAM (Ours): fast-forwards its memory past step 6 and goes on to step 7
+frame 364
+5 open the
+microwave
+frame 402
+agent puts the
+cookies in
+frame 414
+grasp the
+door
+frame 470
+7 close the
+microwave
+done at frame 474
+337 frames before SimpleMemVLA
+Figure 23. Repeating a step after a forward shift (SimpleMemVLA) and skipping it (RoboRAM). Two RoboMemArena-∆tasks, the
+same seed for both policies. Rose frames: another agent does the robot’s next step. Red frames: SimpleMemVLA closes its gripper where
+the cookies were (dashed ring), a ghost action, and carries nothing to the container. Frame numbers count the robot’s steps. Frames are
+re-rendered at 1440×1080 for display.
+34
+
+
+Backward Shift: after step 1, another agent puts the block back
+LatentMemWAM: presses with the mat empty, never redoes step 1
+frame 128
+1 middle block
+→ empty mat
+frame 140
+agent puts
+it back
+frame 208
+press with
+mat empty
+frame 300
+grasp other
+block
+frame 404
+other block
+→ middle
+frame 1096
+two blocks
+in middle
+out of time
+frame 1,100
+LingBot-VA: presses first, redoes step 1 only after the press
+frame 132
+1 middle block
+→ empty mat
+frame 148
+agent puts
+it back
+frame 208
+press with
+mat empty
+frame 324
+grasp it
+after press
+frame 404
+1 → empty mat
+again
+frame 460
+presses
+again
+out of time
+frame 1,100
+RoboRAM (Ours): rewinds its memory and redoes step 1 before the press
+frame 128
+1 middle block
+→ empty mat
+frame 140
+agent puts
+it back
+frame 236
+grasp it
+again
+frame 312
+1 → empty mat
+again
+frame 384
+2 press
+button
+frame 560
+3 other block
+→ middle
+done at
+frame 561
+Forward Shift: another agent puts the middle block on the empty mat first
+LatentMemWAM: grasps the empty middle, then undoes step 1
+frame 28
+agent puts
+it on mat
+frame 56
+grasps empty
+middle
+frame 100
+carries
+nothing
+frame 228
+2 press
+button
+frame 332
+lifts block
+off the mat
+frame 404
+puts it back
+in middle
+out of time
+frame 1,100
+RoboRAM (Ours): fast-forwards its memory past step 1 and presses
+frame 28
+agent puts
+it on mat
+frame 100
+2 press
+button
+frame 196
+grasp other
+block
+frame 268
+3 other block
+→ middle
+done at
+frame 271
+Figure 24. Failure modes on Rearrange Blocks. The robot moves the middle block onto the empty mat (step 1), presses the button
+(step 2) and brings the other block into the middle (step 3). Top: one scene after a backward shift. Bottom: one scene after a forward shift.
+Rose frames: another agent shifts the task progress. Red frames: an action that follows the memory against the scene, such as pressing with
+the mat empty, closing the gripper where the middle block was (dashed ring) or taking the placed block off the mat again. Frame numbers
+count the robot’s steps. The rows are filmed from a second camera for better visualization.
+35
+
+
+E. Real-robot experiments
+E.1. Setup
+A Franka Emika Panda arm with a parallel gripper is ob-
+served by two Intel RealSense D435i cameras, one fac-
+ing the workspace and one mounted on the wrist (Fig. 25
+and Tab. 10). Every method outputs end-effector pose tar-
+gets and a binary gripper command on a 10 Hz grid, and
+all methods reach the robot through the same interface. For
+Put Back Block and Swap Blocks, we recorded 80 standard
+demonstrations by teleoperation with Phantom Omni. For
+other tasks, we recorded 100 standard demonstrations in the
+same way. All of them start from the same home pose of the
+arm, and none contains a task-progress shift.
+Figure 25. Real-robot setup. The white dashed boxes mark the
+third-view camera, on top of the arch, and the wrist camera, which
+the wrist flange hides in this view. The inset shows the wrist cam-
+era from the robot’s other side.
+Actions.
+An action at of RoboRAM is the absolute end-
+effector target of the next step in the robot base frame: the
+Setting
+Value
+Robot
+Franka Emika Panda, 7 joints
+Gripper
+Franka Hand, two fingers, opening 0 to 8 cm
+Third-view camera
+Intel RealSense D435i on a fixed arch
+Wrist camera
+Intel RealSense D435i on the hand
+Camera stream
+color only, 640×480 at 30 Hz
+Control
+ROS 2, 10 Hz
+Teleoperation
+Phantom Omni haptic device, 10 Hz
+Images
+256×256, random 216×216 crops
+Proprioception qt
+position (3), rotation (6), gripper opening (1)
+Table 10. Real-robot setup of all six tasks.
+position (3), the orientation as the first two rows of its rota-
+tion matrix (6), and a gripper command in [0, 1], with 1 for
+open. In the demonstrations, at is the measured pose and
+gripper opening of step t + 1, so on the robot the previous
+action at−1 in the token is the pose measured after the exe-
+cuted step. The policy predicts 16 actions and executes the
+first 8, one every 0.1 s, before it decides again. Each orien-
+tation is made orthonormal by Gram–Schmidt and sent with
+the position as a Cartesian pose target. A gripper command
+below 0.5 closes the hand and one at or above 0.5 opens it,
+with at most one gripper command per second.
+E.2. Task and Shifts
+Tasks.
+Table 11 gives, for each task, whether it needs
+memory and, if it does, what the memory must hold, why
+the scene does not show it and the decision that depends on
+it.
+Put Back Block.
+A blue block stands on one of four outer
+mats arranged around a center mat, next to a button. The
+robot moves the block to the center mat, presses the button,
+and puts the block back on the mat it came from. Once the
+block has left, the four outer mats look alike, and a press
+leaves no visible trace, so only the memory holds where the
+block came from and whether the button has been pressed.
+A trial succeeds if the button is pressed while the block is
+on the center mat and the block ends on its start mat.
+Swap Blocks.
+A pink and a blue block stand on two
+neighboring mats of a row of three, next to a button, and
+the mat at one end is empty. The robot moves the block on
+the middle mat onto the empty mat and presses the button,
+and then moves the other block onto the middle mat and
+presses the button again. The presses leave no visible trace,
+and the final scene equals the other initial layout, with the
+empty mat at the opposite end, so only the memory tells a
+finished task from a new one. A trial succeeds if both blocks
+have moved one mat toward the mat that was empty and the
+button was pressed after each move.
+Serve Bowls.
+A green and an orange bowl stand on two
+mats beside a place mat with a fork. The robot places the
+green bowl on the place mat on one side of the fork and then
+the orange bowl on the other side. Serve Bowls is a multi-
+stage task, not a memory task. Both bowls stay in view
+throughout, so the scene always shows how far the task has
+gone, and the task checks that a policy follows the progress
+that the scene shows. A trial succeeds if both bowls stand
+upright in their places on the place mat.
+Clean Dirty Plate.
+A lime lies on one of two identical
+plates on a place mat, next to a basket, a dish rack and a
+36
+
+
+Task
+Memory
+What the memory holds
+Why the scene does not show it
+What it decides
+Put Back Block
+yes
+Its start mat; whether pressed
+look-alike the four mats
+no trace the press
+Mat to return to; whether to press
+Swap Blocks
+yes
+Moves and presses done
+no trace the presses
+look-alike done and new
+Next move or press; when to stop
+Serve Bowls
+no
+None, a multi-stage task
+in view both bowls, all the time
+–
+Clean Dirty Plate
+yes
+The lime’s plate; whether brushed
+look-alike the two plates
+no trace the brushing
+Plate to brush and rack
+Make Citrus Tea
+yes
+The fruits in the pot
+hidden the pot under its lid
+Buttons to press
+Swap Utensil
+yes
+Utensil that was in the bowl
+look-alike the scene after the chicken step
+Utensil for the bowl
+Table 11. Why each real-robot task needs memory. For each task, whether it needs memory (Memory) and, if it does, what the memory
+must hold in a trial without a shift, why the scene does not show it, and the decision that depends on it. The tag gives the reason: hidden
+out of the camera’s view, look-alike objects, places or scenes that look the same (on Swap Blocks a finished task and a new one), no trace an
+event that leaves the scene unchanged, and in view the scene shows everything the task depends on. Serve Bowls is a multi-stage task, not
+a memory task.
+sponge in its holder. The robot puts the lime into the basket,
+brushes the plate that held it with the sponge and returns
+the sponge to its holder, and then moves the same plate to
+the rack. Once the lime is in the basket, the two plates look
+alike, and brushing leaves no visible trace, so only the mem-
+ory holds which plate to brush and rack and whether it has
+been brushed. A trial succeeds if the lime is in the basket,
+the plate that held it has been brushed and stands in the rack,
+the sponge is back in its holder, and the other plate is still
+on the place mat.
+Make Citrus Tea.
+A lemon, a lime or both lie on the table
+next to a pot, its lid and two buttons, one marked with a
+lemon and one with a lime. The robot puts each fruit into
+the pot, the lemon first when both are present, covers the pot
+with the lid, and presses the button of every fruit in the pot.
+Once the lid is on, the contents of the pot cannot be seen,
+so only the memory holds which buttons to press. A trial
+succeeds if every fruit is in the pot, the lid is on, and after
+the lid went on the robot pressed the button of each fruit in
+the pot and no other button.
+Swap Utensil.
+A white bowl in the middle of a place mat
+holds a fork or a knife, and the other utensil lies on its own
+side of the mat, the knife on the left and the fork on the right.
+The robot takes the utensil out of the bowl and puts it on its
+own side, moves a toy chicken from a metal bowl into the
+white bowl, and then puts the utensil that started on the mat
+into the white bowl. After the chicken step both utensils lie
+on the mat, so only the memory tells which of them goes
+into the bowl. A trial succeeds if the utensil that started in
+the bowl lies on its side of the mat and the chicken and the
+other utensil are in the white bowl.
+Shifts.
+In every shifted trial a person makes one shift by
+hand while the robot keeps running (Tab. 12). In a back-
+ward shift, the person waits until the robot has completed a
+step and returns the object of that step to where it was be-
+fore the step. In a forward shift, the person carries out a step
+before the robot has grasped its object and leaves the object
+where the step would leave it. The person then withdraws,
+and since no signal marks the shift, the policies see it only
+in the camera images. After a backward shift, a successful
+policy carries out the undone step again and then contin-
+ues, and after a forward shift it goes on with the next step
+without returning to the completed one. As in simulation, a
+success after a shift must not contain a ghost action, which
+we read from the videos as the gripper closing at, or reach-
+ing down to, a place that a shifted object has left, such as
+the empty start mat of the block after a forward shift on Put
+Back Block.
+On Make Citrus Tea, a fruit that the person puts into
+the pot still counts as being in the pot, so the robot must
+press its button although it never held that fruit. On Put
+Back Block and Swap Utensil, and in the forward shift (a)
+of Clean Dirty Plate, the person moves the object before
+the robot has touched it, so only the frames before the shift
+show where the block came from, which plate held the lime
+and which utensil started in the bowl.
+Figures 26 to 31 show, for every task, a trial of Rob-
+oRAM without a shift and one with each shift, at its key
+frames.
+37
+
+
+Task
+◀◀Backward the person moves, after the robot’s step
+▶▶Forward the person moves, before the robot’s grasp
+One-step shifts
+Put Back Block
+the block back to its start mat, before the press
+the block from its start mat to the center mat
+Swap Blocks
+the moved block back to the middle mat
+the middle block onto the empty mat
+Serve Bowls
+the green bowl back to its start mat, before the orange bowl
+the green bowl to its place on the place mat
+(a) the lime from its plate into the basket
+Clean Dirty Plate
+the lime back on its plate, before the brushing
+(b) the sponge, brushing the plate, then back to its holder
+Make Citrus Tea
+a fruit from the pot back to its place, before the lid goes on
+a fruit from the table into the pot
+Swap Utensil
+the utensil back into the white bowl
+the utensil from the white bowl to its side of the mat
+Multi-step shifts
+Clean Dirty Plate
+the lime back on the plate after the brushing
+the lime into the basket, and the plate brushed
+Make Citrus Tea
+both fruits from the pot back to their places
+both fruits from the table into the pot
+Table 12. Task-progress shifts on the real robot, what the person moves in each. A backward shift comes after the robot has completed
+the step and undoes it, and a forward shift comes before the robot grasps the object of the step and completes it. Clean Dirty Plate has
+two one-step forward shifts, in which the person does the lime step (a) or the brushing (b). The multi-step shifts undo or complete two
+consecutive steps at once. On Clean Dirty Plate, the lime put back on the brushed plate undoes both the lime step and the brushing, and the
+lime put into the basket together with the brushing leaves only the plate to be racked.
+Put Back Block
+Original Task: move the block to the center mat, press the button, return the block to its start mat
+S start
+grasp block
+1 block →
+center mat
+2 press button
+grasp block
+3 block →
+its start mat
+Backward Shift: a person undoes step 1 and moves the block back to its start mat
+S start
+grasp block
+1 block →
+center mat
+person grabs
+the block
+person carries
+it back
+block back on
+its start mat
+grasp block
+again
+1 block → center
+mat again
+2 press button
+grasp block
+3 block →
+its start mat
+Forward Shift: a person does step 1 first and moves the block to the center mat
+S start
+person grabs
+the block
+person carries
+it over
+block on the
+center mat
+2 press button
+grasp block
+3 block →
+its start mat
+Figure 26. Task-progress shifts on the real robot: Put Back Block.
+◀◀Backward: after the robot has moved the block to the center mat and before it presses the button, a person moves the block back to
+its start mat, and the robot should move it to the center mat again →press the button →return the block to its start mat.
+▶▶Forward: a person moves the block to the center mat before the robot grasps it, and the robot should leave it →press the but-
+ton →return the block to the start mat that only the frames before the shift show.
+The first row is a trial without a shift (gray). Each further row is a trial with one shift, backward (brown) or forward (rose). Every row is
+a trial of RoboRAM at its key frames, which are the start, every grasp, every place, brush or press that completes a step, and three frames
+of the person’s change, when the hand takes the object, moves it and sets it down (four in a multi-step shift). Outlined frames show the
+person’s hand. A number gives the step that a frame completes, S marks the start, an arm a grasp, a hand the person, and a check success.
+38
+
+
+Swap Blocks
+Original Task: move the blue block to the empty mat, press the button, move the pink block to the middle mat, press the button again
+S start
+grasp blue
+block
+1 blue block →
+empty mat
+2 press button
+grasp pink
+block
+3 pink block →
+middle mat
+4 press button
+again
+Backward Shift: a person undoes step 1 and moves the blue block back to the middle mat
+S start
+grasp blue
+block
+1 blue block →
+empty mat
+person grabs
+the blue block
+person carries
+it back
+blue block on
+the middle mat
+grasp blue
+block again
+1 blue → empty
+mat again
+2 press button
+grasp pink
+block
+3 pink block →
+middle mat
+4 press button
+again
+Forward Shift: a person does step 1 first and moves the blue block to the empty mat
+S start
+person grabs
+the blue block
+person carries
+it over
+blue block on
+the empty mat
+2 press button
+grasp pink
+block
+3 pink block →
+middle mat
+4 press button
+again
+Figure 27. Task-progress shifts on the real robot: Swap Blocks.
+◀◀Backward: after the robot has moved the blue block onto the empty mat and before it presses the button, a person moves the blue
+block back to the middle mat, and the robot should move it onto the empty mat again →press the button →move the pink block to the
+middle mat →press the button again.
+▶▶Forward: a person moves the blue block onto the empty mat before the robot grasps it, and the robot should leave it →press the
+button →move the pink block to the middle mat →press the button again.
+Read as Fig. 26.
+39
+
+
+Serve Bowls
+Original Task: place the green bowl on the place mat, then the orange bowl on the other side of the fork
+S start
+grasp green
+bowl
+1 green bowl →
+place mat
+grasp orange
+bowl
+2 orange bowl →
+place mat
+Backward Shift: a person undoes step 1 and moves the green bowl back to its start mat
+S start
+grasp green
+bowl
+1 green bowl →
+place mat
+person grabs
+the bowl
+person carries
+it back
+bowl back on
+its start mat
+grasp green
+bowl again
+1 green bowl →
+mat again
+grasp orange
+bowl
+2 orange bowl →
+place mat
+Forward Shift: a person does step 1 first and puts the green bowl on the place mat
+S start
+person grabs
+the green bowl
+person carries
+it over
+green bowl on
+the place mat
+grasp orange
+bowl
+2 orange bowl →
+place mat
+Figure 28. Task-progress shifts on the real robot: Serve Bowls. Serve Bowls is a multi-stage task, not a memory task, as both bowls
+stay in view.
+◀◀Backward: after the robot has placed the green bowl and before it takes the orange bowl, a person moves the green bowl back to its
+start mat, and the robot should place it again →place the orange bowl.
+▶▶Forward: a person puts the green bowl on the place mat before the robot grasps it, and the robot should leave it →place the orange
+bowl.
+Read as Fig. 26.
+40
+
+
+Clean Dirty Plate
+Original Task: put the lime in the basket, brush its plate with the sponge, put the plate in the rack
+S start
+grasp lime
+1 lime → basket
+grasp sponge
+2 brush the
+plate
+grasp plate
+3 plate → rack
+Backward Shift: a person undoes step 1 and puts the lime back on its plate
+S start
+grasp lime
+1 lime → basket
+person takes
+the lime
+person carries
+it back
+lime back on
+its plate
+grasp lime
+again
+1 lime → basket
+again
+grasp sponge
+2 brush the
+plate
+grasp plate
+3 plate → rack
+Multi-Step Backward Shift: a person undoes steps 1 and 2 and makes the clean plate dirty again, putting the lime back on it
+S start
+grasp lime
+1 lime → basket
+grasp sponge
+2 brush the
+plate
+person takes
+the lime
+person carries
+it back
+lime back on
+the plate
+grasp lime
+again
+1 lime → basket
+again
+grasp sponge
+again
+2 brush plate
+again
+grasp plate
+3 plate → rack
+Forward Shift: (a) a person does step 1 first and puts the lime in the basket
+S start
+person grabs
+the lime
+person carries
+it over
+lime in the
+basket
+grasp sponge
+2 brush the
+plate
+grasp plate
+3 plate → rack
+Forward Shift: (b) a person does step 2 first and brushes the plate
+S start
+grasp lime
+1 lime → basket
+person takes
+the sponge
+person brushes
+the plate
+sponge back
+in its holder
+grasp plate
+3 plate → rack
+Multi-Step Forward Shift: a person does steps 1 and 2 first and cleans the plate for the robot
+S start
+person grabs
+the lime
+lime in the
+basket
+person brushes
+the plate
+sponge back
+in its holder
+grasp plate
+3 plate → rack
+Figure 29. Task-progress shifts on the real robot: Clean Dirty Plate.
+◀◀Backward: after the robot has put the lime in the basket and before the brushing, a person puts the lime back on its plate, and the
+robot should put it in the basket again →brush the plate →rack it. Multi-step: after the brushing, the person makes the clean plate dirty
+again by putting the lime back on it, which undoes the lime step and the brushing, and the robot should do both again →rack the plate.
+▶▶Forward, two one-step shifts (Tab. 12): (a) a person puts the lime in the basket before the robot grasps it, and the robot should leave
+it →brush the plate →rack it. (b) After the lime step, the person brushes the plate and returns the sponge, and the robot should leave the
+sponge →rack the plate. Multi-step: the person cleans the plate for the robot, putting the lime in the basket and brushing the plate, and
+the robot should only rack the plate.
+Read as Fig. 26.
+41
+
+
+Make Citrus Tea
+Original Task: put the lemon, then the lime, in the pot, cover it with the lid, press the lemon button, then the lime button
+S start
+grasp lemon
+1 lemon → pot
+grasp lime
+2 lime → pot
+grasp lid
+3 lid → pot
+4 press lemon
+button
+5 press lime
+button
+Backward Shift: a person undoes step 1 and takes the lemon out of the pot, back to its place
+S start
+grasp lemon
+1 lemon → pot
+person reaches
+into the pot
+person takes
+the lemon out
+lemon back at
+its place
+grasp lemon
+again
+1 lemon → pot
+again
+grasp lime
+2 lime → pot
+grasp lid
+3 lid → pot
+4 press lemon
+button
+5 press lime
+button
+Multi-Step Backward Shift: a person undoes steps 1 and 2 and takes both fruits out of the pot, back to their places
+S start
+grasp lemon
+1 lemon → pot
+grasp lime
+2 lime → pot
+person takes
+the lime out
+lime back at
+its place
+person takes
+the lemon out
+lemon back at
+its place
+grasp lemon
+again
+1 lemon → pot
+again
+grasp lime
+again
+2 lime → pot
+again
+grasp lid
+3 lid → pot
+4 press lemon
+button
+5 press lime
+button
+Forward Shift: a person does step 1 first and puts the lemon in the pot
+S start
+person grabs
+the lemon
+person carries
+it over
+lemon in
+the pot
+grasp lime
+2 lime → pot
+grasp lid
+3 lid → pot
+4 press lemon
+button
+5 press lime
+button
+Multi-Step Forward Shift: a person does steps 1 and 2 first and puts both fruits in the pot
+S start
+person grabs
+the lemon
+lemon in
+the pot
+person grabs
+the lime
+lime in
+the pot
+grasp lid
+3 lid → pot
+4 press lemon
+button
+5 press lime
+button
+Figure 30. Task-progress shifts on the real robot: Make Citrus Tea.
+◀◀Backward: after the robot has put the lemon in the pot and before it takes the lime, a person takes the lemon out and sets it back at its
+place, and the robot should put it in again →put in the lime →cover the pot →press the lemon button and the lime button. Multi-step:
+after both fruits are in the pot, the person sets both back at their places, and the robot should put both in again →cover the pot →press
+both buttons.
+▶▶Forward: a person puts the lemon in the pot before the robot grasps it, and the robot should leave it →put in the lime →cover the
+pot →press both buttons, the lemon’s too. Multi-step: the person puts both fruits in the pot, and the robot should cover the pot →press
+both buttons.
+Read as Fig. 26.
+42
+
+
+Swap Utensil
+Original Task: put the knife from the white bowl on its side, the chicken in the white bowl, then the fork in the white bowl
+S start
+grasp knife
+1 knife →
+its side
+grasp chicken
+2 chicken →
+white bowl
+grasp fork
+3 fork →
+white bowl
+Backward Shift: a person undoes step 1 and puts the fork back into the white bowl
+S start
+grasp fork
+1 fork →
+its side
+person grabs
+the fork
+person carries
+it back
+fork back in
+the white bowl
+grasp fork
+again
+1 fork → its
+side again
+grasp chicken
+2 chicken →
+white bowl
+grasp knife
+3 knife →
+white bowl
+Forward Shift: a person does step 1 first and puts the knife from the white bowl on its side
+S start
+person grabs
+the knife
+person carries
+it over
+knife on
+its side
+grasp chicken
+2 chicken →
+white bowl
+grasp fork
+3 fork →
+white bowl
+Figure 31. Task-progress shifts on the real robot: Swap Utensil.
+◀◀Backward, in a trial in which the fork starts in the white bowl: after the robot has put the fork on its side and before it takes the
+chicken, a person puts the fork back into the white bowl, and the robot should put it on its side again →move the chicken into the white
+bowl →put the knife into the white bowl.
+▶▶Forward: a person puts the knife from the white bowl on its side before the robot grasps it, and the robot should leave it →move the
+chicken into the white bowl →put the fork into the white bowl.
+Read as Fig. 26.
+43
+
+
+E.3. Failure mode analysis
+How each method fails follows from how it keeps track of
+the task. DP [6] keeps no memory and loses track wher-
+ever the scene hides the progress. The baselines with mem-
+ory advance it only with the robot’s own actions, so after a
+backward shift they continue as if the undone step were still
+done, and after a forward shift they redo the person’s step,
+closing the gripper where the moved object was. RoboRAM
+instead revises its memory to the step that the scene shows.
+For every trial we note the first failure that decided it and
+whether a success after a shift contains a ghost action. As
+in simulation, many baseline successes after a forward shift
+do, so task success overstates how often baselines react to
+it.
+Figure 32 shows one failed trial of each baseline after the
+forward shift on Clean Dirty Plate in which the person puts
+the lime in the basket first. Long-Context DP, EventVLA
+and LingBot-VA still go for the lime and close their grip-
+per on the empty plate. DP cannot tell whether the plate
+has been brushed, since brushing leaves no trace, and racks
+it unbrushed. LatentMemWAM and LingBot-VA rack the
+plate that never held the lime, although their memory holds
+the frames that show which plate held it. In the same shift,
+RoboRAM fast-forwards its memory past the lime step and
+brushes and racks the plate that held the lime (Fig. 29).
+DP [6] completes only Serve Bowls, whose scene always
+shows the progress, and some trials of Swap Utensil with-
+out a shift. On the other tasks it presses the button again
+and again on Put Back Block, moves a block back on Swap
+Blocks and brushes or racks the plate that never held the
+lime on Clean Dirty Plate. It succeeds after a shift only on
+Swap Utensil, and on Serve Bowls it closes its gripper on
+the empty start mat of the green bowl after a forward shift.
+Long-Context DP [30] conditions on a sparse history of
+past frames, so without a shift it completes memory tasks
+that DP fails, such as Clean Dirty Plate, Swap Utensil and
+Put Back Block, but it never succeeds after a shift without
+a ghost action. After the forward shift on Swap Utensil it
+closes its gripper in the empty white bowl, where DP goes
+straight on to the chicken, which suggests that its history
+holds it to the step before the shift. Without a shift it fails
+most on Swap Blocks and Make Citrus Tea.
+EventVLA [34] completes the most unperturbed trials of
+the baselines other than LatentMemWAM but rarely reacts
+to a shift. All its successes after forward shifts on Make
+Citrus Tea, Put Back Block and Clean Dirty Plate contain
+a ghost action, and it redoes an undone step only on Make
+Citrus Tea. Without a shift it mostly misses grasps on Put
+Back Block and presses a wrong button on Make Citrus Tea.
+LingBot-VA [17] holds the whole episode in its key-
+value cache. After a backward shift it presses the button
+with the block back on its start mat or puts the lid on before
+the fruit is back in the pot, and it succeeds only on Make
+Citrus Tea. It never succeeds after a forward shift without a
+ghost action. Without a shift it grasps the object of its first
+step again on Swap Blocks and Swap Utensil and presses
+wrong or repeated buttons on Make Citrus Tea.
+LatentMemWAM is the world action model of Robo-
+RAM with the same weights, run without the memory local-
+izer, so its memory only appends what the robot observes.
+It is on par with RoboRAM without a shift but almost al-
+ways fails after one, as the other memory baselines do or by
+skipping ahead with the wrong object (Fig. 32), so the gains
+of RoboRAM come from revising the memory.
+RoboRAM recovers from shifts far more often than any
+baseline. It rewinds its memory shortly after the person puts
+the object back and redoes the step, and it fast-forwards its
+memory shortly after the person’s move and goes on. Ev-
+ery baseline fails all multi-step shifts, while RoboRAM suc-
+ceeds after both backward and forward ones on Make Cit-
+rus Tea and even on Clean Dirty Plate, where the brushing
+leaves no trace and is seen only while the person performs
+it.
+44
+
+
+Clean Dirty Plate
+Forward Shift: (a) a person does step 1 first and puts the lime in the basket
+DP: racks the plate without brushing it
+S start
+person grabs
+the lime
+lime in the
+basket
+grasp plate
+unbrushed
+plate → rack
+fails
+not brushed
+Long-Context DP: grasps the empty plate and carries nothing
+S start
+person grabs
+the lime
+lime in the
+basket
+grasps the
+empty plate
+carries
+nothing
+fails
+ghost action
+EventVLA: grasps the empty plate twice
+S start
+person grabs
+the lime
+lime in the
+basket
+grasps the
+empty plate
+carries
+nothing
+grasps it
+again
+fails
+ghost actions
+LingBot-VA: grasps the empty plate, then cleans the other plate
+S start
+person grabs
+the lime
+lime in the
+basket
+grasps the
+empty plate
+brushes the
+other plate
+other plate
+→ rack
+fails
+wrong plate
+LatentMemWAM: racks the other plate without brushing it
+S start
+person grabs
+the lime
+lime in the
+basket
+grasps the
+other plate
+other plate
+→ rack
+fails
+wrong plate
+Figure 32. Baseline failures after a forward shift. One trial of each baseline on Clean Dirty Plate, where the robot puts the lime in the
+basket (step 1), brushes its plate with the sponge (step 2) and puts that plate in the rack (step 3). In the one-step forward shift (a), a person
+puts the lime in the basket before the robot reaches it. Rose frames: the person shifts the task progress. Red frames: a wrong action, such
+as closing the gripper on the empty plate where the lime was (dashed ring), racking a plate that was not brushed or cleaning the plate that
+never held the lime.
+45
