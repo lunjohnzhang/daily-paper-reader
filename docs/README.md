@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-01</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-02</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 9 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 2 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>5</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-01 09:18:24 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-02 15:51:20 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选 9 篇论文，精读 5 篇、速读 4 篇，重点集中在多智能体路径规划（MAPF）与机器人协作。最值得看的是 MAPF 新方向：一篇提出在规划空间采样，直接优化执行时间，获 10.0 分满分；另一篇用两阶段进化算法处理多目标 MAPF，获 9.0 分。普通读者可先读这两篇精读论文；速读论文中关于受限空间人形机器人协同搬运的 PIVOT，可作为应用案例参考。</p>
+<p>今日速读两篇：博弈论中的子空间搜索优化联盟结构生成，以及机器人世界模型物理合理性基准测试 RoboProbe。最值得关注联盟结构生成的高效搜索思路（7.0 分），以及 RoboProbe 对机器人世界模型物理常识的评测框架（6.0 分）。普通读者可先了解机器人世界模型的物理合理性为何是落地关键，再按需关注组合优化方向。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">5 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Beyond Sum-of-Costs: Plan-Space Sampling for Execution-Time Optimization in MAPF">Beyond Sum-of-Costs: Plan-Space Sampling for Execution-Time Optimization in MAPF</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Objective Multi-Agent Path Finding Based on Two-Stage Evolutionary Algorithms">Multi-Objective Multi-Agent Path Finding Based on Two-Stage Evolutionary Algorithms</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Robot Coordination via Stochastic Dynamic Games with Strategic Decentralized Sparse Estimation">Multi-Robot Coordination via Stochastic Dynamic Games with Strategic Decentralized Sparse Estimation</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>5</strong></span></div>
+
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">4 篇</strong>
+    <strong class="dpr-home-dashboard-count">2 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Entropy-based coordination for maintenance tasks of an autonomous mobile robot system">Entropy-based coordination for maintenance tasks of an autonomous mobile robot system</span></li><li><span class="dpr-home-dashboard-paper-title" title="PIVOT: Learning Cooperative Humanoid Loco-Manipulation in Confined Spaces">PIVOT: Learning Cooperative Humanoid Loco-Manipulation in Confined Spaces</span></li><li><span class="dpr-home-dashboard-paper-title" title="Grounded Deliberations Help Multi-Robot Teams Collaborate on High-Stakes Tasks">Grounded Deliberations Help Multi-Robot Teams Collaborate on High-Stakes Tasks</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Subspace-Focused Search for Optimal Coalition Structure Generation">Subspace-Focused Search for Optimal Coalition Structure Generation</span></li><li><span class="dpr-home-dashboard-paper-title" title="RoboProbe: Benchmarking Physical Plausibility of Robot World Models">RoboProbe: Benchmarking Physical Plausibility of Robot World Models</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>2</strong></span></div>
 </section>
 </div>
 
