@@ -1,0 +1,1290 @@
+Title: Safe Multi-Robot Planning under Motion Uncertainty with a Team-wide Risk Budget
+
+URL Source: https://arxiv.org/pdf/2612.04167v1
+
+Published Time: Thu, 03 Dec 2026 03:53:32 GMT
+
+Number of Pages: 9
+
+Markdown Content:
+> IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. 1
+
+# Safe Multi-Robot Planning under Motion Uncertainty with a Team-wide Risk Budget 
+
+David Smith Sundarsingh 1, Venkatraman Renganathan 2, and Yiannis Kantaros 3
+
+. .
+
+Abstract —This paper considers multi-robot navigation in known environments where robots follow linear dynamics subject to additive Gaussian noise. We develop a planner that computes state-feedback policies satisfying a team-wide chance constraint on collisions, boundary violations, and failure to reach a goal, with the total risk bounded by a user-specified budget. The planner decomposes this budget into upper bounds on individual failure modes and iteratively reallocates them as it refines the team plan, across robots based on team state and along each robot’s trajectory. A returned team plan satisfies the overall probabilistic guarantee. Comparative simulations show that, under the same budget, adaptive allocation enables our planner to compute feasible plans in cases where fixed per-step risk allocation does not. Hardware experiments with aerial robots evaluate robustness to model and noise mismatch. 
+
+Index Terms —Planning under Uncertainty, Multi-Agent Sys-tems. 
+
+I. I NTRODUCTION 
+
+# MULTI-ROBOT motion planning seeks trajectories that drive a robot team to goal regions while avoiding obstacles and inter-agent collisions. In practice, process distur-bances and actuation errors render these trajectories uncertain, giving rise to collision and goal-failure risk. Since one robot’s plan affects the risk faced by nearby robots, the team must coordinate trajectories so that the team failure probability does not exceed a user-specified threshold. This paper considers multi-robot motion planning in known environments with static obstacles, where robots follow lin-ear dynamics subject to additive Gaussian noise. We seek dynamically feasible plans satisfying a team-wide chance constraint: the probability that any robot collides with an obstacle or another robot, leaves the environment, or fails to reach its goal region is at most a user-specified budget ∆.Enforcing it directly requires planning over the robots’ joint state distributions across the horizon, which is computationally prohibitive. We instead bound the probability of each failure mode by a risk contribution ; the sum of these contributions upper-bounds the team-failure probability. The contributions  
+
+> Manuscript created December 3, 2026; This work was supported bythe ARL grant DCIST CRA W911NF-17-2-0181 and NSF CAREER award CNS #2340417.
+> 1D.S. Sundarsingh is with the Department of Electrical and Systems Engineering, Washington University in St. Louis, MO. 63108, USA. Emails: d.s.sundarsingh@wustl.edu
+> 2V. Renganathan is with the Department of Artificial Intelligence, Indian Institute of Technology Hyderabad, Kandi, Telangana, India 502284. Email: venkatraman@ai.iith.ac.in.
+> 3Y. Kantaros is with the Department of Electrical and Systems Engi-neering, Washington University in St. Louis, MO. 63108, USA. Emails: ioannisk@wustl.edu
+
+depend on the state distributions propagated along the robot plans and they change when the plans change. We develop a two-stage iterative planner that designs team plans while allocating risk across robots and time. At each iteration, Stage I generates a risk-aware candidate plan for each robot against the other robots’ current plans, yielding one candidate team plan per robot. Stage II selects the candidate team plan that most reduces the team-risk bound. Thus, robots in open regions can adopt more conservative paths, freeing budget for robots that must traverse cluttered, shared regions. Any returned team plan with risk bound at most ∆ satisfies the original chance constraint under the stated assumptions. 
+
+Related Works (i) Deterministic Multi-Robot Planning has been studied in [1]–[7]; these works do not account for motion uncertainty and therefore provide no probabilistic guarantees on team safety. Our planner is inspired by the token-passing of [6], an online, decentralized scheme without a fixed replanning order, in which the robot whose replanning most reduces its own deterministic cost updates its plan. We instead accept the candidate team plan that most reduces the team’s risk bound, and plan offline over the full horizon, since the shared budget couples all robots’ risk contributions across time. 
+
+(ii) Uncertainty-aware single-robot planners have been de-veloped in [8]–[16]. Applying these methods to a multi-robot setting by treating the team as a single system requires planning in a joint belief space whose dimension grows with the number of robots, and therefore quickly becomes com-putationally prohibitive. Contrarily, applying such planners independently provides no way to share a single risk budget across robots and time. 
+
+(iii) Uncertainty-aware multi-robot planning approaches differ in how they handle motion uncertainty. [17] uses user-defined spatial and temporal safety margins, which are not derived from a probabilistic model and therefore does not bound team failure. Approaches based on prespecified local risk bounds include [18] and [19]. [18] proposes an online de-centralized framework in which a distributionally robust safety filter modifies RL-generated reference trajectories to satisfy prespecified robot–obstacle, robot–robot, and boundary-exit risk bounds for each robot and time step. [19] performs offline planning under Gaussian motion and measurement uncertainty, combining a sampling-based belief-space planner with a high-level constraint-tree search to resolve robot–robot conflicts. It constrains each robot’s collision probability at every time step to be at most 1−psafe and requires its goal-reaching probability to be at least psafe . Although it distributes the per-step collision allowance among individual interactions, its per-step safety threshold psafe must be selected before planning. Neither of arXiv:2612.04167v1 [cs.RO] 2 Dec 2026 2 IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. 
+
+these methods reallocates unused risk across robots and time from a common team-wide budget. Finally, [20] considers finite-horizon multi-agent control under Gaussian disturbances and optimizes the allocation of a single risk budget across agents’ individual state constraints. However, it assumes that agents are not coupled through state constraints and requires convex state constraints. Hence, it does not accommodate inter-agent interactions or nonconvex obstacle-avoidance con-straints considered here. Our method iteratively redistributes plan-dependent risk contributions from a single team-wide budget while accounting for obstacles, boundary exit, inter-agent collisions, and terminal goal failure. We compare against [19] to evaluate the benefit of this risk redistribution. 
+
+Contributions: (i) We formulate a multi-robot planning problem with a single team-wide risk budget and derive a conservative decomposition into obstacle-collision, boundary-exit, inter-agent collision, and goal-failure risk contributions. (ii) We develop a planner that iteratively constructs team plans while allocating these risk contributions across robots and time, and analyze its computational complexity under parallel planning. (iii) We show that any feasible team plan returned by the proposed planner satisfies the original team-wide chance constraint. (iv) Through comparative simulations, we show that adaptive risk allocation finds feasible plans in high-noise settings where approaches based on pre-specified per-step risk bounds are overly restrictive, and that our decomposed planning approach computes feasible plans faster than related methods. (v) We provide hardware experiments to assess robustness to model and distribution mismatch. (vi) We also release our software implementation in Code. II. P ROBLEM FORMULATION 
+
+A. Multi-Robot System & Environment Model 
+
+Consider a team of R > 0 robots indexed by R := 
+
+{1, . . . , R }, operating in an environment Ω ⊆ Rd, where 
+
+d ∈ { 2, 3}. The environment contains M ∈ N static obstacles 
+
+Oi ⊂ Ω, collected in the set O = {O1, . . . , O M }. Each robot 
+
+j is modeled as discrete-time linear stochastic system: 
+
+xjt+1 = Ax jt + Bu jt + wjt , (1) where xjt ∈ X j ⊂ Rn is the state of the robot j ∈ R at time 
+
+t, X j is the operating state space of robot j, and ujt ∈ Rm is its input while A ∈ Rn×n and B ∈ Rn×m are the dynamics and input matrices respectively. The process noise wjt ∈ Rn is a zero-mean Gaussian random vector, wjt ∼ N (0 , Σw), with known covariance Σw ⪰ 0, independent across robots and time steps and of the initial states. The initial state xj 
+
+> 0
+
+also follows a similar uncertainty model; xj 
+
+> 0
+
+∼ N (ˆ xj
+
+> 0
+
+, Σxj
+
+> 0
+
+) with known mean ˆxj 
+
+> 0
+
+∈ X j and covariance Σxj
+
+> 0
+
+⪰ 0.Let Ψ : X j → Rd be a linear position-selection map that extracts the position of the robot from xjt , and Bϵ(p) ⊂ Rd
+
+denote the closed ball of radius ϵ > 0 centered at p ∈ Rd.The time-varying free space of robot j at time t is 
+
+Ωj, free  
+
+> t
+
+:= (Ω \ O ) \ [
+
+> l∈R\{ j}
+
+Bϵ
+
+ Ψ( xlt). (2) This set contains the positions in Ω that avoid all static obstacles and remain at least ϵ away from every other robot; we use the same separation distance ϵ for all robot pairs. 
+
+B. Robot State Update 
+
+We consider a time-varying affine state-feedback policy πjt :
+
+X j → Rm for each robot j where the control input at t is: 
+
+ujt = πjt (xjt ) := Kjt xjt + gjt , (3) where Kjt ∈ Rm×n denotes the feedback gain matrix and gjt ∈
+
+Rm. Since ujt is an affine function of state xjt , we have xjt ∼N
+
+
+
+ˆxjt , Σxjt
+
+
+
+, ∀t ≥ 0, with mean and covariance evolving as 
+
+ˆxjt+1 = ( A + BK jt )ˆ xjt + Bg jt , (4) 
+
+Σxjt+1 
+
+= ( A + BK jt )Σxjt
+
+(A + BK jt )⊤ + Σw. (5) 
+
+C. Problem Formulation 
+
+For each robot j ∈ R , our goal is to compute a policy sequence πj := ( πj
+
+> 0
+
+, . . . , π jHj −1) of the form (3), where Hj
+
+denotes the planning horizon, that keeps robot j in Ωj, free  
+
+> t
+
+for all t ∈ { 0, . . . , H j } and guides it to its goal region Ωj, goal ⊆ Ω.We define the terminal goal-safe set as 
+
+Ωj, free  
+
+> Hj
+
+:= 
+
+
+
+Ω \ O 
+
+
+
+\ [
+
+> l∈R \{j}
+
+Bϵ
+
+ Ψ( xlHj )!
+
+∩ Ωj, goal , (6) which is the portion of the goal region that is not occupied by the obstacles Oi ∈ O and the other robots’ ϵ-ball. The solution must ensure robot j ∈ R reaches Ωj, goal when no robot l ∈ R \ { j} has its ϵ-ball fully covering it. Formally, the problem this paper addresses can be stated as follows. 
+
+Problem II.1. Given a set of robots R, where each robot 
+
+j ∈ R has a goal region Ωj, goal ⊂ Ω, initial state xj 
+
+> 0
+
+∼N (ˆ xj
+
+> 0
+
+, Σxj
+
+> 0
+
+) and system dynamics (1) , and a user-specified total risk budget ∆ ∈ (0 , 0.5] , we aim to find planning horizons {Hj }j∈R and feedback control policy sequences 
+
+Π = {πj }j∈R that solves the planning problem, 
+
+min  
+
+> Π,{Hj}j∈R
+
+X
+
+> j∈R
+
+" Hj
+
+X
+
+> t=1
+
+
+
+E xjt
+
+ − E xjt−1
+
+ + λδ jt
+
+#
+
+, (7a) 
+
+subject to (1) , xj 
+
+> 0
+
+∼ N (ˆ xj
+
+> 0
+
+, Σxj
+
+> 0
+
+), wjt ∼ N (0 , Σw), ∀j ∈ R ,
+
+(7b) 
+
+P
+
+" _
+
+> j∈R
+> Hj
+
+_
+
+> t=0
+
+h
+
+Ψ( xjt )̸ ∈ Ωj, free 
+
+> t
+
+i#
+
+≤ ∆, (7c) 
+
+where δjt = P(Ψ( xjt ) /∈ Ωj, free  
+
+> t
+
+) is the probability of free-space violation by robot j at time t ∈ { 1, . . . , H j }, and λ > 0 is a weighting parameter. 
+
+The objective in (7a) trades off expected trajectory cost and cumulative risk of free-space violation, represented by 
+
+δjt , across all robots and planning time steps; λ > 0 sets their relative importance. The free spaces are defined by (2) for 
+
+t < H j and by (6) for t = Hj . The constraints in (7b) specify the robot dynamics and the initial-state and process-noise distributions. Constraint (7c) bounds by ∆ the probability that any robot j collides with an obstacle or another robot, leaves the environment, or fails to reach its goal region at t = Hj .III. T EAM -W IDE CHANCE -C ONSTRAINT DECOMPOSITION 
+
+Solving Problem II.1 requires reasoning over the joint belief space of all robots, i.e., the space of every robot’s SAFE MULTI-ROBOT PLANNING 3
+
+state distribution, under a joint chance constraint that couples them. Since the dimension of this space grows with the num-ber of robots, centralized planning becomes computationally challenging. Therefore, Section III-A decomposes the joint free-space constraint into component-wise chance constraints, which Section III-B uses to derive a conservative reformula-tion: its feasible solutions are feasible for Problem II.1. This enables the more scalable planner of Section IV. 
+
+A. Decomposition of Free-space Constraint 
+
+Based on (2) and (6), free-space violation for robot j at time 
+
+t consists of collision with an obstacle, leaving Ω, violation of an inter-agent separation constraint, or, at time Hj , failure to reach its goal region. We bound these events by: 
+
+P(Ψ( xjt ) ∈ Oi) ≤ αijt , (8) 
+
+P(Ψ( xjt )̸ ∈ Ω) ≤ βjt , (9) 
+
+P(Ψ( xjt ) ∈ Bϵ(Ψ( xlt))) ≤ γljt (10) 
+
+P(Ψ( xjHj )̸ ∈ Ωj, goal ) ≤ ζj . (11) Here, αijt , βjt , γljt , and ζj bound, respectively, the proba-bilities that robot j at time t collides with obstacle Oi, leaves the environment Ω, lies inside the ϵ-ball centered on robot l’s position, and fails to reach its goal region at time Hj . Applying the union bound over these events yields the following lemma, proved in Appendix A. 
+
+Lemma III.1. If αijt , βjt , γljt , and ζj are as shown in (8) , (9) ,
+
+(10) , and (11) respectively, ∀Oi ∈ O , ∀j ∈ R , ∀l ∈ R \ { j},and ∀t ≥ 0, and there exists robot state distribution sequences 
+
+{xj 
+
+> 0: Hj
+
+}j∈R such that 
+
+X
+
+> j∈R
+> Hj
+
+X
+
+> t=0
+
+ˆδjt + ζj
+
+!
+
+≤ ∆, where (12a) 
+
+ˆδjt =
+
+> M
+
+X
+
+> i=1
+
+αijt + βjt + X
+
+> l∈R\{ j}
+
+γljt , (12b) 
+
+then (7c) holds. B. Decomposed Planning Reformulation 
+
+We now reformulate Problem II.1. Let α := {αijt | i ∈{1, . . . , M }, j ∈ R , t ∈ [0 , H j ]}, β := {βjt | j ∈ R , t ∈
+
+[0 , H j ]}, γ := {γljt | l ∈ R \ { j}, j ∈ R , t ∈ [0 , H j ]}, and 
+
+ζ = {ζj |j ∈ R} .
+
+Problem III.2. Under the setting of Problem II.1, we aim to find planning horizons {Hj }j∈R , a set of feedback control policy sequences Π, and sets α, β, γ, and ζ that solve 
+
+min  
+
+> α,β,γ,ζ
+> Π,{Hj}j∈R
+
+X
+
+> j∈R
+
+" Hj
+
+X
+
+> t=1
+
+
+
+E xjt
+
+ − E xjt−1
+
+ + λˆδjt
+
+i
+
++ λζ j
+
+#
+
+,
+
+(13a) 
+
+subject to (1) , xj 
+
+> 0
+
+∼ N (ˆ xj
+
+> 0
+
+, Σxj
+
+> 0
+
+), wjt ∼ N (0 , Σw),
+
+∀j ∈ R , (13b) (8) , (9) , (10) , (11) , (13c) 
+
+X
+
+> j∈R
+> Hj
+
+X
+
+> t=0
+
+ˆδjt + ζj
+
+!
+
+≤ ∆. (13d) Here, ˆδjt , defined in (12b), upper-bounds the obstacle, boundary, and inter-agent violation risk of j ∈ R at time 
+
+t, while ζj , defined in (11), upper-bounds the terminal goal-failure risk of j ∈ R . By Lemma III.1, constraint (13d) is sufficient for satisfying the joint chance constraint (7c). IV. T WO -S TAGE ITERATIVE MULTI -R OBOT PLANNER 
+
+In this section, we present the offline planner for Problem III.2 (Sec. IV-A), its local planner (Sec. IV-B), and the online execution of the resulting robot plans (Sec. IV-C). 
+
+A. Offline Two-Stage Iterative Planning and Risk Allocation 
+
+Algorithm 1 solves Problem III.2 offline iteratively in two stages. In Stage I, each robot generates a candidate plan while the plans of the other robots are held fixed from the previous iteration k; these local problems do not enforce the budget constraint (13d). In Stage II, the algorithm accepts the single-robot replacement that most reduces the joint risk, provided the reduction is strict. The algorithm returns the team plan once it satisfies (13d), or reports failure according to the termination conditions described below. The two stages and the termination rules are given below, and the complexity analysis of the planner is in Appendix B. 
+
+Stage I (Candidate Generation [Alg. 1, Lines 11-14]): Let 
+
+P(k) = {pj
+
+> (k)
+
+}j∈R denote the team plan accepted at iteration 
+
+k ≥ 0, where each robot’s plan 
+
+pj 
+
+> (k)
+
+= ( vj
+
+> 1
+
+, . . . , v jt , . . . , v jHj ) (14) is a sequence of states of the form 
+
+vjt = [ˆ xjt , Σjt , gjt−1, Kjt−1, ˆδjt ], (15) where (ˆ xjt , Σjt ) is the propagated state distribution, 
+
+(gjt−1, Kjt−1) are the parameters of the policy applied from time t − 1 to t, and ˆδjt is the risk contribution of robot 
+
+j at time t given by (12b). The terminal state also stores the goal-failure risk ζj
+
+vjHj = [ˆ xjHj , ΣjHj , gjHj −1, KjHj −1, ˆδjHj , ζ j ]. (16) At iteration k + 1 , each robot j generates plans pj 
+
+> (k+1)
+
+with 
+
+LocalPlanner (Sec. IV-B), and replaces pj 
+
+> (k)
+
+in P(k) with the new plan pj
+
+> (k+1)
+
+, thereby yielding the candidate team plan 
+
+Pj 
+
+> (k+1)
+
+= ( P(k) \ { pj
+
+> (k)
+
+}) ∪ { pj
+
+> (k+1)
+
+} [Alg. 1, Lines 12-13]. 
+
+LocalPlanner generates pj 
+
+> (k+1)
+
+by solving: 
+
+min  
+
+> πj,H j
+> Hj
+
+X
+
+> t=1
+
+h
+
+∥E(xjt ) − E(xjt−1)∥
+
+i
+
++ λˆδjt
+
+
+
++ λζ j
+
+!
+
+,
+
+(17a) subject to (1) , (4) , (5) , (17b) 
+
+xj 
+
+> 0
+
+∼ N (ˆ xj
+
+> 0
+
+, Σxj
+
+> 0
+
+), wjt ∼ N (0 , Σw), (17c) 
+
+Ψ(ˆ xjt ) ∈ Ωj, free  
+
+> t
+
+, ∀t ∈ { 1, . . . , H j }, (17d) where Ωj, free  
+
+> Hj
+
+is as given in (6), πj = ( πj
+
+> 0
+
+, . . . , π jHj −1) is a sequence of policies of the form (3), and Ωj, free  
+
+> t
+
+is constructed from the other robots’ plans in P(k). Unlike (13), (17) does not treat α, β, γ, and ζ as design variables: LocalPlanner sets each bound in (8)-(11) equal to the corresponding probability, 4 IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. 
+
+Algorithm 1 Multi-Agent Risk Aware Path Planning                                                                                         
+
+> 1: Input :Ω,{xj
+> 0}j∈R ,{Ωj, goal }j∈R ,∆,Nretry ,Kmax ,nplan .2: for j∈ R do
+> 3: pj
+> (0) ←LocalPlanner (∅,Ω,xj
+> 0,Ωj, goal , n plan )
+> 4: P(0) ← { pj
+> (0) }j∈R
+> 5: P(0) , ρ (0) ←InitialRisk (P(0) )
+> 6: k←0
+> 7: flag ←0
+> 8: while ρ(k)>∆and k≤Kmax do
+> 9: if flag > N retry then
+> 10: Report failure and end 11: for j∈ R do
+> 12: pj
+> (k+1) ←LocalPlanner (P(k)\{ pj
+> (k)},Ω,xj
+> 0,Ωj, goal , n plan )
+> 13: Pj
+> (k+1) ←
+> 
+> P(k)\ { pj
+> (k)}
+> 
+> ∪ { pj
+> (k+1) }
+> 14: ρj
+> (k+1) ←Risk (Pj
+> (k+1) )
+> 15: success , j ∗←Replan ({ρj
+> (k+1) }j∈R , ρ (k))
+> 16: if ¬success then
+> 17: flag ←flag + 1
+> 18: else
+> 19: flag ←0
+> 20: P(k+1) ← P j∗
+> (k+1)
+> 21: ρ(k+1) ←ρj∗
+> (k+1)
+> 22: k←k+ 1
+> 23: NK←k
+> 24: Output :PNK
+
+computed from the propagated state distribution (Sec. IV-B). The risk of the candidate team plan is 
+
+Risk (Pj
+
+> (k+1)
+
+) = X
+
+> ˆj∈R
+
+ Hˆj
+
+X
+
+> t=0
+
+ˆδˆjt + ζˆj
+
+
+
+, (18) where ˆδˆjt is recomputed for every ˆj̸ = j, since its inter-agent term γjˆjt depends on the new plan pj
+
+> (k+1)
+
+. Note that (18) is the left hand side of (13d) [Alg. 1, Line 14]; we will use ρj
+
+> (k+1)
+
+to represent the risk of the team plan Pj
+
+> (k+1)
+
+.
+
+Initialization [Alg. 1, Lines 2-5]: At k = 0,
+
+LocalPlanner plans for each robot independently, forming 
+
+P(0) [Alg. 1, Lines 2-4]. Since the other robots’ plans are not yet available, the free space in (17d) omits the balls 
+
+Bϵ(Ψ( xlt)) , l ∈ R \ { j}, and ˆδjt is computed without the inter-agent terms γljt . Once all initial plans are available, 
+
+InitialRisk recomputes each ˆδjt in P(0) to include the 
+
+γljt terms, evaluated against the other robots’ initial plans. It then computes the joint risk ρ(0) as in (18) [Alg. 1, Line 5]. 
+
+Stage II (Candidate Selection): Stage II computes the joint risk reductions 
+
+Rj = ρ(k) − ρj
+
+> (k+1)
+
+, j ∈ R , (19) where ρ(k) = Risk (P(k)), for all robots j. Then, it selects 
+
+j∗ = arg max j∈R Rj , and sets success to true if and only if Rj∗
+
+> 0 [Alg. 1, Line 15]. If success = true , the algorithm sets P(k+1) ← P j∗
+
+> (k+1)
+
+, and ρ(k+1) ← ρj∗ 
+
+> (k+1)
+
+[Alg. 1 Lines 20-21]. While (13d) is violated, this is equivalent to selecting the candidate that most reduces its violation. Each accepted update redistributes risk across the team. The accepted team plan Pj∗ 
+
+> (k+1)
+
+determines the risk contributions ˆδjt
+
+and ζj of every robot, but only their sum strictly decreases with every update. A robot in a relatively open region can therefore lower its own risk contributions, for instance, by following a more conservative plan, which leaves more of the budget for robots that must traverse cluttered regions with plans of higher risk contributions; see Fig. 1. If success = false , Stage I is rerun within iteration 
+
+k + 1 to generate new candidates, and the counter flag is incremented [Alg. 1, Line 17]; the algorithm reports failure once flag exceeds Nretry [Alg. 1, Line 10]. Retrying helps because LocalPlanner is a sampling-based planner (Sec. IV-B) and, thus, repeated calls with the same inputs can return different plans. Observe that increasing λ in (17a) weights the risk more and can help produce risk-reducing candidates. 
+
+Termination: The algorithm terminates when (i) 
+
+Risk (P(k)) ≤ ∆, in which case it returns the feasible team plan P(NK ), with NK = k [Alg. 1, Line 8]; (ii) flag 
+
+exceeds Nretry , as described above [Alg. 1, Line 10]; or (iii) 
+
+k exceeds Kmax [Alg. 1, Line 8]. Conditions (ii) and (iii) report failure, and (iii) ensures finite termination even if the joint risk keeps decreasing without falling below ∆.
+
+B. Sampling-Based Local Planner 
+
+To solve (17), LocalPlanner grows a Rapidly-exploring Random Tree [21] over the expected states of robot j, given the plans of robots l ∈ R \ { j}; each branch of the tree is a plan of the form (14). The tree is T j = {V j , Ej , Cost j },with node set Vj , directed edges Ej ⊆ V j × V j , and cost 
+
+Cost j : Vj → R which evaluates (17a) along a tree branch. 
+
+Tree growth: The planner grows the tree for nplan iterations, each of which attempts to add one node. At each iteration, the planner samples a state ˆxj 
+
+> sample
+
+∈ X j , finds the node vjt ∈ V j
+
+whose expected state ˆxjt is closest to it, and uses LQR steering to compute the policy parameters gjt and Kjt in (3) toward 
+
+ˆxj
+
+> sample
+
+. Propagating as in (4)-(5) from vjt ’s state distribution (see (15)) gives (ˆ xjt+1 , Σjt+1 ). If Ψ(ˆ xjt+1 )̸ ∈ Ωj, free  
+
+> t+1
+
+, the extension is rejected. Otherwise, the planner evaluates the risks 
+
+α∗ 
+
+> ij (t+1)
+
+= P(Ψ( xjt+1 ) ∈ Oi), (20a) 
+
+β∗ 
+
+> j(t+1)
+
+= P(Ψ( xjt+1 ) /∈ Ω) , (20b) 
+
+γ∗ 
+
+> lj (t+1)
+
+= P(Ψ( xjt+1 ) ∈ Bϵ(Ψ( xlt+1 ))) , (20c) which, since the states are Gaussian, are integrals of their distributions over the corresponding regions. These values satisfy (8)-(10) with equality, as required by Lemma III.1. Substituting them into (12b) gives ˆδjt+1 , which completes the node vjt+1 in (15), and the edge (vjt , v jt+1 ) is added to Ej .
+
+Plan Selection: After nplan iterations the planner collects all E goal-reaching nodes (if any) vjTe , e ∈ {1, . . . , E },satisfying Ψ(ˆ xjTe ) ∈ Ωj, goal . Tracing the edges from each one back to the root yields a goal-reaching plan (vj
+
+> 1
+
+, . . . , v jTe ).If no goal-reaching node exists, LocalPlanner reports failure and robot j is excluded from Stage II. For each goal-reaching plan, the planner computes the goal-failure risk 
+
+ζej = P Ψ( xjTe ) /∈ Ωj, goal  which satisfies (11) with equality, and the cost 
+
+Cost j (vjTe ) = 
+
+> Te
+
+X
+
+> r=1
+
+
+
+∥ˆxjr − ˆxjr−1∥ + λˆδjr
+
+
+
++ λζ ej , (21) SAFE MULTI-ROBOT PLANNING 5                 
+
+> Fig. 1. Evolution of the team plan under Algorithm 1 for robots 1 (red), 2 (blue), and 3 (green) at 20% occupancy, ∆ = 0 .1, and mnoise = 0 .025 . At
+> k= 0 , the robots plan independently: robot 1 passes between an obstacle and the boundary, and robots 2 and 3 cross the cluttered region toward nearby goals, with robot 2 close to several obstacles and the boundary. By k= 3 , accepted updates reroute robots 2 and 3, shortening robot 2’s trajectory from 220
+> to 80 steps and moving it away from the boundary. At k= 8 , Stage II selects robot 1’s candidate plan, which yields the largest JRUB reduction: robot 1 takes a longer, more conservative 60 -step trajectory around the obstacle, lowering its risk contributions and freeing budget for the other robots. At termination (k= 30 , JRUB ≤∆; JRUB is defined later in Section V-A), robot 3 is also rerouted away from robot 2, reducing their inter-agent risk.
+
+which is (17a) evaluated for that plan. It then selects e∗ =argmin e∈{ 1,...,E } Cost j (vjTe ), sets Hj = Te∗ and ζj = ζe∗ 
+
+> j
+
+,augments the last node with ζj as in (16) and returns pj 
+
+> (k+1)
+
+=(vj
+
+> 1
+
+, . . . , v jHj ), the path associated with the goal node vjTe∗ .Because ˆδjt and ζj follow from the propagated state distri-butions, they are induced by the selected policies rather than chosen independently: by choosing the plan, LocalPlanner 
+
+allocates risk across time, accepting higher risk at some time steps when this lowers the total along the plan. 
+
+Remark IV.1 (LQR Steering Horizon) . The planner above applies LQR steering for one time step per extension. With a steering horizon Ts ≥ 1, each extension produces intermediate state distributions at t + 1 , . . . , t + Ts. Each of these must be collision-checked, and its obstacle, boundary and inter-agent risks in (20) must be included in the risk of the extension, so that violation between consecutive nodes are accounted for. 
+
+Proposition IV.2. If Algorithm 1 generates a feasible solution 
+
+Π, then the robot states generated by Π satisfy (7c) .Proof. By construction, the solution generated by Algorithm 1 satisfies (13d) and by Lemma III.1, it also satisfies (7c). 
+
+C. Online Execution of Feedback Policies 
+
+Once Algorithm 1 finds a feasible joint plan P(NK ), we execute the state-feedback policies associated with pj  
+
+> (NK)
+
+∈P(NK ) for each robot j. At each time t ∈ { 0, . . . , H j − 1},we extract gjt and Kjt from vjt+1 and apply the control input 
+
+ujt = Kjt xjt + gjt where xjt is the realized state of robot j
+
+at time t. This procedure is repeated for Hj time steps. By Proposition IV.2, the resulting robot trajectories satisfy 7c. V. E XPERIMENTAL RESULTS 
+
+We evaluate the proposed algorithm in simulation, against two baselines, and in hardware experiments that test its robust-ness when the assumptions of Section II do not hold exactly. 
+
+A. Simulation Setup and Evaluation Metrics 
+
+In all experiments, LocalPlanner (Section IV-B) uses the LQR steering controller of [10] with steering horizon 
+
+Ts = 10 . It collects goal-reaching plans after nplan = 200 
+
+samples, or reports failure if none is found. Since the Stage I problems are independent given the fixed plans of the other robots, we solve them in parallel. Unless stated otherwise, we use a risk budget ∆ = 0 .1, a risk-cost weight λ = 1000 , an inter-agent safety distance ϵ = 0 .5m , Nretry = 10 reruns after an unsuccessful Stage II evaluation, and a maximum number of iterations Kmax = 100 .
+
+System: We consider planar robots with dynamics as in (1), state xj = [ pjx, p jy , v jx, v jy ]⊤, consisting of the robot’s position and velocity, input uj ∈ R2, consisting of the corresponding applied forces. The matrices in the system dynamics (1) are: 
+
+A =
+
+ I2 ∆tI2
+
+02×2 I2
+
+
+
+, B =
+
+ ∆t2 
+
+> 2
+
+I2
+
+∆tI2
+
+
+
+, (22) where ∆t = 0 .1s [10]. The noise covariances are 
+
+Σw = mnoise 
+
+02×2 02×2
+
+02×2 W
+
+
+
+, W =
+
+2 11 2
+
+
+
+, (23a) 
+
+Σxj
+
+> 0
+
+= mnoise I4, (23b) where mnoise is a scalar multiplier varied in Section V-B, 02×2
+
+is the 2 × 2 zero matrix, and In is the n × n identity matrix. 
+
+Metrics: No-Improvement Termination Time (NITT) is the time required for Alg. 1 to terminate when the feasibility termination condition (i) is disabled. The algorithm then terminates under condition (ii) or (iii). Thus, NITT measures the time spent attempting to reduce joint risk before no-improvement termination or reaching the maximum iteration budget. Feasible Plan Computation Time (FPCT) is the time to obtain the first feasible team plan (if it is found) for Prob-lem III.2. Failure Rate ( F.Rq ) is the percentage of instances in which none of q independent executions of Algorithm 1 returns a feasible team plan. Because the local planner is randomized and the executions share no information, Algorithm 1 can be run q times in parallel without coordination, increasing the chance of finding a feasible team plan without increasing wall-clock time. When several executions succeed, we keep the team plan with the lowest JRUB. The Joint-Risk Upper Bound (JRUB) is Risk (P(NK )) in (18) for the returned feasi-ble team plan. The Empirical Rollout Failure Rate (ERFR) 
+
+is the fraction of 1000 executions of the returned feasible plan, performed as in Section IV-C, in which Ψ( xjt )̸ ∈ Ωj, free  
+
+> t
+
+for some j ∈ R and t ∈ { 1, . . . , H j }, where the terminal free space is restricted to the goal (see (6)). ERFR is the Monte Carlo estimate of the team-failure probability in (7c), which JRUB upper-bounds by Lemma III.1. For every feasible team plan, we therefore expect ERFR ≤JRUB ≤ ∆, up to Monte Carlo sampling variation. 6 IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION.                                                                                                                                                   
+
+> TABLE I PERFORMANCE OF THE PROPOSED METHOD AND COMPARISON WITH BASELINES UNDER VARYING EXPERIMENTAL PARAMETERS .
+> Parameter Value NITT (s) FPCT (s) F.R 1(%) F.R 5(%) JRUB (%) ERFR (%) (a) Occupancy (%) (R= 4 ,mnoise = 0 .025 )10 2.19 0.16 0.0 0.0 0.03 0.007 20 2.28 0.29 0.4 0.0 0.04 0.03 30 2.49 0.49 1.2 0.0 0.29 0.2 40 2.88 0.9 6.0 0.0 0.92 0.51 (b) R
+> (Occupancy = 10% ,mnoise = 0 .025 )21.3 0.07 0.0 0.0 0.0 0.0 42.19 0.16 0.0 0.0 0.03 0.01 73.72 0.53 0.0 0.0 0.09 0.05 10 5.57 1.3 2.0 0.0 0.46 0.24 (c) mnoise
+> (Occupancy = 30% ,R= 4 )0.01 2.43 0.28 0.4 0.0 0.12 0.0691 0.025 2.49 0.49 1.2 0.0 0.29 0.20 0.05 2.79 0.8 6.4 0.0 1.28 0.72 0.1 2.83 1.57 67.2 40.0 6.45 4.49 (d) mnoise CC-K-CBS [19] (Occupancy = 30% ,R= 4 )0.01 1.1 1.1 0.0 0.0 1.86 0.75 0.025 2.93 2.93 0.0 0.0 2.52 0.86 0.05 12.51 12.51 0.0 0.0 3.96 1.24 0.1 13.69 –100.0 100.0 ––(e) mnoise MO baseline (Occupancy = 30% ,R= 4 )0.01 0.11 0.08 70.4 26.0 1.49 0.76 0.025 0.12 0.11 86.0 60.0 3.43 1.61 0.05 0.14 0.14 95.6 84.0 3.64 1.67 0.1 0.14 -100.0 100.0 --
+
+Protocol: The evaluation results for Algorithm 1are reported in Table I (a)-(c) across variations in occupancy=   
+
+> PMi=1 Area( Oi)Area(Ω)
+
+, which is the proportion of the environment occupied by the obstacles, number of robots 
+
+R, and noise profile; see Sec. V-B. For each setting in Table I(a)-(c), we use five 25m × 25m environments, each with 
+
+M = 6 randomly placed obstacles and unique start and goal regions for each robot. In Table I(a), the obstacles are resized to reach each target occupancy. We run Algorithm 1 50 times per environment, for 250 runs total. Tables I(d)-(e) reuse the environments of Table I(c). NITT and F.R1 are averaged over all 250 runs, while FPCT, JRUB, ERFR are averaged over the runs that return a feasible team plan. For F.R.5, we run five parallel executions of Algorithm 1 ten times in each of the five environments, and F.R.5 is the fraction of the resulting 
+
+50 trials in which none of the five executions succeeds. 
+
+B. Sensitivity to Environment, Team Size, and Noise 
+
+Table I(a)-(c) varies the occupancy for R = 4 and mnoise =0.025 , the number of robots at 10% occupancy and mnoise =0.025 , and the noise multiplier mnoise for R = 4 at 30% 
+
+occupancy, respectively. The metrics generally increase with each parameter, since each makes the problem harder: higher occupancy leaves less free space, a larger team adds inter-agent terms to (12b), and higher noise increases state uncertainty, all of which raise the risk of each plan under the fixed budget ∆.Since the environment size is fixed in Table I(b), the effect of 
+
+R reflects robot density as well as team size; FPCT nonetheless remains below 1.5s even for R = 10 . Running Algorithm 1 
+
+q = 5 times in parallel reduces the failure to 0% in every setting except mnoise = 0 .1, where it falls from 67 .2% to 
+
+40% . In every row, ERFR does not exceed JRUB, which in turn remains below ∆, as expected (Sec. V-A). 
+
+C. Comparisons: Fixed-Risk and Mean-Only Baselines 1) CC-K-CBS [19]: We compare against CC-K-CBS, which divided each robot’s per-step bound 1 − psafe equally among the M obstacles and the R − 1 other robots, so that each interaction receives (1 − psafe )/(M + R − 1) . Robot-obstacle constraints are enforced by its low-level planner, and robot-robot constraints are checked at the high level, where we estimate pairwise collision probabilities with its grid-integration method at resolution d = 2 . Since our formulation assumes full-state observation, we run CC-K-CBS with full-state measurements and no measurement noise. The search returns the first feasible team plan it finds, and reports failure if the low-level planner cannot find an initial plan that satisfies the robot-obstacle and goal-reaching risk bounds. To compare under the same budget, we modify its acceptance rule: a team plan is returned only if its total risk, the sum of its collision probabilities over all the time steps and its goal-failure probabilities, is at most ∆. To guide the search, we set 1 − psafe = ∆ /(R(H0 + 1)) , where H0 is the length of the longest initial plan, computed independently for each robot at the root of the conflict tree. Plans that become longer than 
+
+H0 are returned only if their total risk is at most ∆. CC-K-CBS does not account for the risk of leaving the environment, which favors it in this comparison. Table I(d) reports CC-K-CBS for R = 4 at 30% occupancy, alongside our results in Table I(c). For mnoise ≤ 0.05 , CC-K-CBS attains lower F.R1 than our method. At mnoise = 0 .1,however, it fails to find a feasible plan, whereas our method attains F.R1 = 67 .2% , which falls to F.R5 = 40% at the cost of parallel computation. We attribute this gap to risk allocation: CC-K-CBS fixes its per-interaction bounds before planning, whereas our method redistributes risk across robots and along each trajectory, letting robots in cluttered regions take more risk than those in open space (Fig. 1). Our method also finds feasible team plans faster: at SAFE MULTI-ROBOT PLANNING 7
+
+mnoise = 0 .05 , its FPCT is 0.8s , compared with 12 .51s for CC-K-CBS. The gap widens with team size. Under the settings of Table I(b), our method requires 0.07 , 0.16 , 0.53 and 1.3s for 
+
+R = 2 , 4, 7 and 10 , compared with 0.04 , 0.27 , 1.18 and 14 .22s 
+
+for CC-K-CBS, a > 10 × speedup at R = 10 . We attribute this to how interactions are resolved. CC-K-CBS resolves one conflict at a time by branching into two child nodes, each replanning one robot; resolving one conflict can expose others, so the conflict tree grows. Algorithm 1 instead replans each robot, in parallel, against the current plans of all others, so each replanning step accounts for all of the robot’s interactions. 
+
+2) Mean-Only (MO) baseline: This baseline is a sequential planner that ignores uncertainty, instead computing indepen-dent plans for all robots using only their mean states. Then it makes one sequential pass through the robots in a fixed order. Each robot replans against the current plans of the others and immediately adopts its new plan. Its local problem minimizes the length of its mean trajectory, subject to that trajectory avoiding the obstacles and the other robots’ mean trajectories, staying within the environment, and reaching the goal region. The pass ends early once all mean trajectories are collision-free, which by construction holds after at most R
+
+replans. Unlike Algorithm 1, the MO baseline therefore neither evaluates risk nor selects among candidate team plans; the JRUB of its returned team plan is computed only afterwards, to evaluate it against the same budget ∆.Table I(e) reports the MO baseline under the settings of Table I(c). Since it plans with mean trajectories only, its computation does not depend on mnoise : NITT and FPCT remain below 0.15s at all noise levels. NITT is not directly comparable to that of Algorithm 1, whose termination criteria differ, and FPCT is reported only for runs whose team plan satisfies JRUB ≤ ∆. As mnoise grows, plans designed from mean trajectories is less likely to satisfy the budget, so F.R1
+
+rises from 70 .4% to 100% , and parallel runs reduce it only to 
+
+F.R5 = 26 − 100% . Even when the MO baseline succeeds, its JRUB and ERFR exceed those of our method at every noise level. We emphasize that ERFR is averaged only over plans satisfying the JRUB budget, and, with F.R1 = 70 .4–
+
+100 .0% , these plans correspond to a small subset of relatively benign configurations with well-separated mean trajectories. MO planning is faster but rarely produces feasible team plans. 
+
+D. Hardware Experiments under Model Mismatch 
+
+Proposition IV.2 holds under the assumptions of Section II: linear dynamics, additive Gaussian noise with known covari-ance, and full-state feedback. To assess robustness when these assumptions are violated, we deploy three Crazyflie drones in a 4 × 4 × 1 m environment with two 0.5 × 0.5 × 1 m 
+
+obstacles centered at (1 , 0, 0.5) and (−1, 0, 0.5) (Fig. 2). Following [22], each drone is linearized about hover with state x = [ px, p y , p z , v x, v y , v z ]⊤ and input u = [ ax, a y , a z ]⊤,where az is the commanded vertical acceleration relative to hover. Under small pitch and roll angles θ and ϕ, ax = gθ 
+
+and ay = −gϕ , with g the gravitational acceleration which 
+
+> Fig. 2. Hardware trajectories of robots 1 (yellow), 2 (red), and 3 (blue) under higher (left) and lower (right) assumed uncertainty. Higher assumed uncer-tainty produces longer, safer trajectories with greater inter-agent separation, whereas lower assumed uncertainty permits shorter, higher-risk trajectories.
+
+yields a double integrator (1) with 
+
+A =
+
+ I3 ∆t I3
+
+03×3 I3
+
+
+
+, B =
+
+ ∆t2 
+
+> 2
+
+I3
+
+∆t I3
+
+
+
+, (24a) 
+
+Σxj
+
+> 0
+
+= Σw = mnoise 
+
+0.001 2I3 03×3
+
+03×3 0.01 2I3
+
+
+
+, (24b) where ∆t = 0 .1s is the control period. These covariances are assumed only during planning, with mnoise ∈ { 1, 5, 10 }; the physical disturbances, model errors, and tracking errors acting on the drones are unknown to the planner and unchanged 
+
+across mnoise . Positions are measured by an OptiTrack motion-capture system and velocities are estimated by the Crazyflie’s onboard Kalman filter, and both are treated as exact. Each policy in pj  
+
+> (NK)
+
+is evaluated at the measured state, and the linearized dynamics are propagated to produce a waypoint that the Crazyflie’s onboard controller tracks. For ∆ = 0 .2, Algorithm 1 returned feasible team plans with 
+
+JRUB ≤ ∆ for all mnoise ∈ { 1, 5, 10 }. We estimate the ERFR using 20 executions of each returned plan; recall that under the assumptions in Section V-A, ERFR is a Monte Carlo estimate of the team-failure probability, which is upper bounded by the JRUB and hence by ∆. The observed ERFR was 30% ,
+
+15% , and 10% for mnoise = 1 , 5, and 10 , respectively. Thus, for mnoise = 1 , the observed ERFR exceeds ∆, indicating that the planning model underestimates the combined effects of physical disturbances, model mismatch, waypoint-tracking error, and state-estimation error. Increasing the assumed noise to mnoise ≥ 5 yields more conservative plans while leaving the physical system unchanged, and the observed ERFR falls below ∆. Fig. 2 shows the effect of mnoise on the trajectories; further results appear in the video VI. C ONCLUSION AND FUTURE WORKS 
+
+This paper presented a two-stage iterative planner for multi-robot navigation under additive Gaussian system noise. Our method decomposes a team-wide chance constraint into obsta-cle, boundary, inter-agent, and terminal-goal risk components, and iteratively replans robot paths to satisfy a user-specified risk budget ∆. Under the stated assumptions, every feasible returned plan satisfies the team-wide safety-and-goal-reaching specification with probability at least 1 − ∆. Simulations and hardware experiments evaluated the proposed method. Future work will address nonlinear and non-Gaussian dynamics, dynamic environments, and state-estimation uncertainty. 8 IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. 
+
+APPENDIX 
+
+A. Proof of Lemma III.1 Proof. Consider four events Aijt = {Ψ( xjt ) ∈ Oi}, Bjt =
+
+{Ψ( xjt )̸ ∈ Ω}, Cljt = {Ψ( xjt ) ∈ Bϵ(Ψ( xlt)) }, and Zj =
+
+{Ψ( xjHj )̸ ∈ Ωj, goal }. Now, from (12a), we have 
+
+∆ ≥ X
+
+> j∈R
+> Hj
+
+X
+
+> t=0
+
+ˆδjt + ζj
+
+!
+
+,
+
+= X
+
+> j∈R
+
+" Hj
+
+X
+
+> t=0
+
+ MX
+
+> i=1
+
+αijt + βjt + X
+
+> l∈R\{ j}
+
+γljt 
+
+
+
++ ζj
+
+#
+
+,
+
+Given the definitions of Aijt , B jt , C ljt and Zj , rearrangement of terms, and (8)-(11), we have 
+
+∆ ≥ X
+
+> j∈R
+
+" Hj −1X
+
+> t=0
+
+ MX
+
+> i=1
+
+P
+
+
+
+Aijt 
+
+
+
++ P
+
+
+
+Bjt 
+
+
+
++ X
+
+> l∈R\{ j}
+
+P
+
+
+
+Cljt 
+
+
+
++
+
+> M
+
+X
+
+> i=1
+
+P
+
+
+
+AijH j
+
+
+
++ P
+
+
+
+BjH j
+
+
+
++ X
+
+> l∈R\{ j}
+
+P
+
+
+
+CljH j
+
+
+
++ P
+
+
+
+Zj
+
+#
+
+,
+
+≥ X
+
+> j∈R
+
+" Hj −1X
+
+> t=0
+
+P
+
+n M[
+
+> i=1
+
+Aijt 
+
+o
+
+∪
+
+n
+
+Bjt 
+
+o
+
+∪
+
+n [
+
+> l∈R\{ j}
+
+Cljt 
+
+o
+
++P
+
+n M[
+
+> i=1
+
+AijH j
+
+o
+
+∪
+
+n
+
+BjH j
+
+o
+
+∪
+
+n [
+
+> l∈R\{ j}
+
+CljH j
+
+o
+
+∪
+
+n
+
+Zj
+
+o#
+
+,
+
+(25) 
+
+≥ X
+
+> j∈R
+
+" Hj −1X
+
+> t=0
+
+P
+
+
+
+Ψ( xjt )̸ ∈ Ωj, free 
+
+> t
+
+
+
++ P
+
+
+
+Ψ( xjHj )̸ ∈ Ωj, free 
+
+> Hj
+
+#
+
+,
+
+(26) 
+
+≥ P
+
+" _
+
+> j∈R
+> Hj
+
+_
+
+> t=0
+
+
+
+Ψ( xjt )̸ ∈ Ωj, free 
+
+> t
+
+#
+
+. (27) (25) and (27) hold by Boole’s inequality and (26) is derived by the definition of the free space (2) and (6). 
+
+B. Instance-Specific Complexity Analysis 
+
+The instance-specific runtime complexity of Algorithm 1 is 
+
+Calgo = O(Cinit + Σ NK
+
+> k=1
+
+Cloop ,(k)),
+
+where Cinit = max j∈R 
+
+
+
+nj
+
+> (0)
+
+ Ts(M + 1) +log nj
+
+> (0)
+
+ + njG, (0) 
+
+
+
++ max j∈R 
+
+ Hj (M + R) and 
+
+Cloop ,(k) = max j∈R 
+
+
+
+nj
+
+> (k)
+
+ Ts(M + R) + log nj
+
+> (k)
+
+ +
+
+njG, (k) + ( M + R) P
+
+> p∈P j
+> (k)
+
+|p|
+
+
+
+. Also, nj 
+
+> (k)
+
+is the number of samples drawn by the local planner of robot j, njG, (k)
+
+is the number of its tree nodes in the goal region, both at iteration k, |p| is the length of plan p, and NK is the number of iterations until Algorithm 1 terminates. Each cost is a maximum over robots because they are processed in parallel, so the slowest robot sets the computation time. Cinit has separate maxima for local planning and initial risk computation, since the latter starts only after every robot has finished planning. Cloop ,(k) has a single maximum, since each candidate team plan Pj 
+
+> (k)
+
+is evaluated as soon as robot 
+
+j has replanned. The total cost sums Cloop ,(k) over the NK
+
+iterations, since the plans, and hence the cost of each iteration, change as the algorithm progresses. Planning and replanning scale linearly with the number of samples nj
+
+> (k)
+
+, the steering horizon Ts, and the number of collision check terms evaluated per steering step: M + 1 in the initial planning, the obstacles and the boundary, and M + R during replanning, which adds the R − 1 other robots. The corresponding risk contributions are computed alongside these checks at the same cost. Nearest-neighbor search adds a factor logarithmic in nj 
+
+> (k)
+
+[21], so both grow as nj 
+
+> (k)
+
+log nj
+
+> (k)
+
+, and selecting the lowest-cost plan scales linearly with the number of goal nodes njG, (k), since ζj
+
+is evaluated at each possible plan. Risk computation and re-evaluation scale linearly with the length of the evaluated plans, 
+
+Hj for the initial plan and P
+
+> p∈P j
+> (k)
+
+|p| for the candidate team plan, and with the M + R terms checked at each time step; 
+
+ζj is not re-evaluated as it does not change. Since P
+
+> p∈P j
+> (k)
+
+|p|
+
+itself grows with R, re-evaluating a candidate team plan is quadratic in the number of robots. REFERENCES [1] D. R. Robinson, R. T. Mar, K. Estabridis, and G. Hewer, “An efficient al-gorithm for optimal trajectory generation for heterogeneous multi-agent systems in non-convex environments,” IEEE Robotics and Automation Letters , vol. 3, no. 2, pp. 1215–1222, 2018. [2] J. Tordesillas and J. P. How, “Mader: Trajectory planner in multiagent and dynamic environments,” IEEE Transactions on Robotics , vol. 38, no. 1, pp. 463–476, 2022. [3] J. Park, J. Kim, I. Jang, and H. J. Kim, “Efficient multi-agent trajectory planning with feasibility guarantee using relative bernstein polynomial,” in IEEE International Conference on Robotics and Automation (ICRA) ,2020, pp. 434–440. [4] J. Jiang and K. Wu, “Cooperative pathfinding based on memory-efficient multi-agent rrt,” IEEE Access , vol. 8, pp. 168 743–168 750, 2020. [5] P. Verbari, L. Bascetta, and M. Prandini, “Multi-agent trajectory plan-ning: A decentralized iterative algorithm based on single-agent dynamic RRT,” in American Control Conference (ACC) , 2019, pp. 1977–1982. [6] V. R. Desaraju and J. P. How, “Decentralized path planning for multi-agent teams in complex environments using rapidly-exploring random trees,” in IEEE International Conference on Robotics and Automation ,2011, pp. 4956–4961. [7] Y. Kantaros and M. M. Zavlanos, “Global planning for multi-robot communication networks in complex environments,” IEEE Transactions on Robotics , vol. 32, no. 5, pp. 1045–1061, 2016. [8] S. Safaoui, B. J. Gravell, V. Renganathan, and T. H. Summers, “Risk-averse RRT* planning with nonlinear steering and tracking controllers for nonlinear robotic systems under uncertainty,” in IEEE/RSJ Interna-tional Conference on Intelligent Robots and Systems (IROS) , 2021, pp. 3681–3688. [9] V. R. Makkapati, H. Sarabu, V. Comandur, P. Tsiotras, and S. Hutchin-son, “Safe optimal control under parametric uncertainties,” IEEE Robotics and Automation Letters , vol. 5, no. 4, pp. 5725–5731, 2020. [10] K. Ekenberg, V. Renganathan, and B. Olofsson, “Distributionally robust RRT with risk allocation,” in IEEE International Conference on Robotics and Automation (ICRA) , 2023, pp. 12 693–12 699. [11] A. Wang, A. Jasour, and B. C. Williams, “Non-gaussian chance-constrained trajectory planning for autonomous vehicles under agent uncertainty,” IEEE Robotics and Automation Letters , vol. 5, no. 4, pp. 6041–6048, 2020. [12] B. D. Luders and J. P. How, “An optimizing sampling-based motion planner with guaranteed robustness to bounded uncertainty,” in American Control Conference , 2014, pp. 771–777. [13] K. Kondo, M. Peterson, N. Rober, J. R. Viso, L. Jia, J. Chen, H. Merton, and J. P. How, “Dynus: Uncertainty-aware trajectory planner in dynamic unknown environments,” 2025. [Online]. Available: https://arxiv.org/abs/2504.16734 SAFE MULTI-ROBOT PLANNING 9
+
+[14] J. Shin, Y. Ra, and I. Yang, “From prediction uncertainty to conformalized distance fields for safe motion planning,” 2026. [Online]. Available: https://arxiv.org/abs/2607.00776 [15] J. Pilipovsky and P. Tsiotras, “Data-driven robust covariance control for uncertain linear systems,” in 6th Annual Learning for Dynamics & Control Conference . PMLR, 2024, pp. 667–678. [16] B. B. D. Luders, “Robust sampling-based motion planning for au-tonomous vehicles in uncertain environments,” 2014. [17] Z. Wang, C. Xu, and F. Gao, “Robust trajectory planning for spatial-temporal multi-drone coordination in large scenes,” in IEEE/RSJ Inter-national Conference on Intelligent Robots and Systems (IROS) , 2022, pp. 12 182–12 188. [18] A. P. Vinod, S. Safaoui, T. H. Summers, N. Yoshikawa, and S. Di Cairano, “Decentralized, safe, multiagent motion planning for drones under uncertainty via filtered reinforcement learning,” IEEE Transactions on Control Systems Technology , vol. 32, no. 6, pp. 2492– 2499, 2024. [19] A. Theurkauf, J. Kottinger, N. Ahmed, and M. Lahijanian, “Chance-constrained multi-robot motion planning under gaussian uncertainties,” 
+
+IEEE Robotics and Automation Letters , vol. 9, no. 1, pp. 835–842, 2024. [20] M. Ono and B. C. Williams, “Decentralized chance-constrained finite-horizon optimal control for multi-agent systems,” in 49th IEEE Confer-ence on Decision and Control (CDC) , 2010, pp. 138–145. [21] S. Karaman and E. Frazzoli, “Sampling-based algorithms for optimal motion planning,” The International Journal of Robotics Research ,vol. 30, no. 7, pp. 846–894, 2011. [22] S. Zhang, O. So, K. Garg, and C. Fan, “Gcbf+: A neural graph control barrier function framework for distributed safe multiagent control,” IEEE Transactions on Robotics , vol. 41, pp. 1533–1552, 2025.

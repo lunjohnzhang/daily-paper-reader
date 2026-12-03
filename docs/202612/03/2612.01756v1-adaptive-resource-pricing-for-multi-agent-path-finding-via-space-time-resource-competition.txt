@@ -1,0 +1,507 @@
+Title: Adaptive Resource Pricing for Multi-Agent Path Finding via Space-Time Resource Competition
+
+URL Source: https://arxiv.org/pdf/2612.01756v1
+
+Published Time: Wed, 02 Dec 2026 03:57:24 GMT
+
+Number of Pages: 8
+
+Markdown Content:
+# Adaptive Resource Pricing for Multi-Agent Path Finding via Space-Time Resource Competition 
+
+## Yuxuan Wang 1, Zhouxing Su 1, Mao Luo 2, Ye Gao 1, Zhipeng Lü 1∗
+
+> 1
+
+School of Computer Science and Technology, Huazhong University of Science and Technology, Wuhan, China 
+
+> 2
+
+School of Computer Science, Hubei University of Technology, Wuhan, China {smartlab_wyx, suzhouxing, gaoye, zhipeng.lv}@hust.edu.cn, luomao@hbut.edu.cn 
+
+Abstract 
+
+Multi-Agent Path Finding requires collision-free paths for multiple agents, but achieving both high solution quality and short runtime remains challenging. We introduce a Space-time Resource Competition framework that models vertex, edge, and target conflicts as overloaded resources. Based on this framework, we develop Adaptive Resource Pricing (MAPF-ARP), which increases the prices of overloaded resources and locally replans affected agents to generate high-quality feasi-ble solutions. Across the benchmark, MAPF-ARP attains the best overall solution quality among all compared methods for feasible-solution generation, with an average runtime of only 5.8s. Compared with the best-performing quality-oriented large-neighborhood search algorithm under a 60s time budget, MAPF-ARP is approximately 10.3 times faster while reduc-ing delay by 24.7%. When both approaches are given equal total budgets, further large-neighborhood search refinement of MAPF-ARP’s solutions reduces delay by 35.3% at 60s and 20.3% at 300s relative to the same large-neighborhood search algorithm. These results show that adaptive resource pric-ing achieves a favorable balance between solution-generation speed and solution quality for large-scale Multi-Agent Path Finding. 
+
+## 1 Introduction 
+
+Multi-Agent Path Finding (MAPF) plans collision-free paths for multiple agents while minimizing their travel times (Stern et al. 2019). It supports applications including warehouse robotics (Li et al. 2021b) and aircraft ground opera-tions (Morris et al. 2016), where both rapid planning and efficient joint motion are important. MAPF is NP-hard (Yu and LaValle 2013), and existing methods exhibit a persistent trade-off between solution qual-ity and scalability. Optimal and bounded-suboptimal meth-ods, including Conflict-Based Search (CBS) (Sharon et al. 2015) and EECBS (Li, Ruml, and Koenig 2021), provide strong quality guarantees but can become expensive as agent interactions grow. Prioritized Planning (PP) (Silver 2005) and Priority Inheritance with Backtracking (PIBT) scale to larger instances by coordinating agents through planning or-der or local priorities. PIBT+ extends PIBT for one-shot MAPF by invoking a complementary solver to complete the 
+
+> ∗
+
+Corresponding author. 
+
+remaining paths (Okumura et al. 2022). These scalable meth-ods, however, do not necessarily produce first solutions with low sum-of-costs values. This trade-off is especially important in anytime MAPF, which first generates a feasible solution and then improves it within the remaining time budget. MAPF-LNS (Li et al. 2021a) applies large-neighborhood search (LNS) to refine this solution through repeated destroy-and-repair operations. InitLNS is the initialization algorithm of MAPF-LNS2 (Li et al. 2022), while LaCAM2 (Okumura 2023) rapidly finds feasible solutions through lightweight configuration search. These methods provide broad coverage, but the quality of the generated solution determines how much global congestion remains for subsequent local refinement. LNS variants improve refinement by learning or adapt-ing which agents to replan (Huang et al. 2022; Yan and Wu 2024; Phan et al. 2024). A recent reevaluation nevertheless shows that carefully configured rule-based neighborhoods remain highly competitive (Tan et al. 2025). Across these ap-proaches, coordination is expressed primarily through agent orderings, search constraints, or selected agent neighbor-hoods. The local cost of the specific space-time resources overloaded by the current joint paths remains implicit. We address this gap with a Space-time Resource Com-petition (SRC) framework that represents conflicts as com-petition over shared time-indexed resources, rather than as an auction over complete path bundles (Amir, Sharon, and Stern 2015). An agent using an overloaded resource pays an auction-inspired cost in addition to travel time. Raising the prices of repeatedly overloaded vertex, edge, and target resources encourages affected agents to wait or reroute, so temporary conflicts become soft guidance toward a feasible joint path set. Building on SRC, we develop MAPF-ARP, a quality-oriented feasible-solution generator that updates resource prices, replans affected paths, accelerates persistent target-conflict handling, and perturbs the search upon stagnation. MAPF-ARP is designed to balance computation time and solution quality rather than optimize either objective in iso-lation. Our contributions are threefold. First, SRC unifies vertex, edge, and target conflicts in one price-augmented objective. Second, MAPF-ARP coordinates agents through resource-level price updates without relying on fixed agent-level priorities, enabling it to construct high-quality feasible arXiv:2612.01756v1 [cs.MA] 1 Dec 2026 solutions efficiently. Third, following the MAPF-LNS2 benchmark protocol, we evaluate MAPF-ARP against six representative meth-ods for feasible-solution generation on 750 instances and against the best-performing results among 20 MAPF-LNS2-style rule-based LNS configurations. Under a strict 30s cut-off, MAPF-ARP solves 99.3% of the instances and attains the best overall solution quality among the compared generators, with an average runtime of 5.8s. Compared with the best-performing large-neighborhood search results under a 60s budget, standalone MAPF-ARP is approximately 10.3 times faster while reducing delay by 24.7%. When both approaches are given equal total budgets, further large-neighborhood search refinement of MAPF-ARP’s solutions reduces delay by 35.3% at 60s and 20.3% at 300s. These results demon-strate that MAPF-ARP balances solution-generation speed and solution quality while providing a strong starting point for subsequent refinement. 
+
+## 2 Problem Definition 
+
+A Multi-Agent Path Finding (MAPF) instance (Stern et al. 2019) is defined on an undirected graph G = ( V, E ) and a set of agents A = {a1, a 2, . . . , a n}. Each agent ai is associated with a start vertex si ∈ V and a target vertex gi ∈ V .We assume that target vertices are pairwise distinct, such that gi̸ = gj for all i̸ = j. At each discretized time step, an agent may either move to an adjacent vertex or wait at its current vertex. A solution S specifies a finite path pi =(v0 
+
+> i
+
+, v 1 
+
+> i
+
+, . . . , v Ti 
+
+> i
+
+) for each agent ai, where v0 
+
+> i
+
+= si, vTi 
+
+> i
+
+= gi,and Ti = |pi| − 1 is the path completion time. For conflict detection, the path is extended by setting vti = gi for all 
+
+t > T i, because an agent stays at its target after completing its task. Two types of conflicts are considered. A vertex conflict 
+
+occurs if two agents occupy the same vertex at the same time step. An edge conflict (also known as a swapping con-flict) occurs if two agents traverse the same edge in oppo-site directions between consecutive time steps. A solution is feasible if it contains neither vertex conflicts nor edge conflicts. A common objective in MAPF is to find a feasi-ble solution that minimizes the sum of costs (SOC), defined as SOC( S) = Pni=1 Ti. We define the sum of individual shortest-path distances as LB = Pni=1 dist( si, g i), where 
+
+dist( si, g i) is the shortest-path distance from si to gi in G.Because each agent must travel at least this distance, LB is a lower bound on SOC( S) for any feasible solution S.
+
+## 3 Problem Reformulation 
+
+3.1 Main Idea 
+
+In the Space-time Resource Competition (SRC) framework, each vertex and edge at a specific time step is treated as a space-time resource, and each agent completes its task by se-lecting a sequence of such resources that forms a path from its start to its target. Under this formulation, conflicts arise when multiple agents attempt to use the same resource, caus-ing the resource to become overloaded . When a resource is overloaded, at most one agent can occupy it without addi-tional cost, while all other agents must pay an extra auction cost to use it. Accordingly, the cost incurred by an agent consists of two components: the time steps required to com-plete its task and the auction costs paid for using overloaded resources. To achieve a solution without overload, highly demanded resources are associated with sufficiently high auction costs, such that competing for an occupied resource becomes less attractive than selecting alternative routes without using over-loaded resources. As a result, agents will give up competing for occupied resources and instead allocate their cost to ad-ditional time steps. By appropriately adapting auction costs, the framework discourages resource overloads and guides the search toward conflict-free paths without explicitly en-forcing hard constraints. SRC therefore provides the conflict-relaxation mechanism through which MAPF-ARP searches for a high-quality feasible solution within a fixed time budget. Localizing replanning to agents affected by overloaded re-sources limits computation, while retaining travel time in the price-augmented objective discourages unnecessarily costly detours. These two properties allow MAPF-ARP to balance solution-generation speed and solution quality. 
+
+3.2 Resource Types 
+
+The framework defines three types of shared space-time re-sources, each with unit capacity. A vertex resource rvv,t rep-resents occupancy of vertex v at time t. An edge resource 
+
+re 
+
+> {u,v },t
+
+represents traversal of the undirected edge {u, v } be-tween times t − 1 and t, so opposite traversals consume the same resource. A target resource rgv represents the persis-tent occupation of v after the agent whose target is v arrives there; every later visit by another agent constitutes one target-resource overload. Treating target occupation separately, as in prior exact MAPF solvers (Li et al. 2020), is necessary because delaying another agent by one step would otherwise only shift a persistent target conflict to a later time. 
+
+3.3 Objective Function 
+
+Let R denote the set of resources. For a path set S, the usage set AS (r) contains the agents whose paths use resource r.For a vertex resource, AS (rvv,t ) = {ai ∈ A | vti = v}.For an edge resource, AS (re
+
+> {u,v },t
+
+) contains every agent ai
+
+satisfying {vt−1 
+
+> i
+
+, v ti } = {u, v }. Since both resource types have unit capacity, their overload is 
+
+oS (r) = max {0, |A S (r)| − 1}. (1) For a target resource at v, the overload is the number of visits by other agents after the agent whose target is v arrives. Each resource r ∈ R has a positive auction cost c(r) > 0.For the current resource-price function c, the price-augmented objective of a solution S is defined as 
+
+Cc(S) = X
+
+> r∈R
+
+oS (r)c(r),Fc(S) = SOC( S) + Cc(S),
+
+(2) where Cc(S) is the aggregate auction cost induced by re-source overloads under c, and Fc(S) jointly accounts for travel cost and resource competition. We further use ν(S) = |{ r ∈ R : oS (r) > 0}| to denote the number of overloaded resources. Because every conflict induces an overload and all resource costs are positive, S is feasible if and only if 
+
+Cc(S) = 0 , equivalently ν(S) = 0 .
+
+Figure 1: Resource-pricing examples. Orange and green paths are fixed. Solid and dashed blue paths show the direct and alternative routes of the replanned agent. Red shading and red path entries mark contested locations. The indicated resource prices favor the conflict-free alternatives p′ 
+
+> 2
+
+(left) and p′ 
+
+> 3
+
+(right). Figure 1 illustrates two pathfinding examples under the proposed SRC framework. In the left part, the path of agent 
+
+a1 is fixed, and the path for agent a2 is planned. The shortest path p2 takes four time steps and competes with a1 for the target resource at C3. Its total cost consists of the travel cost and the additional auction cost for using this resource. When the auction cost is 1, p2 remains preferable. When the auction cost increases to 3, the alternative path p′ 
+
+> 2
+
+becomes preferable because its two additional time steps avoid the resource overload and eliminate the conflict. In the right part, the paths of agents a1 and a2 are fixed, and the path for agent a3 is planned. The shortest path p3 would lead to multiple resource overloads with a2, and even waiting at s3 for one time step still results in competition with a1.With an auction cost of 1 for each overloaded resource, agent 
+
+a3 instead selects the alternative path p′
+
+> 3
+
+. This path takes two more time steps than p3 but avoids resource overloads and has a lower total cost. 
+
+## 4 Adaptive Resource Pricing Algorithm 
+
+We propose an Adaptive Resource Pricing algorithm (MAPF-ARP) based on the Space-time Resource Compe-tition framework to solve MAPF. The algorithm allows tem-porary resource overloads and resolves them by iteratively focusing on a single overloaded resource, instead of imposing agent-level priority constraints. For each selected resource, it adaptively adjusts the corresponding auction cost and se-quentially replans the affected agents. 
+
+4.1 General Scheme 
+
+The overall procedure of the proposed MAPF-ARP algorithm is summarized in Algorithm 1. The algorithm initializes an empty path set and the resource costs, then sequentially con-structs the current path set S using FindPath (lines 1 to 6). It repeatedly selects an overloaded resource, obtains its affected 
+
+Algorithm 1 MAPF-ARP 
+
+Input : Graph G = ( V, E ), agents A = {a1, a 2, . . . , a n}
+
+Parameter : base auction cost cb, auction-cost increment c∆,stagnation threshold τ
+
+Output : A feasible solution S 
+
+> 1:
+
+Initialize S ← ∅ and c(r) ← cb for all r ∈ R  
+
+> 2:
+
+for all ai ∈ A do  
+
+> 3:
+
+pi ← FindPath (si, g i, c, S ) {Algorithm 2}  
+
+> 4:
+
+Add pi to S 
+
+> 5:
+
+end for  
+
+> 6:
+
+best ← ν(S), stall ← 0 
+
+> 7:
+
+while ν(S) > 0 do  
+
+> 8:
+
+rs ← randomly select an overloaded resource  
+
+> 9:
+
+As ← A S (rs) 
+
+> 10:
+
+Remove paths of agents in As from S 
+
+> 11:
+
+c(rs) ← c(rs) + c∆ 
+
+> 12:
+
+Shuffle the order of agents in As randomly  
+
+> 13:
+
+for all ai ∈ As do  
+
+> 14:
+
+pi ← FindPath (si, g i, c, S ) {Algorithm 2}  
+
+> 15:
+
+Add pi to S 
+
+> 16:
+
+end for  
+
+> 17:
+
+Update best and stall by new ν(S) 
+
+> 18:
+
+if stall ≥ τ then  
+
+> 19:
+
+Apply perturbation to diversify the path configura-tion and escape stagnation  
+
+> 20:
+
+stall ← 0, best ← ν(S) 
+
+> 21:
+
+end if  
+
+> 22:
+
+end while  
+
+> 23:
+
+return S
+
+agents from AS , increases its auction cost, and replans these agents in random order under the updated resource costs (lines 7 to 17). MAPF-ARP monitors the best overload count observed since the most recent perturbation. If no improvement is obtained for τ consecutive iterations, it applies perturbation to diversify the current path configuration and resets the stagnation records (lines 18 to 21). The process terminates when no resource remains overloaded, at which point the resulting path set S is feasible (lines 22 to 23). 
+
+4.2 Pathfinding with Resource Competition 
+
+In MAPF, Space-time A* is a classical pathfinding algo-rithm that searches on a time-indexed graph (Silver 2005; Standley and Korf 2011). Unlike priority-based approaches that resolve conflicts by treating previously planned agents as hard dynamic obstacles, the proposed SRC framework mod-els conflicts as soft constraints, where agents incur additional auction costs when selecting occupied resources. To imple-ment this mechanism, we extend standard Space-time A* by reformulating its cost-to-come function to account for both the original travel-time cost and the auction costs induced by resource occupancy. The resulting pathfinding procedure is detailed in Algo-rithm 2. Each call to FindPath plans a path from start s to target g for one agent against the current partial path set S
+
+under the resource costs c. The algorithm initializes the start state and inserts it into OPEN, which stores frontier states ordered by their f -values (lines 1 to 2). A state x = ( v, t )
+
+represents the agent at vertex v at time step t and is evaluated by f (x) = p(x) + h(x), where p(x) accumulates the travel cost of the partial path and the marginal auction cost it incurs relative to S under c, and h(x) is the shortest-path distance from v to g. The variables cost best and goal record the min-imum termination cost found so far and its corresponding terminal state (line 3). At each iteration, the minimum-f state is selected from OPEN, and the search terminates when its f -value cannot improve cost best (lines 5 to 7). When the current vertex is the target, the algorithm evaluates the termination cost by including the future auction cost of staying at the target and updates cost best and goal without immediately terminating the search (lines 9 to 12). The algorithm next enumerates NBR (v), the vertices reachable from v in one move, together with the waiting action at v, and generates the corresponding successor state 
+
+x′ (lines 15 to 16). The transition cost ∆ consists of one time step plus the sum of c(r) over the applicable resources already used by paths in S, and p′ denotes the resulting candidate cost-to-come (lines 17 to 18). For a new or im-proved successor, the algorithm updates p(x′), parent (x′),and OPEN (lines 19 to 22). Finally, it follows the parent 
+
+pointers from goal to reconstruct and return the best path π
+
+(lines 25 to 26). 
+
+4.3 Handling Hard Target Resources 
+
+The standard pricing mechanism may require many iterations to resolve persistent conflicts at target locations. A typical scenario arises when the target of an agent with a short path lies directly on the mandatory route of another agent with a much longer path. 
+
+Figure 2: Hard target conflict. Agent a2’s target g2 lies on a1’s route. Increasing its resource price makes a2 switch from p2
+
+to p′ 
+
+> 2
+
+and reach the target after a1 has passed. As illustrated in Figure 2, agent a1 follows p1 to reach its target, while agent a2 follows p2 directly to its own target, which lies on the mandatory route of a1. When the auction cost of the target resource at g2 is small, agent a2 prefers to follow p2 and pay the additional auction cost instead of delay-ing its arrival, resulting in a persistent overload on the target resource shared with p1. Making delayed arrival preferable requires the auction cost to exceed the additional travel cost needed to avoid this overload. In the example, the alternative path p′ 
+
+> 2
+
+requires six additional time steps. When the auc-tion cost increases to 7, agent a2 prefers this longer path, 
+
+Algorithm 2 FindPath 
+
+Input : start s, target g, resource costs c, current path set S
+
+Output : a path π from s to g 
+
+> 1:
+
+Initialize x0 ← (s, 0) , set p(x0) ← 0 
+
+> 2:
+
+Initialize OPEN ← { x0} 
+
+> 3:
+
+cost best ← +∞, goal ← null  
+
+> 4:
+
+while OPEN is not empty do  
+
+> 5:
+
+Pop x(v, t ) from OPEN with minimum f (x) 
+
+> 6:
+
+if f (x) ≥ cost best then  
+
+> 7:
+
+break  
+
+> 8:
+
+end if  
+
+> 9:
+
+if v = g then  
+
+> 10:
+
+cost ← p(x)+ auction cost induced by S for stay-ing at target  
+
+> 11:
+
+if cost < cost best then  
+
+> 12:
+
+cost best ← cost , goal ← x 
+
+> 13:
+
+end if  
+
+> 14:
+
+end if  
+
+> 15:
+
+for all v′ ∈ NBR (v) ∪ { v} do  
+
+> 16:
+
+x′ ← (v′, t + 1)  
+
+> 17:
+
+∆ ← 1+ auction cost induced by S for this time step  
+
+> 18:
+
+p′ ← p(x) + ∆  
+
+> 19:
+
+if x′ is not generated or p′ < p (x′) then  
+
+> 20:
+
+p(x′) ← p′, parent (x′) ← x 
+
+> 21:
+
+push or update x′ in OPEN  
+
+> 22:
+
+end if  
+
+> 23:
+
+end for  
+
+> 24:
+
+end while  
+
+> 25:
+
+π ← reconstruct path from goal by parent  
+
+> 26:
+
+return π
+
+which avoids occupying the target resource until agent a1
+
+has passed, thereby eliminating the overload. To accelerate the resolution of such conflicts, we classify a target resource as a hard target resource once its auction cost exceeds a predefined threshold θt. Before applying the reg-ular price increment to a hard target resource, the algorithm raises its auction cost to at least the maximum shortest-path distance difference among the involved agents. This accel-erated update makes continued target-resource competition less attractive and helps resolve persistent overloads more quickly. 
+
+4.4 Perturbation 
+
+Stagnation typically indicates that the current auction costs are insufficient to drive the search out of a local optimum caused by intense competition over highly demanded re-sources. When the search stagnates, MAPF-ARP scales both the current resource costs c(r) and the incremental cost c∆ by a factor α, thereby increasing the immediate and subsequent costs of competing for overloaded resources. This strength-ened pricing makes highly demanded resources more expen-sive relative to alternative routes and encourages agents to detour or wait. MAPF-ARP then identifies the set Ao of agents involved in overloaded resources and randomly selects a subset As ⊆ AoParam Candidate Final Description                   
+
+> cb1, 2, 4 1Base auction cost
+> c∆1, 2, 4 1Auction-cost increment
+> τ20, 30, 40 30 Stagnation threshold
+> α1.2, 1.4, 1.6 1.4 Auction scale factor
+> ρ0.2, 0.3, 0.4 0.3 Replanning ratio
+> θt5, 10, 20 10 Hard-target threshold
+
+Table 1: MAPF-ARP parameter settings of size ⌈ρ|Ao|⌉ , where ρ controls the perturbation strength. It removes the paths of agents in As and replans them in random order under the updated resource costs. 
+
+## 5 Experiments 
+
+We evaluate MAPF-ARP under two complementary proto-cols on a benchmark suite constructed following MAPF-LNS2 (Li et al. 2022). The first isolates feasible-solution generation under a strict 30s cutoff and measures success rate, runtime, and SOC-based solution quality. The second evaluates anytime performance under total budgets of 60s and 300s: MAPF-ARP first generates a feasible solution, af-ter which LNS uses the remaining time for refinement. 
+
+5.1 Benchmark and Setup 
+
+Following MAPF-LNS2 (Li et al. 2022), we use random-scenario instances from the MovingAI MAPF benchmark 1.We select six representative maps covering both synthetic and real-world environments: empty-32-32 (empty), random-32-32-20 (random), warehouse-10-20-10-2-1 (warehouse), 
+
+ost003d , den520d , and Paris_1_256 (Paris). We use five agent levels per map: 300–500 in steps of 50 for empty; 150–350 in steps of 50 for random and warehouse; 200–600 in steps of 100 for ost003d; 500–900 in steps of 100 for den520d; and 350–750 in steps of 100 for Paris. Each map– agent group contains the same 25 scenarios, yielding 750 instances in total. MAPF-ARP is implemented in C++ 2. All experiments were conducted on an Intel Xeon Gold 6133 CPU using a sin-gle thread. Each stochastic method is run once per instance with a fixed recorded seed; the ranges in Figure 3 therefore reflect variation across the 25 scenarios rather than repeated-seed uncertainty. The parameters of MAPF-ARP are tuned through a grid search over representative instances, and the final configuration is fixed and applied uniformly across all benchmarks. Table 1 summarizes the candidate values, se-lected settings, and their respective roles in the algorithm. The final setting uses cb = c∆ = 1 , τ = 30 , α = 1 .4,
+
+ρ = 0 .3, and θt = 10 throughout the experiments. Only this final configuration is evaluated in the reported comparisons. 
+
+5.2 Feasible-Solution Generation 
+
+Under a 30s cutoff, we compare MAPF-ARP with La-CAM2 (Okumura 2023), EECBS (Li, Ruml, and Koenig                                     
+
+> 1https://movingai.com/benchmarks/mapf/index.html
+> 2The source code will be made publicly available upon accep-tance.
+> Method Success ↑Best SOC ↑Runtime (s) ↓QSOC ↓
+> LaCAM2 100.0% 00.079 1.4260 EECBS 82.7% 09.743 1.0247 InitLNS 100.0% 30.795 1.2181 PIBT 65.1% 210.588 1.1964 PIBT+ 98.7% 20.524 1.3063 PP 82.5% 16.310 1.1908
+> MAPF-ARP 99.3% 745 5.775 1.0134
+
+Table 2: Feasible-solution generation under a 30s cutoff. Un-solved runs contribute 30s to average runtime; QSOC is the solved-only median. Arrows show the preferred direction. 2021), PP (Silver 2005), PIBT and PIBT+ (Okumura et al. 2022), and InitLNS (Li et al. 2022). All methods use the same instances and cutoff, and all returned paths are checked for vertex and edge conflicts. Following LaCAM2 (Okumura 2023), we evaluate solu-tion quality using 
+
+QSOC (S) = SOC( S)LB =
+
+P 
+
+> i
+
+Ti
+
+P 
+
+> i
+
+dist( si, g i) , (3) where Ti is agent i’s arrival time and LB is the lower bound defined in Section 2. Success is the fraction of instances for which a method returns a valid feasible solution within 30s. Solved-only medians use only the instances solved by that method. Figure 3 uses solved-only median runtime and 
+
+QSOC . Table 2 uses average runtime over all 750 instances, assigning 30s to each unsolved run, and solved-only median 
+
+QSOC . Best SOC counts the instances on which a method returns the lowest SOC among all successful methods; all tied methods are counted. Table 2 and Figure 3 establish the high success rate and solution quality of MAPF-ARP under the 30s generation budget. MAPF-ARP solves 745 instances (99.3%) with an average runtime of 5.775s, exceeding the success rates of EECBS, PP, and PIBT. LaCAM2 and InitLNS solve all 750 instances, while PIBT+ solves 740. The five instances that exceed the 30s cutoff are all solved within 50s in the extended runs. Figure 3 further shows that MAPF-ARP’s median runtime increases much more gradually with the agent count than that of EECBS. Across the tested agent ranges, the median runtime of MAPF-ARP grows gradually on den520d and Paris and more rapidly on the congested maps. In contrast, EECBS shows rapid empirical runtime growth on empty, ran-dom, warehouse, and ost003d, where its runtime approaches the cutoff and its success rate declines sharply. These results demonstrate more favorable empirical scaling for MAPF-ARP than for EECBS over the selected benchmarks and agent ranges. The principal advantage of MAPF-ARP is solution qual-ity. On the 745 instances solved by MAPF-ARP, it records the lowest SOC among all successful methods; no compet-ing method returns an equal or lower SOC on any commonly solved instance. It also attains the lowest solved-only me-dian QSOC , both overall (1.0134) and on each of the six empty-32-32                                                  
+
+> 32x32 |V| = 1, 024
+> random-32-32-20
+> 32x32 |V| = 819
+> warehouse-10-20-10-2-1
+> 161x63 |V| = 5, 699
+> ost003d
+> 194x194 |V| = 13, 214
+> den520d
+> 256x257 |V| = 28, 178
+> Paris_1_256
+> 256x256 |V| = 47, 240
+> 300 400 500 0.00 0.25 0.50 0.75 1.00
+> success rate
+> 150 250 350 0.00 0.25 0.50 0.75 1.00
+> 150 250 350 0.00 0.25 0.50 0.75 1.00
+> 200 400 600 0.00 0.25 0.50 0.75 1.00
+> 500 700 900 0.00 0.25 0.50 0.75 1.00
+> 350 550 750 0.00 0.25 0.50 0.75 1.00
+> 300 400 500 010 20 30
+> runtime (sec)
+> 150 250 350 010 20 30
+> 150 250 350 010 20 30
+> 200 400 600 010 20 30
+> 500 700 900 010 20 30
+> 350 550 750 010 20 30
+> 300 400 500
+> agents
+> 1.0 1.5 2.0 2.5
+> QSOC
+> 150 250 350
+> agents
+> 246
+> 150 250 350
+> agents
+> 1.0 1.5 2.0
+> 200 400 600
+> agents
+> 1.0 1.2 1.4
+> 500 700 900
+> agents
+> 1.0 1.2 1.4
+> 350 550 750
+> agents
+> 1.0 1.2 1.4
+> MAPF-ARP LaCAM2 EECBS InitLNS PIBT PIBT+ PP min-max range
+
+Figure 3: Performance in feasible-solution generation on 750 instances under a 30s cutoff. Lines show solved-only medians, ranges show minima and maxima, and success rates use all 25 scenarios per map–agent group. Headers give map dimensions and traversable vertices |V |.maps. Among the three methods with lower average runtime, MAPF-ARP reduces median QSOC by 28.9%, 16.8%, and 22.4% relative to LaCAM2, InitLNS, and PIBT+, respec-tively. Equivalently, using QSOC (S) − 1 as the normalized delay above the theoretical lower bound, these reductions are 96.9%, 93.9%, and 95.6%, respectively. Even compared with the bounded-suboptimal EECBS baseline, MAPF-ARP reduces median QSOC from 1.0247 to 1.0134, while increas-ing success from 82.7% to 99.3% and reducing average run-time from 9.743s to 5.775s. MAPF-ARP therefore maintains a high success rate and computational efficiency while pro-viding the strongest observed solution quality among the compared methods for feasible-solution generation. 
+
+5.3 Comparison with LNS-Based Algorithms 
+
+Strong anytime MAPF solvers largely rely on large-neighborhood search (LNS), but no single LNS configura-tion dominates every benchmark (Tan et al. 2025). Follow-ing the MAPF-LNS2 framework (Li et al. 2022), we test 20 rule-based configurations formed by five destroy strategies— RandomWalk (RW), Intersection (INTC), Random (RAND), Adaptive (ADP), and RandomWalkProb (RWP)—and neigh-borhood sizes {4, 8, 16 , 32 }. Best LNS selects the lowest mean delay in each map–agent group from these MAPF-LNS2-style configurations; it therefore summarizes the per-group best results rather than one deployable solver. Unlike the strict 30s generation protocol in the preceding subsection, this experiment evaluates anytime performance under total budgets of 60s and 300s. For MAPF-ARP-P, MAPF-ARP first runs until a feasible solution is found, and RWP-LNS with neighborhood size 8 is run for the remaining time. The time required to obtain the initial solution is in-cluded in the total budget. MAPF-ARP produces a solution for all 750 instances within 60s, including the five instances that exceed the 30s cutoff. For a feasible solution S, we define its delay above the individual-path lower bound as 
+
+Delay( S) = SOC( S) − LB . (4) Table 3 reports Best LNS and MAPF-ARP-P at 60s and 300s, together with standalone MAPF-ARP delay and run-time. Values are averaged over all 25 scenarios in each map– agent group; relative improvements are reported in the text. Because Best LNS selects the strongest result separately for each group, it is a particularly strong reference for eval-uating the speed–quality balance of the proposed method. All relative reductions below are unweighted means of the 30 groupwise percentages, rather than percentages computed from the Ave row. Standalone MAPF-ARP requires only 5.8s on average, yet has lower delay than the 60s Best LNS result in 20 of 30 groups and reduces delay by 24.7% on average. Thus, MAPF-ARP produces a better average result in roughly one-tenth of the time used by the per-group best of the 20 MAPF-LNS2-style configurations. The advantage is largest Map                                                                                                                                                                                  
+
+> nBest LNS MAPF-ARP-P MAPF-ARP 60s 300s 60s 300s Delay Time (s) empty  300 419.4 352.2 311.4 294.9 397.7 0.4 350 888.4 745.8 580.3 549.2 699.9 0.9 400 1706.3 1417.0 1004.2 949.4 1180.4 1.6 450 2980.2 2399.6 1660.5 1556.2 1911.4 3.3 500 4877.9 3845.8 2623.2 2428.6 2973.5 6.0 random  150 337.0 322.8 313.8 306.7 375.9 0.3 200 802.6 738.2 669.4 649.7 775.2 0.8 250 1593.6 1432.5 1219.5 1175.9 1432.6 1.9 300 2952.5 2539.2 2104.7 1990.4 2452.7 4.4 350 4975.8 4120.4 3526.0 3212.2 4063.1 13.8 warehouse  150 113.4 109.5 108.2 106.5 118.9 0.4 200 240.8 232.9 225.1 222.3 250.2 1.0 250 423.6 403.8 390.2 384.3 437.2 1.8 300 702.3 637.4 610.2 597.8 707.7 3.2 350 1107.2 969.7 924.3 895.8 1051.0 5.4 ost003d  200 159.8 146.4 148.9 145.9 165.5 1.4 300 448.8 318.8 295.8 282.7 333.2 2.8 400 1530.7 715.1 552.3 522.0 615.8 6.2 500 5079.4 1666.2 946.4 864.0 990.8 12.9 600 11724.6 3741.8 1854.0 1384.0 1867.6 21.3 den520d  500 513.6 267.3 246.5 230.9 292.3 5.5 600 1479.1 454.3 363.9 335.6 418.3 7.2 700 3339.6 811.3 529.8 478.8 592.0 10.5 800 6383.2 1299.7 697.3 629.0 758.3 13.6 900 12224.6 2467.9 912.8 810.3 953.0 17.2 Paris  350 73.1 71.1 72.5 71.1 89.7 3.6 450 119.5 113.9 115.7 112.1 142.4 4.7 550 193.2 176.7 179.6 174.9 218.4 5.9 650 295.3 251.4 259.9 247.7 305.0 7.3 750 478.8 344.2 351.0 331.4 420.4 9.6 Ave 2272.1 1103.8 793.2 731.3 899.7 5.8
+
+Table 3: Mean delay under 60s and 300s total budgets, with standalone MAPF-ARP delay and runtime. Best LNS selects the lowest mean delay per group from 20 configurations. in congested settings: at the largest population on each map, the mean reduction is 41.8%, reaching 84.1% on ost003d and 92.2% on den520d. The reverse cases are concentrated in sparse warehouse and Paris groups, where LNS has suffi-cient time to refine an already easy global arrangement. With equal total budgets, MAPF-ARP-P improves over Best LNS by an average of 35.3% at 60s and 20.3% at 300s. It achieves lower delay in all 30 groups at 60s and in 29 groups at 300s, with a tie on Paris at 350 agents. The smaller gap at 300s reflects the greater remaining improve-ment available to Best LNS: its mean delay decreases from 2272.1 to 1103.8, whereas MAPF-ARP-P decreases from 793.2 to 731.3. The large improvement of Best LNS be-tween 60s and 300s suggests that a substantial fraction of its budget is spent progressively improving the initial con-figuration through local repairs. In comparison, standalone MAPF-ARP reaches a mean delay of 899.7 in only 5.8s, already below the 1103.8 attained by Best LNS at 300s. Re-source pricing therefore appears to construct a substantially stronger coordinated configuration before local refinement, reducing the computation required to reach a competitive solution. MAPF-ARP-P can consequently devote more of its remaining budget to fine-grained improvement. Thus, the quality advantage of the MAPF-ARP initial solution persists after refinement and provides an effective starting point for LNS. 
+
+## 6 Conclusion 
+
+This paper introduces the Space-time Resource Competition framework, which models vertex, edge, and target conflicts as price-bearing resource overloads. Based on this framework, Adaptive Resource Pricing (MAPF-ARP) updates resource prices and replans affected agents, replacing fixed agent-level priorities with adaptive resource-level guidance. Under the 30s budget for feasible-solution generation, MAPF-ARP solves 745 of 750 instances with an average runtime of 5.8s and records a strictly lower sum of costs than every successful competing method on each of these 745 instances. Standalone MAPF-ARP also reduces delay by 24.7% relative to the best per-group results selected from 20 MAPF-LNS2-style configurations under a 60s budget, while using roughly one-tenth of the computation budget. Under equal total budgets, refining the MAPF-ARP initial solution with large-neighborhood search reduces delay by 35.3% at 60s and 20.3% at 300s relative to Best LNS at the corre-sponding budget. These results indicate that resource pricing directly constructs a strong coordinated path configuration, thereby reducing the burden on subsequent local refinement. Future work will investigate adaptive price schedules for highly congested instances and tighter integration between resource pricing and large-neighborhood selection. 
+
+## References 
+
+Amir, O.; Sharon, G.; and Stern, R. 2015. Multi-agent pathfinding as a combinatorial auction. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 29, 2003–2009. Huang, T.; Li, J.; Koenig, S.; and Dilkina, B. 2022. Anytime multi-agent path finding via machine learning-guided large neighborhood search. In Proceedings of the AAAI Confer-ence on Artificial Intelligence , volume 36, 9368–9376. Li, J.; Chen, Z.; Harabor, D.; Stuckey, P. J.; and Koenig, S. 2021a. Anytime multi-agent path finding via large neighbor-hood search. In Proceedings of the Thirtieth International Joint Conference on Artificial Intelligence , 4127–4135. In-ternational Joint Conferences on Artificial Intelligence Or-ganization. Li, J.; Chen, Z.; Harabor, D.; Stuckey, P. J.; and Koenig, S. 2022. MAPF-LNS2: Fast repairing for multi-agent path finding via large neighborhood search. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 36, 10256–10265. Li, J.; Gange, G.; Harabor, D.; Stuckey, P. J.; Ma, H.; and Koenig, S. 2020. New techniques for pairwise symmetry breaking in multi-agent path finding. In Proceedings of the International Conference on Automated Planning and Scheduling , volume 30, 193–201. Li, J.; Ruml, W.; and Koenig, S. 2021. EECBS: A bounded-suboptimal search for multi-agent path finding. In Proceed-ings of the AAAI Conference on Artificial Intelligence , vol-ume 35, 12353–12362. Li, J.; Tinka, A.; Kiesel, S.; Durham, J. W.; Kumar, T. S.; and Koenig, S. 2021b. Lifelong multi-agent path finding in large-scale warehouses. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 35, 11272–11281. Morris, R.; Pasareanu, C. S.; Luckow, K. S.; Malik, W.; Ma, H.; Kumar, T. S.; and Koenig, S. 2016. Planning, Scheduling and Monitoring for Airport Surface Operations. In AAAI Workshop: Planning for Hybrid Systems , 608–614. Okumura, K. 2023. Improving LaCAM for Scalable Even-tually Optimal Multi-Agent Pathfinding. In Elkind, E., ed., 
+
+Proceedings of the Thirty-Second International Joint Con-ference on Artificial Intelligence, IJCAI-23 , 243–251. Inter-national Joint Conferences on Artificial Intelligence Organi-zation. Main Track. Okumura, K.; Machida, M.; Défago, X.; and Tamura, Y. 2022. Priority Inheritance with Backtracking for Itera-tive Multi-Agent Path Finding. Artificial Intelligence , 310: 103752. Phan, T.; Huang, T.; Dilkina, B.; and Koenig, S. 2024. Adap-tive anytime multi-agent path finding using bandit-based large neighborhood search. In Proceedings of the AAAI Con-ference on Artificial Intelligence , volume 38, 17514–17522. Sharon, G.; Stern, R.; Felner, A.; and Sturtevant, N. R. 2015. Conflict-based search for optimal multi-agent pathfinding. 
+
+Artificial Intelligence , 219: 40–66. Silver, D. 2005. Cooperative Pathfinding. In Proceedings of the First AAAI Conference on Artificial Intelligence and Interactive Digital Entertainment , 117–122. Standley, T.; and Korf, R. 2011. Complete algorithms for cooperative pathfinding problems. In IJCAI , volume 11, 668–673. Stern, R.; Sturtevant, N.; Felner, A.; Koenig, S.; Ma, H.; Walker, T.; Li, J.; Atzmon, D.; Cohen, L.; Kumar, T. K.; Barták, R.; and Boyarski, E. 2019. Multi-agent pathfind-ing: Definitions, variants, and benchmarks. In Proceedings of the International Symposium on Combinatorial Search ,volume 10, 151–158. Tan, J.; Luo, Y.; Li, J.; and Ma, H. 2025. Reevaluation of Large Neighborhood Search for MAPF: Findings and Op-portunities. In Proceedings of the International Symposium on Combinatorial Search , volume 18, 212–220. Yan, Z.; and Wu, C. 2024. Neural neighborhood search for multi-agent path finding. In The Twelfth International Conference on Learning Representations . OpenReview.net. Yu, J.; and LaValle, S. 2013. Structure and intractability of optimal multi-robot path planning on graphs. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 27, 1443–1449.
