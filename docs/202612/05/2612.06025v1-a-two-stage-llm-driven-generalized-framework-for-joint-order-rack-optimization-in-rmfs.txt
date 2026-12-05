@@ -1,0 +1,854 @@
+A Two-Stage LLM-Driven Generalized Framework
+for Joint Order-Rack Optimization in RMFS
+1st Hao Chen
+School of Computer Science and Technology
+Beijing Institute of Technology
+Beijing, China
+1120221813@bit.edu.cn
+2nd Jiayuan Li
+School of Automation
+Beijing Institute of Technology
+Beijing, China
+lijiayuan@bit.edu.cn
+3rd Jiyu Yao
+School of Automation
+Beijing Institute of Technology
+Beijing, China
+17603137072@163.com
+4th Xiang Shi
+Department of Automation
+Tsinghua University
+Beijing, China
+shi-xiang@tsinghua.edu.cn
+5th Fang Deng
+School of AI
+Beijing Institute of Technology
+Beijing, China
+dengfang@bit.edu.cn
+Author’s accepted manuscript. Accepted for publication at the 2026 China Automation Congress (CAC). The version of record has not yet been published.
+© 2026 IEEE. Personal use of this material is permitted. Permission from IEEE must be obtained for all other uses, in any current or future media, including
+reprinting/republishing this material for advertising or promotional purposes, creating new collective works, for resale or redistribution to servers or lists, or
+reuse of any copyrighted component of this work in other works.
+Abstract—In Robotic Mobile Fulfillment Systems (RMFS),
+joint optimization of order assignment and rack selection
+(JOARS) is critical to picking efficiency. However, dynamic order
+volumes and workstation capacities give rise to distinct picking
+demand scenarios, while most existing methods are designed
+for a specific scenario and lack generalizability. To address
+this limitation, this paper proposes a two-stage LLM-driven
+generalized framework for JOARS. The first stage adaptively
+generates initial assignment solutions for both full-orders and
+partial-orders assignment scenarios through an agentic reasoning
+process. The second stage deterministically verifies candidate so-
+lutions, attempts LLM-based repair when violations are detected,
+and improves only verified solutions. Experiments on 50 test cases
+grouped into 10 configurations across two scenarios show that
+every final output passed deterministic verification.
+Index Terms—robotic mobile fulfillment systems, large lan-
+guage models, joint optimization of order assignment and rack
+selection
+I. INTRODUCTION
+In recent years, the rapid development of e-commerce has
+posed enormous challenges to warehousing systems. The tradi-
+tional “person-to-goods” picking model is labor-intensive and
+inefficient, making it difficult to adapt to fast-growing business
+demands. The adoption of robotic mobile fulfillment systems
+(RMFS) has significantly improved picking efficiency [1]–[3].
+In RMFS, upstream orders are first assigned to individual pick-
+ing workstations; subsequently, racks are selected, allocated
+to corresponding workstations, and then transported by robots
+to supply the goods required by the assigned orders. In this
+picking process, the joint optimization of order assignment
+and rack selection (JOARS) directly affects the operational
+efficiency of RMFS.
+In actual RMFS operations, order volume varies over time,
+giving rise to two picking-demand scenarios with different
+decision requirements. In the partial-orders assignment sce-
+nario, typically encountered during peak periods, the number
+of pending orders exceeds the aggregate workstation capacity.
+The problem therefore involves the joint selection of a subset
+of orders, their assignment to workstations, and the corre-
+sponding rack selection. In the full-orders assignment scenario,
+all pending orders must be assigned, while the workload of
+each workstation must remain within its lower and upper ca-
+pacity bounds. Existing studies generally formulate and solve
+one of these scenarios under fixed operating assumptions.
+For example, Shi et al. [5] address all-order assignment with
+workstation capacity intervals using critical-rack reduction and
+a hybrid heuristic, whereas Valle and Beasley [6] consider
+order backlog through a two-stage optimization approach.
+Other methods similarly develop models or algorithms for
+specific JOARS variants [4], [7]–[9]. Consequently, changes in
+the demand scenario may require reformulating the model or
+redesigning the solution procedure. This motivates a common
+LLM-driven workflow that uses structured constraints and
+violation feedback to generate, repair, and improve candidate
+solutions for both scenarios, reducing reliance on separately
+designed scenario-specific search and repair operators. A de-
+terministic verifier checks feasibility and controls solution ac-
+ceptance. The main distinction lies in cross-scenario workflow
+adaptability, with solution quality evaluated empirically rather
+than guaranteed theoretically.
+The rapid development of large language models (LLMs)
+provides a new path for solving such scenario-generalized
+problems. Yang et al. [10] proposed the OPRO framework,
+which guides the LLM to iteratively generate optimized
+solutions based on historical solutions and their scores by
+designing meta-prompts. Jiang et al. [11] treated combinatorial
+arXiv:2612.06025v1  [cs.AI]  3 Dec 2026
+
+
+optimization problems as pure text generation tasks and pro-
+posed a two-stage training strategy combining supervised fine-
+tuning with feasibility-optimality-aware reinforcement learn-
+ing. Iklassov et al. [12] proposed the SGE strategy, using
+prompts to guide the LLM to autonomously generate multiple
+thought trajectories and decompose task execution. Kuroki et
+al. [13] proposed the LAPPI interactive framework, which
+transforms users’ vague preferences into solvable problems
+and then invokes external solvers to generate feasible solu-
+tions. However, these studies mainly focus on the automatic
+modeling or solving of classical combinatorial optimization
+problems and have not yet addressed complex multi-constraint
+problems such as the JOARS problem.
+JOARS is challenging because order selection, order-to-
+workstation assignment, and rack selection are mutually de-
+pendent. The selected and assigned orders determine each
+workstation’s SKU demand, while shared rack inventories
+couple resource allocation across workstations. Strict per-SKU
+balance and capacity constraints make many locally attractive
+decisions infeasible, motivating the two-stage framework de-
+scribed below.
+To address the above issues, this paper proposes a two-stage
+LLM-driven generalized framework for the JOARS problem,
+with three main contributions:
+1) A two-stage LLM-driven framework integrates agen-
+tic reasoning-based generation with a post-optimization
+mechanism, providing a common solution workflow for
+both full-orders and partial-orders assignment scenarios.
+2) A four-step prompt strategy is designed to guide agen-
+tic reasoning for initial solution generation. With no
+scenario-dependent branches, it guides the LLM to
+generate initial assignments for both scenarios from a
+common set of input constraints.
+3) A post-optimization mechanism is developed. Determin-
+istic verification provides precise violation feedback,
+while infeasible solution repair and iterative improve-
+ment are both executed by the LLM via structured
+prompts, enabling targeted feasibility repair and verified
+objective improvement.
+II. PROBLEM DESCRIPTION
+The JOARS problem is formally defined as follows. Con-
+sider a set of pending orders, each of which includes multiple
+stock keeping units (SKUs) with positive integer demands.
+Goods are stored on movable racks. Each rack holds multiple
+SKU types with positive integer inventory. A shared storage
+policy is adopted: the same SKU can be distributed across mul-
+tiple racks, and the total inventory of each SKU is sufficient
+to meet all order demands. Multiple picking workstations are
+given, each with an order processing capacity limit. All racks
+can be transported to any workstation, and one rack can serve
+different workstations sequentially.
+As shown in Fig. 1, the JOARS problem has two picking
+demand scenarios determined by the relationship between the
+total order count and the total workstation capacity:
+Order 
+assignment
+Rack 
+assignment
+capacity
+[2, 3]
+Order 
+assignment
+Rack 
+assignment
+capacity
+2
+not 
+assigned
+Full-orders assignment
+Partial-orders assignment
+Fig. 1. Illustration of the two picking demand scenarios in the JOARS problem
+• Full-orders assignment scenario: The total pending orders
+do not exceed the sum of all workstations’ capacity
+upper limits. Each order must be assigned to exactly one
+workstation, and each workstation’s order count must fall
+between its lower and upper capacity bounds.
+• Partial-orders assignment scenario: The total pending
+orders exceed the sum of all workstations’ capacity
+upper limits. Only a subset of orders is assigned. Each
+order is assigned to at most one workstation, and each
+workstation’s order count equals its upper limit.
+The JOARS problem consists of assigning orders to work-
+stations and selecting matching racks to satisfy all SKU
+demands of the assigned orders, subject to the following
+constraints:
+1) Order assignment uniqueness: Each order is assigned to
+at most one workstation.
+2) Workstation capacity constraint: Each workstation’s or-
+der count must meet the capacity limits of its corre-
+sponding scenario.
+3) Intra-workstation supply-demand balance: For each
+SKU, the total demand of orders at a workstation must
+strictly equal the total supply from its assigned racks;
+no shortage or surplus is allowed.
+4) Rack inventory constraint: The total quantity of any
+SKU allocated from one rack to all workstations must
+not exceed the rack’s original inventory.
+The optimization objective is to minimize the total rack
+visits, i.e., the total number of rack–workstation assignments.
+This metric directly reflects robot transportation workload;
+reducing it lowers operational costs and improves picking
+efficiency.
+III. TWO-STAGE LLM-DRIVEN GENERALIZED
+FRAMEWORK
+To address the above problem, this paper proposes a two-
+stage LLM-driven generalized framework. The first stage
+performs generalized initial solution generation via agentic
+reasoning, where a four-step prompt strategy guides the LLM
+to adaptively output initial solutions for both full-orders
+and partial-orders assignment scenarios. The second stage
+implements a post-optimization mechanism that sequentially
+executes feasibility verification, infeasible solution repair and
+feasible solution iterative improvement. Through an iterative
+
+
+Problem Input: I need a warehouse picking plan for 220 units across 81 SKUs, using 15 racks and 4
+workstations with capacity limits. Assign orders and racks to workstations to minimize total rack visits, meeting all
+demands and stock constraints. Provide the final assignment per workstation.
+Rack compression: 
+identify a compact critical rack 
+set via width-θ beam 
+Independent coverage analysis: 
+precompute the orders that each 
+rack can satisfy independently
+Core order set 
+computation: 
+dynamically generate 
+self-coverage, 
+joint-coverage, and 
+complete-coverage 
+order sets
+Marginal-benefit 
+synchronous assignment: 
+multi-round cyclic 
+allocation, selecting racks 
+by marginal joint benefit, 
+with three-condition 
+termination
+Agentic Reasoning–Based Generation
+Post-Optimization Mechanism
+Feasibility 
+Verification
+Infeasible 
+Solution Repair
+Feasible Solution
+Iterative Improvement
+·Check all hard constraints.
+·If passed, proceed to improvement.
+·Otherwise, record violations and 
+send to repair.
+·Apply targeted corrections based 
+on the recorded violations.
+·Re-verify each repair; record 
+failure after the attempt limit.
+·Neighborhood searches: 
+redundancy removal, set 
+replacement, order exchange.
+·Accept only feasible adjustments
+that improve the objective;
+iterate until no further improvement.
+retry
+retry
+retry
+Query Q
+Fig. 2.
+A two-stage LLM-driven generalized framework with agentic
+reasoning-based generation and post-optimization mechanism
+pipeline of verification, feedback, and targeted adjustment, the
+framework accepts only verified solutions and retains only
+feasible changes that reduce the objective. The complete two-
+stage framework is shown in Fig. 2.
+A. Stage 1: Agentic Reasoning-Based Initial Solution Gener-
+ation
+To accommodate both picking demand scenarios, this stage
+performs agentic reasoning through a four-step prompt strat-
+egy: rack compression, independent coverage analysis, core
+order set computation, and marginal-benefit synchronous as-
+signment. The strategy adopts a rule framework with no
+scenario-specific branches and a three-condition termination
+loop. The same rule framework is applied to both scenarios,
+with the input capacity constraints determining the correspond-
+ing assignment requirements.
+1) Rack compression
+A critical rack set covering all orders’ SKU demands is
+identified from the original rack collection to reduce the can-
+didate pool for the remaining Stage-1 steps. A layered beam
+search with width θ incrementally expands the rack set, where
+the state index t denotes the number of selected racks. Starting
+from an empty set and the aggregate remaining demand,
+states are processed layer by layer in ascending order of t.
+In each layer, an unselected rack is tentatively added to each
+retained state, and the remaining SKU demand is updated by
+subtracting its inventory and truncating negative values to zero.
+Four simplification rules are applied: Rule I removes zero-
+demand SKUs at initialization; Rule II eliminates racks with
+no effective inventory for the current remaining demand; Rule
+III removes duplicate rack combinations before beam pruning;
+and Rule IV prioritizes racks covering more remaining SKU
+types. The resulting states are ranked by total remaining
+demand and then by the number of remaining SKU types,
+both in ascending order, and only the top θ states are retained.
+The first zero-demand state retained by the width-θ beam is
+returned as a compact critical rack set, without asserting global
+minimum cardinality. Both scenarios use all-order demand
+System prompt: 
+You are a rack compression expert. Please use the "Dynamic Programming Rack Reduction Algorithm" to select the 
+minimum number of key racks from the given set of racks such that the inventory of these racks can fulfill all 
+product demands of all orders.
+Input data:
+Total order product demand:{order_product_count_data}
+rack list (with inventory):{rack_data}
+Beam search width θ = {beam_width}
+Algorithm steps (strictly simulate execution):
+1. State definition
+A state is represented as (η₁, η₂, ..., η_q, γ₁, γ₂, ..., γ_t, t), where:
+η_k denotes the current remaining total demand for product v_k across all orders.
+γ₁~γ_t are the rack IDs already included in the key rack set.
+t is the number of selected racks, which also acts as the state layer index.
+Initial state: φ₀ = (∑u₁j, ∑u₂j, …, ∑u_qj, ∅, 0), where u_kj is the demand of order o_j for product v_k.
+2. State transition
+For each retained state in the current layer t, attempt to add any unselected rack r_i to the key rack set, producing a 
+new state in layer t+1:
+(max(η₁ - h₁i, 0), max(η₂ - h₂i, 0), …, max(η_q - h_qi, 0), γ₁,…,γ_t, r_i, t+1)
+where h_ki is the inventory of rack r_i for product v_k. Negative remaining demand is not allowed; if a product's 
+remaining demand has already been satisfied (η_k=0), it will not be further reduced.
+3. Rules
+Rule I (eliminate redundant products): Filter out products with total demand of 0 at the initialization stage.
+Rule II (eliminate invalid racks): Before each state transition, skip the current rack if it cannot supply at least one 
+unit of any product still in remaining demand for the current state.
+Rule III (eliminate duplicate states): After state transition and before beam pruning, for states within the same layer, 
+if two states contain the same set of racks (order ignored), keep only one.
+Rule IV (high-coverage racks first): Sort all candidate racks in descending order of product coverage (number of 
+demanded products with positive effective inventory), and use this order as the traversal priority for state expansion.
+4. Beam search heuristic
+After rule-based pruning, keep only the top θ states in each state layer. Ranking criteria:
+Primarily sort by the total remaining demand ∑η_k in ascending order.
+If tied, sort by the number of product types with remaining demand (count of η_k > 0) in ascending order.
+5. Termination condition
+Since states are processed in ascending order of t (i.e., ascending order of the number of selected racks), the first 
+state with all η_k = 0 corresponds to the minimum number of key racks. The algorithm terminates immediately once 
+such a state is found, and the rack set in this state is the final key rack set.
+Output Format: 
+[Start of Thought Process]
+(Briefly describe the thought process)
+[End of Thought Process]
+[Start of Output Result]
+Please output the final key rack ID list in JSON format:
+{{
+"key_racks": ["rack001", "rack002", ...]
+}}
+[End of Output Result]
+Fig. 3. Complete prompt description for rack compression
+to construct the Stage-1 candidate pool. In the partial-order
+scenario, this conservative preprocessing may exclude a rack–
+order combination that is optimal for a particular order subset,
+although Stage-2 set replacement over the original rack set R
+mitigates the rack-side restriction.
+The complete prompt description for rack compression is
+illustrated in Fig. 3.
+2) Independent coverage analysis
+For each critical rack, the subset of orders that it can
+fully satisfy independently is precomputed as a static attribute
+mapping. All orders are traversed per rack: an order is marked
+as self-coverable if the rack’s original inventory meets all
+its SKU demands. No order is removed from the global
+order pool, so one order can belong to the self-coverage sets
+of multiple racks. During subsequent assignment, the self-
+coverage set of a candidate rack is dynamically extracted,
+including only unassigned orders. For racks serving multiple
+workstations, available inventory per workstation is calculated
+based on the rack’s global remaining inventory; marginal
+benefit is uniformly defined as the count of newly coverable
+unassigned orders after adding the candidate rack. Finally,
+a mapping from racks to their self-coverage order sets is
+constructed and output.
+3) Core order set computation
+In each assignment round, three order sets are dynamically
+computed for the candidate rack based on global remaining
+inventory:
+
+
+• Self-coverage order set: Extracted from the independent
+coverage mapping, containing unassigned orders fully
+satisfiable by the rack’s remaining inventory alone.
+• Joint-coverage order set: Selected from unassigned orders
+fully coverable by the combined inventory of the work-
+station’s existing racks and the candidate rack. Priority is
+given to newly covered orders (not coverable by existing
+racks alone). Selected orders are sorted in descending
+order by SKU type count, not exceeding the workstation’s
+remaining capacity, and total demand per SKU must not
+exceed the combined remaining inventory.
+• Complete-coverage order set: A priority list built for tie-
+breaking when marginal benefits are equal. Priority is
+given to self-coverage orders (sorted by order index in
+ascending order), followed by other self-coverable orders
+(sorted in ascending order by SKU type count, then by
+total demand). Each order is tentatively added; if the
+rack’s remaining inventory can satisfy it, it is included
+and the corresponding inventory is tentatively deducted.
+The total order count in the set does not exceed the
+workstation’s remaining capacity.
+4) Marginal-benefit synchronous assignment
+Multi-round cyclic assignment proceeds in workstation in-
+dex order. At initialization, all order and rack sets are empty,
+each workstation’s remaining capacity is set from inputs, and
+each rack’s global remaining inventory is initialized to its orig-
+inal value. In each round, if a workstation has zero remaining
+capacity, it is skipped; otherwise, for each candidate rack not
+yet assigned to the current workstation, we compute its self-
+coverage, joint-coverage, and complete-coverage order sets.
+Marginal benefit is defined as the number of newly covered
+orders in the joint coverage set, excluding double-counted self-
+coverage orders. The rack with the largest marginal benefit is
+selected with ties broken by the larger complete-coverage set.
+Racks with empty sets are skipped. Order assignment follows
+three priorities: newly covered joint-coverage orders first, then
+remaining self-coverage orders, and finally complete-coverage
+orders up to remaining capacity. The workstation’s rack set,
+order set and remaining capacity are then updated, correspond-
+ing inventory is deducted from the rack’s global remaining
+inventory, and the global assigned order set is updated. The
+loop terminates if any of the three conditions is met: (1) all
+orders are allocated; (2) all workstations reach capacity upper
+limits; (3) no new order or rack is added in the current round.
+Early termination within a single round is not allowed. After
+the loop, cross-workstation migration rebalances orders and
+adjusts rack assignments to address capacity violations.
+To ensure reasoning stability and avoid error accumulation,
+we verify intermediate results after the first two key steps: rack
+compression and independent coverage analysis. Specifically,
+we check full demand coverage by the critical rack set, validate
+each rack’s self-coverable order set against its original inven-
+tory, and detect redundancy or omission. Failed verification
+triggers local regeneration or correction instead of waiting
+for final repair. After the assignment stage, final verification
+checks order uniqueness, the required number of assigned
+orders under the applicable scenario, workstation capacity,
+per-SKU supply-demand balance, and global rack inventory
+constraints. This “verify early, correct early” strategy reduces
+subsequent allocation risks and enhances overall prompt chain
+reliability.
+B. Stage 2: Post-Optimization Mechanism
+The initial assignment generated by Stage 1 may violate
+constraints or exhibit suboptimal quality due to the proba-
+bilistic nature of LLMs. To address this issue, we design an
+LLM-driven post-optimization mechanism, with deterministic
+feasibility verification as the feedback module. Both infeasible
+solution repair and feasible solution iterative improvement are
+executed by the LLM via structured prompts. This section for-
+malizes each module with precise notation and implementation
+logic.
+1) Notation and Problem Representation
+Let the assignment solution obtained from the first stage be
+denoted by:
+S = {(νl, ϕl, cl) | l ∈W}
+(1)
+where W
+= {1, . . . , L} denotes the set of workstations;
+νl ⊆O denotes the set of orders assigned to workstation
+l, with O
+=
+{1, . . . , N}; ϕl
+⊆
+R denotes the set of
+racks assigned to workstation l, with R = {1, . . . , M}; and
+cl = (c(r,k)
+l
+)r∈R,k∈K records the amount of SKU k supplied
+by rack r to workstation l, where K denotes the set of all
+SKU types. For notational convenience, c(r,k)
+l
+= 0 whenever
+r /∈ϕl.
+For each workstation l and SKU k, the total demand is:
+Dl,k =
+X
+o∈νl
+do,k
+(2)
+where do,k denotes the demand of order o for SKU k. The
+original inventory of rack r for SKU k is Hr,k. The primary
+optimization objective is to minimize the total number of rack
+visits:
+Z(S) =
+X
+l∈W
+|ϕl|
+(3)
+2) Feasibility Verification
+Feasibility verification is a deterministic procedure that
+checks whether solution S satisfies all hard constraints. The
+verification rules are restated in natural language below, con-
+sistent with our computational implementation.
+• Constraint 1: Order assignment uniqueness. Ensures no
+order is assigned to more than one workstation. For
+the full-orders assignment scenario, all orders must be
+assigned to exactly one workstation; for the partial-orders
+assignment scenario, the total number of assigned orders
+equals the sum of all workstation capacities.
+• Constraint 2: Workstation capacity. Ensures each work-
+station’s order count conforms to its scenario rule: falling
+between its lower and upper capacity bounds for full-
+orders assignment, and exactly equal to its fixed capacity
+for partial-orders assignment.
+
+
+• Constraint 3: Intra-workstation supply-demand balance.
+Ensures total demand of each SKU at a workstation is
+strictly matched by total supply from its assigned racks,
+with no shortage or surplus.
+• Constraint 4: Rack inventory constraint. Ensures the
+cumulative quantity of any SKU taken from one rack
+across all workstations does not exceed the rack’s original
+inventory.
+Let the set of violated constraints be
+E(S) = {e1, e2, . . . , em}
+(4)
+The verification function is defined as
+Verify : S 7→E(S)
+(5)
+The verification module collects all violated rules into a
+violation record E(S). If E(S) is empty, the solution is
+feasible and proceeds to the improvement module; otherwise,
+it is sent to the repair module. Its structured output provides
+accurate violation feedback to guide the subsequent LLM-
+based repair.
+3) Infeasible Solution Repair
+When E(S)̸ = ∅, we embed the current solution and
+violation record into a repair prompt, guiding the LLM to
+generate a corrected solution with minimal changes to the
+original structure. The underlying optimization idea is to find
+a repaired solution S′ that is as close as possible to S while
+eliminating all violations.
+Define a perturbation distance between two solutions as the
+scale of changed assignments:
+∆(S, S′) =
+X
+l∈W
+(|νl△ν′
+l| + |ϕl△ϕ′
+l|)
++
+X
+l∈W
+X
+r∈R
+X
+k∈K
+c(r,k)
+l
+−c′(r,k)
+l
+
+(6)
+where △denotes symmetric difference. The repair problem is
+abstractly formulated as:
+min
+S′
+∆(S, S′)
+s.t.
+E(S′) = ∅,
+S′ satisfies constraints 1–4
+(7)
+This formulation is only a conceptual formalization of the
+repair problem, intended to express the optimization intention
+of preserving the original solution structure.
+In practice, we feed violation types and the current solution
+structure to the LLM, guiding it to generate repairs via rule-
+based strategies. The LLM is instructed to perform repairs by
+violation type:
+• Supply-demand imbalance: Supplement racks with resid-
+ual inventory or transfer orders that consume the imbal-
+anced SKU to another workstation.
+• Rack inventory overuse: Reduce the supplied quantities,
+prioritizing deductions from racks added last, and reas-
+sign the uncovered demand to other racks.
+• Duplicate order assignment: Retain the order at one
+workstation and remove it from all others.
+• Order assignment shortfall: Add unassigned orders to
+workstations with remaining capacity until the scenario-
+specific assignment requirement is met.
+• Capacity violation: Rebalance orders across workstations
+through cross-workstation migration.
+The repaired solution S′ is then re-verified. If it remains
+infeasible, the process repeats with the updated violation
+record E(S′), up to a maximum of Trepair iterations. If
+E(S′)̸ = ∅after these iterations, the run is recorded as failed,
+and no solution is passed to iterative improvement or reported
+as a valid output.
+4) Feasible Solution Iterative Improvement
+Once a feasible solution S(0) is obtained, iterative local
+search is applied to reduce the objective Z(S). Let S(t) denote
+the incumbent solution at iteration t. The acceptance criterion
+is:
+S(t+1) =
+(
+S′
+if S′ is feasible and Z(S′) < Z(S(t)),
+S(t)
+otherwise.
+(8)
+The procedure terminates when no improving move is found
+within one full iteration or the maximum iteration count Topt
+is reached.
+This iterative improvement module is also LLM-driven.
+Three predefined neighborhood operations bound the search
+space, and only feasible moves that reduce the objective are
+accepted:
+• Redundancy removal: Remove dispensable racks from
+each workstation and reallocate supplies while maintain-
+ing demand satisfaction.
+• Set replacement: Substitute each workstation’s rack set
+with a smaller feasible set, prioritizing unused racks from
+the original rack set R, including those outside the Stage-
+1 critical set.
+• Order exchange: Move hard-to-replace orders to other
+workstations with minimal extra racks; accepted only if
+total rack visits decrease and all constraints hold.
+The LLM cycles through the three operations sequentially.
+The process terminates when no improvement is found in one
+full round or the preset iteration limit is reached.
+IV. EXPERIMENTS
+We conduct experiments on 50 test cases grouped into 10
+configurations, covering two scenarios and multiple scales.
+All experiments are implemented in Python 3.13 on an AMD
+Ryzen 7 5800H CPU and 16GB RAM. The LLM used is
+GPT-5, with temperature set to 0, beam search width θ = 10,
+maximum repair iterations set to 2, and maximum improve-
+ment rounds set to 3.
+A. Instance Generation and Parameter Settings
+We define 10 instance configurations that vary in order
+count, rack count, SKU types, and workstation count. For
+each configuration, we generate 5 independent test cases with
+identical scale parameters but different SKU distributions,
+demand quantities, and inventory allocations. The detailed
+
+
+scale parameters are listed in Table I. The Capacity column
+follows two formats: for the full-orders assignment scenario
+(Configurations 1–5), each workstation’s capacity falls be-
+tween its lower and upper capacity bounds; for the partial-
+orders assignment scenario (Configurations 6–10), it is a single
+fixed value, as each workstation must be filled exactly to its
+capacity upper limit.
+TABLE I
+SCALE PARAMETERS OF THE 10 INSTANCE CONFIGURATIONS
+No.
+Orders
+Racks
+SKU Types
+Workstations
+Capacity
+1
+20
+6
+50
+2
+[2, 20]
+2
+20
+8
+80
+4
+[2, 10]
+3
+20
+10
+50
+2
+[2, 20]
+4
+50
+18
+80
+4
+[5, 20]
+5
+50
+24
+150
+2
+[5, 30]
+6
+20
+6
+50
+2
+5
+7
+20
+10
+50
+2
+5
+8
+50
+18
+80
+4
+5
+9
+50
+24
+150
+2
+10
+10
+100
+36
+150
+2
+10
+Note: Configurations 1–5 correspond to full-orders assignment, with
+workstation capacities defined by lower and upper bounds; Configurations
+6–10 correspond to partial-orders assignment, where each workstation must
+be filled to its fixed capacity.
+The number of orders ranges from 20 to 100, the number of
+racks ranges from 6 to 36, the number of SKU types ranges
+from 50 to 150, and the number of workstations is set to 2 or 4.
+All test cases are generated following standardized randomized
+rules: each order randomly contains a subset of SKUs with
+positive integer demands; each rack stores a random subset of
+SKUs with positive integer inventory. We ensure that the total
+inventory of every SKU across all racks is sufficient to cover
+the total demand of all orders in each test case. The evaluation
+metric is the total number of rack visits.
+B. Experimental Results and Analysis
+To reduce the influence of individual random samples, we
+evaluate the proposed framework on five test cases for each of
+the ten configurations and report the average number of rack
+visits. Gurobi is used to obtain the exact optimum for each test
+case, and the corresponding average is taken as the reference
+value. The optimality gap is calculated as:
+Gap = V method −V solver
+V solver
+× 100%
+(9)
+where V method and V solver denote the average rack visits
+obtained by the proposed framework and Gurobi, respectively,
+over the five test cases in each configuration. Table II reports
+the average rack visits and optimality gaps for the ten config-
+urations.
+As shown in Table II, the proposed framework achieves
+zero average gaps in Configurations 1–4 and 6–9 under both
+assignment scenarios. Configurations 5 and 10 exhibit average
+gaps of 8.3% and 9.1%, respectively. Across all 50 test cases,
+no run reached the predefined failure condition, and every final
+output passed deterministic verification. These results support
+the applicability of the complete framework to the two tested
+assignment scenarios.
+TABLE II
+AVERAGE RACK VISITS OF THE PROPOSED FRAMEWORK AND GUROBI
+No. Our Method (avg) Gurobi Optimal (avg) Average Gap (%)
+1
+2
+2
+0.0
+2
+4
+4
+0.0
+3
+2
+2
+0.0
+4
+4
+4
+0.0
+5
+2.6
+2.4
+8.3
+6
+2
+2
+0.0
+7
+3.8
+3.8
+0.0
+8
+5.6
+5.6
+0.0
+9
+3.4
+3.4
+0.0
+10
+7.2
+6.6
+9.1
+V. CONCLUSION
+This paper studies the JOARS problem in RMFS and
+proposes a two-stage LLM-driven generalized framework.
+The first stage employs agentic reasoning to generate initial
+assignments for both full-orders and partial-orders assignment
+scenarios, guided by a four-step prompt strategy. The second
+stage adopts a post-optimization mechanism composed of
+feasibility verification, infeasible solution repair and feasible
+solution iterative improvement. Across 50 test cases grouped
+into 10 configurations, every final output passed deterministic
+verification, and the framework matched or remained close
+to the Gurobi reference. Future work will investigate order-
+subset-aware rack compression for the partial-order scenario
+and extend the framework to more complex RMFS joint
+optimization scenarios involving task scheduling and rack
+repositioning.
+REFERENCES
+[1] Z. Liu, F. Tian, X. Zuo, and S. Lin, “Integrated optimization of order
+processing and robot scheduling in parts-to-picker system,” IEEE Trans.
+Intell. Transp. Syst., vol. 26, no. 5, pp. 6865–6880, 2025.
+[2] J. Wu, Z. Yang, L. Zhen, W. Li, and Y. Ren, “Joint optimization of
+order picking and replenishment in robotic mobile fulfillment systems,”
+Transp. Res. Part E, vol. 194, Art. no. 103930, 2025.
+[3] M. Filipovi´c and K. Rogi´c, “Robotic mobile fulfilment system: A
+literature review,” Transp. Res. Procedia, vol. 91, pp. 465–472, 2025.
+[4] B. Cheng, T. Xie, L. Wang, Q. Tan, and X. Cao, “Deep reinforcement
+learning driven cost minimization for batch order scheduling in robotic
+mobile fulfillment systems,” Expert Syst. Appl., vol. 255, Art. no.
+124589, 2024.
+[5] X. Shi, F. Deng, Y. Fan, L. Ma, Y. Wang, and J. Chen, “A two-stage
+hybrid heuristic algorithm for simultaneous order and rack assignment
+problems,” IEEE Trans. Autom. Sci. Eng., vol. 19, no. 4, pp. 2955–2967,
+2022.
+[6] C. A. Valle and J. E. Beasley, “A two stage approach for order and rack
+allocation with order backlog in a mobile rack environment,” Ann. Oper.
+Res., vol. 351, no. 1, pp. 167–201, 2025.
+[7] L. Xie, N. Thieme, R. Krenzler, and H. Li, “Introducing split orders and
+optimizing operational policies in robotic mobile fulfillment systems,”
+Eur. J. Oper. Res., vol. 288, no. 1, pp. 80–97, 2021.
+[8] C. A. Valle and J. E. Beasley, “Order allocation, rack allocation and rack
+sequencing for pickers in a mobile rack environment,” Comput. Oper.
+Res., vol. 125, Art. no. 105090, 2021.
+[9] X. Shi, F. Deng, M. Guo, J. Zhao, L. Ma, B. Xin, and J. Chen, “A
+novel fulfillment-focused simultaneous assignment method for large-
+scale order picking optimization problem in RMFS,” IEEE Trans. Syst.,
+Man, Cybern. Syst., vol. 54, no. 2, pp. 1226–1238, 2024.
+[10] C. Yang, X. Wang, Y. Lu, H. Liu, Q. V. Le, D. Zhou, and X. Chen,
+“Large language models as optimizers,” in Proc. Int. Conf. Learn.
+Represent. (ICLR), 2024.
+
+
+[11] X. Jiang, Y. Wu, M. Li, Z. Cao, and Y. Zhang, “Large language models
+as end-to-end combinatorial optimization solvers,” in Adv. Neural Inf.
+Process. Syst., vol. 38, pp. 164787–164826, 2025.
+[12] Z. Iklassov, Y. Du, F. Akimov, and M. Tak´aˇc, “Self-guiding exploration
+for combinatorial problems,” in Adv. Neural Inf. Process. Syst., vol. 37,
+pp. 130569–130601, 2024.
+[13] S. Kuroki, M. Nakagawa, S. Yoshida, Y. Koyama, and T. Kozuno,
+“LAPPI: Interactive optimization with LLM-assisted preference-based
+problem instantiation,” IEEE Access, vol. 14, pp. 49207–49224, 2026.
