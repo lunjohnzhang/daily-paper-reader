@@ -1,6 +1,9 @@
 * <a class="dpr-sidebar-root-link" href="#/">首页</a>
 * <a class="dpr-sidebar-root-link dpr-sidebar-noactive-link" href="javascript:void(0)" data-dpr-hash="#/tutorial/README">使用教程</a>
 * Daily Papers
+  * 2026-12-06 <!--dpr-date:20261206-->
+    * 速读区
+      * <a class="dpr-sidebar-item-link dpr-sidebar-item-structured" href="#/202612/06/2611.37760v1-exploration-of-infinite-triangular-and-hexagonal-grids-by-synchronous-robots-without-chirality" data-sidebar-item="{&quot;title&quot;: &quot;Exploration of Infinite Triangular and Hexagonal Grids by Synchronous Robots without Chirality&quot;, &quot;link&quot;: &quot;https://arxiv.org/abs/2611.37760v1-exploration-of-infinite-triangular-and-hexagonal-grids-by-synchronous-robots-without-chirality&quot;, &quot;score&quot;: &quot;6.0&quot;, &quot;tags&quot;: [{&quot;kind&quot;: &quot;query&quot;, &quot;label&quot;: &quot;multi-robot&quot;}], &quot;evidence&quot;: &quot;匿名机器人集群执行共享移动协议以探索网格&quot;}">Exploration of Infinite Triangular and Hexagonal Grids by Synchronous Robots without Chirality</a>
   * 2026-12-05 <!--dpr-date:20261205-->
     * 精读区
       * <a class="dpr-sidebar-item-link dpr-sidebar-item-structured" href="#/202612/05/2612.05478v1-fsc-ppo-multi-agent-reinforcement-learning-on-orca-feasible-velocity-sets-for-safe-navigation" data-sidebar-item="{&quot;title&quot;: &quot;FSC-PPO: Multi-Agent Reinforcement Learning on ORCA Feasible Velocity Sets for Safe Navigation&quot;, &quot;link&quot;: &quot;https://arxiv.org/abs/2612.05478v1-fsc-ppo-multi-agent-reinforcement-learning-on-orca-feasible-velocity-sets-for-safe-navigation&quot;, &quot;score&quot;: &quot;9.0&quot;, &quot;tags&quot;: [{&quot;kind&quot;: &quot;query&quot;, &quot;label&quot;: &quot;multi-robot&quot;}], &quot;evidence&quot;: &quot;面向仓储移动机器人的多智能体安全导航&quot;}">FSC-PPO: Multi-Agent Reinforcement Learning on ORCA Feasible Velocity Sets for Safe Navigation</a>
