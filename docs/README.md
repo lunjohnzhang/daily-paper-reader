@@ -48,7 +48,7 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-06</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-07</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
     <strong class="dpr-home-dashboard-count">共 1 篇</strong>
@@ -58,7 +58,7 @@
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>1</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-06 01:22:48 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-07 00:45:18 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日仅筛出 1 篇速读论文，内容聚焦无限三角网格与六边形网格上的同步机器人探索，暂无精读。</p>
-<p>值得关注的方向是：机器人没有“手性”、方向感知不一致时，它们如何在三角网格与六边形网格上协同完成探索；该文评分 6.0，属中等偏上。</p>
-<p>普通读者可先速览摘要与模型假设，再判断其结论是否适用于你关心的网格环境与机器人协同设定。</p>
+<p>今日速读1篇，聚焦多智能体系统在恶劣通信环境下的改造方案。最值得关注的是该论文提出用潜在动态预测来弥补通信受限问题（评分6.0/10），可作为多智能体鲁棒性方向的参考。普通读者可先看摘要中的方法框架，再判断是否深入精读。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -96,7 +94,7 @@
     <strong class="dpr-home-dashboard-count">1 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Exploration of Infinite Triangular and Hexagonal Grids by Synchronous Robots without Chirality">Exploration of Infinite Triangular and Hexagonal Grids by Synchronous Robots without Chirality</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Retrofitting Multi-Agent Systems for Harsh Communication Environments via Latent Dynamics Prediction">Retrofitting Multi-Agent Systems for Harsh Communication Environments via Latent Dynamics Prediction</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>1</strong></span></div>
 </section>

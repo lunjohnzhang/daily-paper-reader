@@ -1,6 +1,9 @@
 * <a class="dpr-sidebar-root-link" href="#/">首页</a>
 * <a class="dpr-sidebar-root-link dpr-sidebar-noactive-link" href="javascript:void(0)" data-dpr-hash="#/tutorial/README">使用教程</a>
 * Daily Papers
+  * 2026-12-07 <!--dpr-date:20261207-->
+    * 速读区
+      * <a class="dpr-sidebar-item-link dpr-sidebar-item-structured" href="#/202612/07/2611.41454v1-retrofitting-multi-agent-systems-for-harsh-communication-environments-via-latent-dynamics-prediction" data-sidebar-item="{&quot;title&quot;: &quot;Retrofitting Multi-Agent Systems for Harsh Communication Environments via Latent Dynamics Prediction&quot;, &quot;link&quot;: &quot;https://arxiv.org/abs/2611.41454v1-retrofitting-multi-agent-systems-for-harsh-communication-environments-via-latent-dynamics-prediction&quot;, &quot;score&quot;: &quot;6.0&quot;, &quot;tags&quot;: [{&quot;kind&quot;: &quot;query&quot;, &quot;label&quot;: &quot;multi-robot&quot;}], &quot;evidence&quot;: &quot;通信受限下的多智能体系统协同&quot;}">Retrofitting Multi-Agent Systems for Harsh Communication Environments via Latent Dynamics Prediction</a>
   * 2026-12-06 <!--dpr-date:20261206-->
     * 速读区
       * <a class="dpr-sidebar-item-link dpr-sidebar-item-structured" href="#/202612/06/2611.37760v1-exploration-of-infinite-triangular-and-hexagonal-grids-by-synchronous-robots-without-chirality" data-sidebar-item="{&quot;title&quot;: &quot;Exploration of Infinite Triangular and Hexagonal Grids by Synchronous Robots without Chirality&quot;, &quot;link&quot;: &quot;https://arxiv.org/abs/2611.37760v1-exploration-of-infinite-triangular-and-hexagonal-grids-by-synchronous-robots-without-chirality&quot;, &quot;score&quot;: &quot;6.0&quot;, &quot;tags&quot;: [{&quot;kind&quot;: &quot;query&quot;, &quot;label&quot;: &quot;multi-robot&quot;}], &quot;evidence&quot;: &quot;匿名机器人集群执行共享移动协议以探索网格&quot;}">Exploration of Infinite Triangular and Hexagonal Grids by Synchronous Robots without Chirality</a>
