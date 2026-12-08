@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-07</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-08</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 1 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>1</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-07 00:45:18 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-08 06:46:09 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日速读1篇，聚焦多智能体系统在恶劣通信环境下的改造方案。最值得关注的是该论文提出用潜在动态预测来弥补通信受限问题（评分6.0/10），可作为多智能体鲁棒性方向的参考。普通读者可先看摘要中的方法框架，再判断是否深入精读。</p>
+<p>今日精选3篇机器人速读，聚焦多机器人持续作业与气体源定位。最值得关注的是《Genie Master-Harness》提出的持久多机器人执行框架（7.0分），以及《STAR》跨区域感知定位思路。建议普通读者优先浏览这两篇摘要，把握多机协作与环境感知的实用方向。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">1 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Retrofitting Multi-Agent Systems for Harsh Communication Environments via Latent Dynamics Prediction">Retrofitting Multi-Agent Systems for Harsh Communication Environments via Latent Dynamics Prediction</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Genie Master-Harness: An Embodied Continual Harness for Persistent Multi-Robot Work">Genie Master-Harness: An Embodied Continual Harness for Persistent Multi-Robot Work</span></li><li><span class="dpr-home-dashboard-paper-title" title="STAR: Sensing Transport Across Regions for Robotic Gas Source Localization">STAR: Sensing Transport Across Regions for Robotic Gas Source Localization</span></li><li><span class="dpr-home-dashboard-paper-title" title="ExAbs-JEPA: Learning Execution-Aware Abstractions for Hierarchical World Models">ExAbs-JEPA: Learning Execution-Aware Abstractions for Hierarchical World Models</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
 </section>
 </div>
 

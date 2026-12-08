@@ -1,0 +1,324 @@
+Title: STAR: Sensing Transport Across Regions for Robotic Gas Source Localization
+
+URL Source: https://arxiv.org/pdf/2612.05331v1
+
+Published Time: Fri, 04 Dec 2026 02:36:56 GMT
+
+Number of Pages: 8
+
+Markdown Content:
+# STAR: Sensing Transport Across Regions for Robotic Gas Source Localization 
+
+Mengsheng Wang 1, Quanqi Zheng 1, and Lei Chen 2
+
+Abstract — Locating gas leaks is important for industrial safety and emergency response. Recirculating airflow around obstacles can carry gas away from a leak, so robots may repeatedly encounter high concentrations as they move farther from the source. We present Sensing Transport Across Regions (STAR), a hierarchical multi-robot method that uses paired gas concentration and wind measurements to evaluate gas transport rather than concentration alone. STAR proposes candidate regions from an initial survey, compares gas inflow and outflow across their boundaries to identify a source-containing region, and localizes the source within it. We evaluate STAR in simulations with different obstacle layouts and gas dispersion models. In the baseline comparison, STAR achieves a lower mean localization error than PMFS. In real-world experiments, a team of physical robots consistently selects a region containing the carbon dioxide source and estimates its position using onboard measurements. These experiments demonstrate the practical effectiveness of STAR for gas source localization. 
+
+Index Terms —Environment monitoring and management, gas source localization, multi-robot systems, recirculating airflow. 
+
+I. I NTRODUCTION 
+
+In industrial facilities, maintenance crews need to locate the source of a gas leak to isolate and repair the faulty component. Because many hazardous gases are invisible, workers searching for the source may enter a contaminated area without realizing it. Mobile robots can sample the air in the affected area while personnel remain at a safe distance. As Fig. 1 illustrates, recirculating airflow around an obstacle can carry gas away from a leak and allow it to accumulate in source-free areas. Robots tracing the plume upwind may therefore encounter high concentrations repeatedly, without knowing whether they are approaching the source or lingering in an accumulation zone. Robotic plume-tracking methods use local gas and wind observations to choose the next search direction. In simulation, a learned policy favors upwind motion during odor detection and crosswind search after brief gaps in detection [1], while another tracking strategy combines local wind direction with the direction of odor motion inferred from time-lagged corre-lations between two gas sensors [2]. In indoor environments with vortical airflow, recent gas and wind observations can   
+
+> This work was supported in part by the National Natural Science Foundation of China under Grants 62088101 and 62003015. (Corresponding author: Lei Chen.)
+> 1Mengsheng Wang and Quanqi Zheng are with the School of Au-tomation, Beijing Institute of Technology, Beijing 100081, China (e-mail: wmsbit@bit.edu.cn; zqqbit@bit.edu.cn).
+> 2Lei Chen is with the School of Artificial Intelligence, Beijing Institute of Technology, Beijing 100081, China (e-mail: bit_chen@bit.edu.cn).
+> Fig. 1. Gas accumulates away from the source in recirculating airflow. Stars mark the sources, and outlines indicate candidate regions proposed by STAR.
+
+be used to guide adaptive search by indicating when to move upwind and when to explore other directions [3]. One cooperative search strategy combines airflow tracking with frontier exploration indoors [4], and Liu and Deng [5] pool concentration gradients from multiple robots to track the plume. While effective when local wind and concentration gradients point reliably toward the source, these strategies remain sensitive to obstacle-induced recirculation, where looping airflow and off-source gas pockets redirect local cues away from the leak. Rather than following local directional cues, information-driven and probabilistic methods maintain a belief over the source location to select informative sampling locations. Semantic-GSL combines gas measurements with visual cues about potential gas emitters in a particle filter and uses the resulting posterior to select the next sampling location [6]. A distributed active-sensing method uses a Gramian-based criterion to guide multiple robots as they estimate the location of a continuously emitting source from local concentration measurements [7]. Other planners score candidate destinations by cumulative information along the path and path length [8], use mutual information to guide local search and switch to frontier exploration at dead ends [9], or group likely source locations into clusters, select one cluster to scan, and use gas measurements collected in motion to update the source position estimate [10]. In indoor environments with obstacles, PMFS evaluates candidate source locations by comparing predicted gas detection probabilities with those mapped from robot observations [11]. Yet these approaches infer the source from concentration levels or detection probabilities, alongside visual priors or dispersion models. In recirculating flow, both a nearby source and a distant source can produce frequent detections in the same accumulation zone, leaving concentration- or hit-based beliefs ambiguous because they do not distinguish gas released locally from gas carried in by the flow. Another line of work reconstructs spatial gas distributions from mobile measurements. Gaussian process regression arXiv:2612.05331v1 [cs.RO] 3 Dec 2026 (a) Robot sensing (b) Candidate generation (c) Regional discrimination            
+
+> TurtleBot3 Wind vector u
+> Concentration
+> c
+> Anemometer CO₂ sensor Joint gas–wind transport mapping Transport-supported region proposal Candidate set C
+> Boundary sensing and ranking Rankings disagree? Selected region R*
+> Interior sensing and arbitration Final interior scan and estimate fusion Source position ŝ
+> No Yes Boundary geometry Fig. 2. Overview of STAR. (a) Each robot measures wind uand gas concentration c. (b) Joint transport mapping proposes candidate regions C. (c) Boundary sensing ranks candidates, interior arbitration resolves disagreements to select R∗, and a final interior scan fused with boundary geometry yields ˆ s.
+
+predicts gas concentrations at unsampled locations from mea-surements collected by multiple robots [12], and ADApprox estimates the gas concentration field by locally approximating the advection–diffusion equation [13]. While such maps describe where gas is present, elevated mapped concentrations still reflect both local release and transported accumulation, because concentration maps record where gas collects rather than how wind transports it. Environmental monitoring separates emission sources from background gas by evaluating gas transport over regions, combining concentration and wind measurements to examine whether more gas leaves a region than enters it. Airborne methane surveys measure methane concentration and hori-zontal wind along successive flight loops at several altitudes around a predefined target region, where net transport across its boundary provides an estimate of the regional emission rate [14]. At larger scales, combining satellite observations of carbon monoxide with wind fields gives an estimate of horizontal gas transport, whose divergence enters a mass balance for estimating regional emissions [15]. These methods estimate emissions for specified regions, such as industrial sites. In robotic gas source localization, by contrast, no regions are given in advance, so a candidate-proposal stage is needed to identify potential source regions. To bring regional transport evaluation to robotic leak localization, we present Sensing Transport Across Regions (STAR), a hierarchical multi-robot method shown in Fig. 2. From paired concentration and wind measurements surveyed across the workspace, STAR proposes candidate regions, compares inflow and outflow along their boundaries while sampling interiors when rankings disagree, and then fuses boundary and interior cues to estimate the source position within the selected region. The main contributions of this work are as follows: 1) A transport-based candidate proposal method that maps joint concentration–wind moments and selects comple-mentary regions from positive transport divergence. 2) A regional selection and source-estimation strategy that ranks candidates by boundary gas transport, resolves ranking disagreements through selective interior sam-pling, and fuses boundary and interior cues to locate the source. 3) Validation in simulations across four obstacle layouts and two dispersion models, together with real-world localization experiments using four TurtleBot3 Burger robots. II. P ROBLEM FORMULATION 
+
+A. Problem Definition 
+
+A team of ground robots searches for a single active gas source. The source occupies an unknown, fixed position 
+
+s ∈ R2 in the free space of a known obstacle map. The objective is to estimate s within a time budget B that includes travel and sensing. For sample j, robot i j records gas concentration c j and horizontal wind velocity u j at position x j and time t j. All robots sample at a fixed height z0 and express wind velocity in the map frame. The observation history available to the team by time t is 
+
+Ht = (x j,t j, c j, u j, i j) t j ⩽ t . (1) The robots use the map and Ht to choose where to sample next. The planar localization error is ∥ˆs − s∥2, where ˆ s is the reported source estimate. 
+
+B. Hierarchical Source Estimation 
+
+As mentioned in Section I, plume-tracking methods that rely on local upwind cues may have difficulty locating the release point in recirculating flows such as those illustrated in Fig. 1. High concentrations may occur both in a region containing the source and in a source-free region where transported gas accumulates. Comparing how much gas enters and leaves a region provides evidence for distinguishing these cases. Fig. 3 compares two regions in the same trial. In the source-free region, mean inflow and outflow nearly balance. In the region containing the source, mean outflow exceeds mean inflow. The initial survey identifies a finite set C of connected candidate regions for boundary measurements. The regional objective is to select a candidate R∗ ∈ C that contains the Fig. 3. Gas inflow and outflow across the boundaries of a source-free region and a region containing the source. 
+
+source, and the point-level objective is to obtain a source position estimate ˆ s ∈ R∗.For a candidate region R ∈ C , consider gas transport across its boundary ∂ R in the sensing plane. At time t, the local gas concentration c and horizontal wind velocity u define the advective flux J = cu [16]. At each boundary point, let n
+
+denote the outward unit normal and θ the angle between u
+
+and n. The signed normal flux is jn = J · n = c∥u∥ cos θ [17]. Positive jn indicates outflow from R, negative jn indicates inflow, and jn = 0 when the wind is tangent to the boundary. Integrating the outward and inward contributions separately gives the corresponding transport rates 
+
+Φout (R,t) =  
+
+> I
+> ∂R
+
+max { jn, 0} dℓ, 
+
+Φin (R,t) =  
+
+> I
+> ∂R
+
+max {− jn, 0} dℓ. 
+
+(2) These rates vary as concentration and wind change during a scan. At the sensing height, we retain horizontal advection and source input in the transport equation [18] and omit vertical exchange and unresolved diffusive transport. The resulting planar balance is ∂t c + ∇h · J = q, where ∇h acts in the horizontal plane and q is the local source input. Let MR =R 
+
+> R
+
+c dA denote the planar gas inventory and QR = R 
+
+> R
+
+q dA 
+
+the source input integrated over R. Integrating this planar balance over the fixed region R accounts for the change in inventory [19]. Averaging over a scan of duration T gives 1
+
+T 
+
+> ZT
+> 0
+
+ Φout − Φin 
+
+ dt = 1
+
+T 
+
+> ZT
+> 0
+
+QR(t) dt − ∆MR
+
+T , (3) where ∆MR = MR(T ) − MR(0) is the change in inventory during the scan. Mean net outflow approximates mean planar source input when both the inventory change rate |∆MR|/T and the net contribution of the omitted terms are small relative to the mean horizontal advective transport rate over the scan. A source-free region may also exhibit net outflow as previously accumulated gas leaves it. III. M ETHOD 
+
+Following the hierarchical formulation in Section II-B, STAR first proposes a set of candidate source regions from an initial survey of gas concentration and wind. The robots then scan the boundary of each candidate in turn and compare the regions by net export relative to total exchange. Boundary sensing and ranking yield a provisional selection R0. When the survey and boundary rankings disagree, the robots sample inside the competing regions before selecting the final region 
+
+R∗. STAR then estimates the source position within R∗ by combining the location of an interior concentration peak with an upwind position estimate derived from the boundary measurements. 
+
+A. Candidate Generation from Gas Transport 1) Mapping transport from paired observations: During the initial survey, the robots collect paired measurements of gas concentration and horizontal wind along back-and-forth sweeps. Around recent gas detections, STAR assigns additional sampling targets along and across the local wind direction, giving priority to an upwind target while at least one robot continues its sweep. At the survey deadline Texp ,STAR constructs the transport map from the observation history HTexp .At each survey location, the product c ju j gives the local planar transport vector. To estimate concentration and planar transport at a free-space cell x, STAR computes the joint transport moments as weighted averages of c j and c ju j:ˆc(x) = 
+
+P 
+
+> j
+
+w j(x)c j
+
+W (x) , ˆJ(x) = 
+
+P 
+
+> j
+
+w j(x)c ju j
+
+W (x) . (4) Here w j(x) ⩾ 0 is the spatial weight of observation j at cell 
+
+x, and the estimates are defined where W (x) = P 
+
+> j
+
+w j(x) > 0. STAR uses a Gaussian kernel aligned with the local wind and propagates the weights along paths through free space [11]. The weights decay more slowly along the wind axis than across it. At each grid cell x, let ¯w j(x) = w j(x)/W (x) denote the normalized weight of observation j, and let ˆu(x) = P 
+
+> j
+
+¯w j(x)u j denote the weighted mean wind vector. The transport estimate in (4) can then be written as ˆJ(x) = ˆc(x) ˆu(x) + X
+
+> j
+
+¯w j(x) c j − ˆc(x)  u j − ˆu(x). (5) The second term is the weighted empirical covariance between concentration and each horizontal wind component at x. It retains the contribution of wind directions and speeds that coincide with elevated concentration readings. 
+
+2) Selecting complementary regions: Fig. 4 shows the concentration map, the resulting proposal support, and the five selected candidates. Positive divergence of the mapped transport indicates local net export and provides a cue for where to measure a candidate boundary. STAR evaluates divergence only where the cell and its face-adjacent free neighbors have sufficient survey support. Wall faces contribute zero normal transport. STAR smooths the signed divergence over supported cells, preserving its sum, and normalizes the positive part to obtain the proposal support m(x).Several overlapping regions can cover the same area of strong export. To retain alternative source locations within the limit of K candidates, STAR selects each region according to the support it adds beyond those already selected. At step 
+
+k, it chooses 
+
+Rk = arg max 
+
+> R
+
+X
+
+> x∈R\Uk−1
+
+m(x), Uk−1 =
+
+> k−1[
+> i=1
+
+Ri, (6) (a) (b) (c) Fig. 4. Candidate generation on a 1 m grid. (a) Time-averaged gas concentration field, where the white star marks the source. (b) Proposal support m(x)           
+
+> after the 720 s survey, with unsupported free cells shaded in blue-gray. (c) Five complementary candidate regions C, led by the cyan region. (a) 20 m
+> (b) 5 m
+> AB
+> (c) 5 m
+> AB
+> (d) 2 m
+> A
+> True source First-visit peak Second-visit peak Relative concentration Interior peak Boundary estimate Fused estimate
+> Fig. 5. Regional discrimination and source estimation for the trial in Fig. 4. (a) Mean gas concentration and zoomed area. (b) Boundary sampling along competing regions A and B. (c) Two-visit interior arbitration, which retains region A as R∗. (d) Final interior scan and fused source estimate ˆ sin region A.
+
+where U0 = ∅ and R ranges over the remaining candidate regions clipped to connected free space. Selection ends when 
+
+K regions are chosen or no remaining region adds positive support. The candidate set C is then fixed. The proposal order determines the sequence of boundary visits and supplies the survey ranking used in regional discrimination. 
+
+B. Regional Discrimination from Boundary Measurements 
+
+A source-free region can exhibit net outflow as previously accumulated gas disperses, as the inventory term in (3) shows. STAR therefore measures how much gas enters and leaves each candidate over repeated boundary sweeps. These measurements allow the team to compare the outward imbalance across regions while accounting for the total gas exchange at each boundary. 
+
+1) Measuring net export and total exchange: The robots visit candidates in proposal order, divide each boundary into segments, and distribute the accessible segments among the team. Fig. 5(b) shows the boundary sampling locations for two candidates. They scan each boundary four times. Let segment g have length ℓg and outward unit normal ng. For region Rk and sweep r, let Ikgr index the readings collected on that segment. The estimated transport through the segment is 
+
+fkgr = ℓg
+
+|Ikgr |
+
+X
+
+> j∈Ikgr
+
+c j(u j · ng). (7) Inflow and outflow on the same segment can cancel when its readings are averaged. For each sweep, we define the net export Nkr and total exchange Ekr over the sampled segments as 
+
+Nkr = X
+
+> g
+
+fkgr , Ekr = X
+
+> g
+
+| fkgr |. (8) In terms of the directional transport rates in (2), net export corresponds to measured outflow minus inflow, and total exchange corresponds to their sum. Let Ak index the sweeps used for region Rk. STAR takes the median of each quantity separately, 
+
+Nk = median r∈Ak (Nkr ), Ek = median r∈Ak (Ekr ). (9) 
+
+2) Ranking regions by net export relative to exchange: 
+
+Two regions can have the same positive net export even when much more gas enters and leaves one of them. In the region with greater exchange, the outward imbalance accounts for a smaller share of the gas transported across the boundary. STAR captures this distinction with the regularized net-transport score 
+
+Sk = Nk
+
+Ek + λ , λ > 0. (10) The regularizer λ = 0.2 ppm m 2/s attenuates the score when measured exchange is weak. STAR provisionally selects the region ranked first by Sk and denotes it by R0.
+
+Sufficient condition for the provisional region to contain the source. To relate measured planar export to source input, consider a reference column over Rk of height H that includes the sensing height z0. Let qkr be the mean mass release rate in the column during sweep r, divided by κH, where κ converts ppm to mass concentration. The discrepancy ekr = |Nkr − qkr |
+
+includes changes in stored gas, transport unobserved at the sensing plane, and sampling error. For the regions ranked by Sk, assume that the source lies entirely inside or entirely outside each corresponding column. Suppose one source-containing region h satisfies both qhr ⩾
+
+q− and ehr ⩽ εh on the same strict majority of sweeps in Ah.Suppose also that each source-free region j satisfies e jr ⩽ ε0
+
+on a strict majority of sweeps in A j. These three bounds are specified independently of the observed regional scores. If the median total exchange Eh in region h satisfies 
+
+q− − εh
+
+Eh + λ > ε0
+
+ε0 + λ , (11) then the provisional region R0 contains the source. 
+
+Proof: On a strict majority of sweeps in Ah, Nhr ⩾
+
+qhr − ehr ⩾ q− − εh. Hence the median satisfies Nh ⩾ q− − εh.In any source-free region j, q jr = 0 gives Njr ⩽ ε0 on a strict majority of sweeps, so Nj ⩽ ε0. Taking medians in Njr ⩽ E jr 
+
+from (8) also gives Nj ⩽ E j. Thus 
+
+(ε0 + λ )Nj = ε0Nj + λ Nj
+
+⩽ ε0E j + λ ε 0 = ε0(E j + λ ).
+
+Dividing by (E j + λ )( ε0 + λ ) > 0 gives S j ⩽ ε0/(ε0 + λ ).By (11), Sh ⩾ (q− − εh)/(Eh + λ ) > S j for every source-free region j. Hence R0 contains the source. 
+
+3) Interior sensing and arbitration: The robots measure boundary net export during a mission, but the regional source input qkr needed to evaluate the discrepancy ekr is unknown. To decide whether to collect additional interior measurements, STAR compares the regions ranked first by proposal support, net export Nk, and the regularized score Sk. If the rankings agree, STAR retains R0 as the final region R∗. If they disagree, the robots revisit the distinct leading regions and R0 in proposal order. Denote this set of competing regions by P.The robots visit each region in P twice and sample interior stations such as those shown in Fig. 5(c). Continued release motivates checking whether a strong concentration peak recurs at a similar location. At each station, STAR pools the concentration readings from both visits and takes their 90th percentile. The largest station value defines the regional peak strength Qk. STAR also identifies the peak location on each visit separately and uses the distance between the two locations to assess spatial repeatability. The region with the largest Qk becomes R∗ if Qk ⩾ 1 ppm and the peak locations from the two visits are at most 1 m apart. Otherwise, STAR retains R0 as R∗.
+
+C. Source Estimation within the Selected Region 
+
+The balance in (3) integrates source input over R∗, leaving the release position within the region undetermined. STAR estimates this position using two cues. A final interior scan locates a concentration peak. The boundary readings already collected in R∗ provide a second position estimate from Layout A 80 × 60 × 15 m Layout B 80 × 60 × 15 m Layout C 100 × 20 × 15 m Layout D 96 × 40 × 15 m  
+
+> Fig. 6. Obstacle layouts and domain dimensions for the four simulation environments used to evaluate STAR.
+
+the locations and wind directions at which gas leaves the region. Fig. 5(d) shows both estimates and the resulting source position. 
+
+1) Interior concentration peak: The robots make a separate final scan inside R∗, collecting more concentration readings per station than during interior arbitration. STAR computes the 90th percentile of concentration at each sampled location. The location with the highest value gives the interior peak estimate pp.
+
+2) Boundary-derived position and fusion: For each bound-ary reading with positive outward transport, STAR traces a ray from the measurement position in the local upwind direction and clips it to the nominal region square. Let Iout index the readings that yield nonempty segments. For each retained boundary reading j, b j is the midpoint of its upwind segment. A stronger outward transport reading gives its midpoint a larger weight a j. The boundary estimate pb is the weighted mean of these midpoints, 
+
+pb =
+
+P 
+
+> j∈Iout
+
+a jb j
+
+P 
+
+> j∈Iout
+
+a j
+
+. (12) To compute a j, STAR divides the outward transport of reading 
+
+j by the median over the retained readings and takes the logarithm of one plus this ratio. When both position estimates are available, STAR reports ˆs = proj R∗
+
+pb + α(pp − pb) . (13) The boundary estimate moves a fixed fraction α of the way toward the interior concentration peak before projection onto the connected free space of R∗. If only one position estimate is available, STAR projects that estimate into R∗ and reports the resulting coordinate. IV. E XPERIMENTS AND RESULTS 
+
+A. Experimental Setup and Evaluation Protocol 1) Scenes and configuration: The four obstacle layouts in Fig. 6 create conditions in which gas may accumulate away from its source. Repeated detections in such a region give the robots little indication of whether they are approaching the release. We use these layouts to test whether STAR can 0 10 20 30 40 50 Distance to source (m) STAR PMFS Particle Filter Surge-Cast Surge-Spiral Spiral                                             
+
+> 010 20 30 40 50 Distance to source (m)
+> 02468Localization error (m) Layout A Layout B Layout C Layout D Layout A Layout B
+> GADEN Passive scalar
+> (a) Layout A (b) Layout B (c) STAR across layouts Fig. 7. (a)–(b) Distances to the source for six methods in GADEN layouts A and B. (c) STAR localization errors across layouts and dispersion models. TABLE I STAR LOCALIZATION ACROSS OBSTACLE LAYOUTS AND DISPERSION MODELS
+> GADEN Passive scalar Metric Layout A Layout B Layout C Layout D Layout A Layout B Mean localization error (m) 1.32 1.62 1.96 1.64 0.97 0.88 Point estimates within 5 m 24/24 23/24 11/12 12/12 8/8 8/8 Final region contains source 24/24 23/24 11/12 12/12 8/8 8/8 Mean mission time (s) 1633.7 1774.6 1762.7 1594.8 1493.5 1732.5
+
+distinguish the source region from other regions where gas accumulates. In layout A, two L-shaped walls allow gas to recirculate, so a robot can encounter the plume repeatedly without moving closer to the source. In layout B, we place sources deep inside a U-shaped cavity, near its opening, and in the surrounding open space. Layout C has a one-sided channel expansion, with release positions upstream and downstream of the expansion. Layout D has two rectangular columns in tandem, with release positions in the gap between them and downstream of the second column. We vary the source position and gas release sequence in each layout with the 3D gas dispersion simulator GADEN. We also generate passive scalar concentration fields with scalarTransportFoam using the corresponding wind fields. In total, we construct 88 simulation cases across the four layouts. Fig. 7(a) and (b) compare STAR with PMFS [11], a particle filter (PF), and three reactive methods (Surge-Cast, Surge-Spiral, and Spiral). All methods share the same source position, gas release sequence, and wind field. Each simulated trial uses a continuous concentration sequence without looping. Each method uses four ground robots to sample gas and wind within a 3000 s budget for travel and sensing. In PMFS, each robot independently updates its source location posterior from its own measurements. We use the first source position declared by any robot. If no robot declares a source within the budget, we use the estimate with the smallest posterior variance. All other PMFS parameters match those in the                  
+
+> TABLE II STAR PARAMETER SETTINGS FOR THE SIMULATION EXPERIMENTS
+> Stage Parameter Value Candidate generation Candidate limit K5Regional discrimination Sweeps per boundary 4Net-transport regularizer λ0.2 ppm m 2/s Interior arbitration Visits per competing region 2Interior sensing Concentration quantile level 90% Source estimation Interior peak weight α0.35
+
+original study [11]. STAR uses the first 720 s for the initial survey, then evaluates up to five candidate regions. Table II summarizes the parameter settings used in the simulation trials, from candidate generation through source estimation. 
+
+2) Evaluation metrics: In Table III(a), proposal recall at 
+
+K records whether the union of the first K candidates, each clipped to free space, contains the true source s. Region containment records whether the selected region contains the source. Localization error e = ∥ˆs − s∥2 is the planar distance from the estimated position to the true source. We report the fraction of all simulation trials with e ⩽ 5 m and the mean error over trials. For all three reactive methods, we report the minimum planar distance from the known source to any recorded robot position during the trial. Mission time includes travel and sensing. For the physical robot trials, we report how often the selected region contains the source and the mean planar localization error. TABLE III CANDIDATE GENERATION , REGIONAL DISCRIMINATION , AND SOURCE ESTIMATION                                  
+
+> (a) Candidate generation
+> Input Recall@1 Recall@3 Recall@5 Concentration 34/72 48/72 58/72 Joint transport moments 58/72 68/72 70/72
+> (b) Regional discrimination
+> Selection method Contains source First proposal 58/72 Boundary concentration 26/72 Net export Nk61/72 Regularized net-transport score Sk65/72 Final region R∗70/72
+> (c) Boundary shape and provisional region containment
+> Ranking Square Circle Triangle Boundary concentration 18/48 20/48 20/48 Regularized net-transport score Sk46/48 42/48 37/48
+> (d) Source estimation
+> Estimator Mean error (m) Region center 1.777 Interior peak estimate 2.038 Boundary estimate 1.864 STAR returned estimate 1.471 Parts (a) and (b) use all 72 GADEN trials across layouts A–D, and parts (c) and (d) use the 48 trials in layouts A and B.
+
+B. Overall Localization Performance 
+
+Fig. 7(a) and (b) show that STAR achieves a lower mean localization error than PMFS. PMFS records a hit or a miss for each gas sampling window and compares the observed map of hit probabilities with the map predicted for each candidate source [11]. In recirculating flow, a nearby source and a distant source can both produce frequent detections at the same location. If their predicted hit probabilities there are similar, repeated hits at that location provide little evidence for choosing between them. STAR estimates inward and outward gas transport from repeated measurements along each candidate boundary. Gas that enters and then leaves a source-free region contributes to both terms. When inflow and outflow nearly balance, net outflow remains small relative to total exchange even where the robots frequently detect gas. Across the obstacle layouts and dispersion models in Table I and Fig. 7(c), STAR uses the same rules for regional discrimination and source estimation, placing nearly all point estimates within 5 m of the source. Under the continuum advection–diffusion fields of the passive scalar trials, STAR selects a source-containing region in all trials, with a maximum localization error of 1.70 m. 
+
+C. Component Analysis 1) Candidate generation: We use the same survey obser-vations, spatial weights, and proposal rules for both inputs in Table III(a). Joint transport moments place a source-containing region first more often than concentration alone, and the recall advantage persists as the candidate list expands. 
+
+2) Regional discrimination: Within each trial, the three boundary rankings in Table III(b) use the same candidate regions and the same boundary measurements recorded before interior arbitration. Net export Nk distinguishes outward from inward transport and selects a source-containing region more often than boundary concentration. The regularized score Sk,which measures net export relative to total exchange, selects a source-containing region most often. For square, circular, and triangular boundaries in Ta-ble III(c), ranking by Sk selects a source-containing region more often than ranking by boundary concentration, showing that STAR can use different closed boundaries for regional discrimination. 
+
+3) Source estimation within the selected region: Advection carries gas away from the release, and recirculation can carry it past the same station repeatedly. The strongest sampled concentration peak can therefore occur away from the source. At an outflow location, the wind gives the direction in which gas crosses the boundary. The upwind segment extends that direction along a straight line even when the flow turns inside the region. Its midpoint thus depends on the region geometry, and the distance the gas travels from the source remains unknown. STAR shifts the resulting boundary estimate a fixed fraction toward the observed interior peak. In most trials, this shift brings the estimate closer to the source. Across the trials in Table III(d), the fused estimate has a lower mean error than either cue alone or the region center. 
+
+D. Real-World Experiments with Physical Robots 
+
+We evaluate STAR with four TurtleBot3 Burger robots in an indoor arena with an L-shaped obstacle, a single CO 2
+
+source, and airflow generated by a fan. Each robot uses a CO 2 sensor to measure gas concentration, an anemometer to measure local wind, and a planar LiDAR to estimate its pose, as shown in Fig. 8(a). Fig. 8(b) shows the paths of the four robots during the initial survey. We set K = 3 for the 6 m × 4 m arena, so the team samples the boundaries of at most three candidate regions per trial. The robots sample different edges of each region, as shown in Fig. 8(c). To compare candidates, STAR uses the local concentration and the wind component normal to each edge to estimate transport into and out of each region. We use the known source location only for evaluation after each trial. STAR selects a region containing the source in all ten trials. It then estimates the source location within each selected region, with a mean planar localization error of 0.12 m across the ten estimates. V. C ONCLUSION 
+
+This paper has presented STAR, a multi-robot method for locating a gas source in recirculating airflow, where gas can accumulate away from the release point. We have used paired concentration and wind measurements to propose candidate regions and rank them by net outward gas transport relative to total exchange across their boundaries. Within the selected region, we have combined the location of an interior concentration peak with a position estimate derived Sampling point R1 R2 R3 R4 Candidate boundary 
+
+Anemometer LiDAR CO₂ sensor (a) Robot platform (b) Exploration trajectories (c) Boundary sensing 
+
+R₄ R₄ R₁ R₁ R₂ R₂ R₃ R₃ 
+
+C1 C1 C2 C2 C3 C3 Fig. 8. Indoor experiments with four TurtleBot3 Burger robots. (a) Sensor platform. (b) Exploration paths. (c) Boundary sampling around C1–C3. Translucent robot images show earlier sampling times. 
+
+from boundary measurements. Simulations and physical robot experiments have demonstrated the effectiveness of STAR in selecting source-containing regions and localizing gas sources from onboard measurements. We have so far ranked candidate regions using horizontal gas transport alone, an approach we plan to extend by including vertical gas flux measured by aerial robots. REFERENCES [1] S. H. Singh, F. van Breugel, R. P. N. Rao, and B. W. Brunton, “Emergent behaviour and neural dynamics in artificial agents tracking odour plumes,” Nat. Mach. Intell. , vol. 5, no. 1, pp. 58–70, Jan. 2023. [2] N. Kadakia et al. , “Odour motion sensing enhances navigation of complex plumes,” Nature , vol. 611, no. 7937, pp. 754–761, Nov. 2022. [3] M. Jing, B. Xin, M. Wang, and W. Bian, “Adaptive robotic source seeking in vortical indoor environments with sparse structural guidance,” 
+
+IEEE Trans. Autom. Sci. Eng. , vol. 23, pp. 13608–13621, 2026. [4] M. Wang, B. Xin, M. Jing, and Y. Qu, “A priority-based multi-robot search algorithm for indoor source searching,” IEEE Trans. Autom. Sci. Eng. , vol. 22, pp. 10457–10469, 2025. [5] W. Liu and Y. Deng, “Goal-oriented semantic communication for multi-robots odor source localization,” IEEE Trans. Veh. Technol. , vol. 75, no. 8, pp. 18787–18792, Aug. 2026. [6] H. Park, H. Jang, S. Kim, J. Lee, J. Kim, and H. Oh, “Semantic-GSL: Vision-language semantics for information-theoretic gas source local-ization,” IEEE Robot. Autom. Lett. , vol. 11, no. 12, pp. 14180–14187, Dec. 2026. [7] F. Pagano, N. De Carli, E. Restrepo, A. Marino, and P. Robuffo Giordano, “Distributed multi-robot active-sensing of a diffusive source,” 
+
+IEEE Robot. Autom. Lett. , vol. 10, no. 10, pp. 10807–10814, Oct. 2025. [8] W. Jin, H. Leroy, N. Bösel-Schmid, and A. Martinoli, “Cumulative informative path planning for efficient gas source localization with mobile robots,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) ,2025, pp. 18088–18094. [9] S. Kim et al. , “Gas source localization in unknown indoor environments using dual-mode information-theoretic search,” IEEE Robot. Autom. Lett. , vol. 10, no. 1, pp. 588–595, Jan. 2025. [10] W. Jin and A. Martinoli, “Sense in motion with belief clustering: Efficient gas source localization with mobile robots,” in Proc. IEEE Int. Conf. Robot. Automat. (ICRA) , 2024, pp. 14909–14916. [11] P. Ojeda, J. Monroy, and J. Gonzalez-Jimenez, “Robotic gas source lo-calization with probabilistic mapping and online dispersion simulation,” 
+
+IEEE Trans. Robot. , vol. 40, pp. 3551–3564, 2024. [12] I. Kulbaka, A. Dutta, O. P. Kreidl, L. Bölöni, and S. Roy, “GDM-Net++: Multi-robot 2D and 3D gas distribution mapping via deep Q-learning and Gaussian process regression,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) , 2025, pp. 18103–18109. [13] N. Bösel-Schmid, W. Jin, and A. Martinoli, “Physics-based gas mapping with nano aerial vehicles: The ADApprox algorithm,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) , 2025, pp. 18080–18087. [14] B. M. Conrad, D. R. Tyner, H. Z. Li, D. Xie, and M. R. Johnson, “A measurement-based upstream oil and gas methane inventory for Alberta, Canada reveals higher emissions and different sources than official estimates,” Commun. Earth Environ. , vol. 4, no. 1, Nov. 2023, Art. no. 416. [15] X. Li et al. , “Space-based inversion reveals underestimated carbon monoxide emissions over Shanxi,” Commun. Earth Environ. , vol. 6, no. 1, May 2025, Art. no. 357. [16] I. M. Westra et al. , “First detection of industrial hydrogen emissions using high precision mobile measurements in ambient air,” Sci. Rep. ,vol. 14, no. 1, Oct. 2024, Art. no. 24147. [17] C. Xing et al. , “Fast-hyperspectral imaging remote sensing: Emission quantification of NO 2 and SO 2 from marine vessels,” Light Sci. Appl. ,vol. 14, no. 1, Sep. 2025, Art. no. 308. [18] M. Jia, R. Fish, W. S. Daniels, B. Sprinkle, and D. Hammerling, “A fast and lightweight implementation of the Gaussian puff model for near-field atmospheric transport of trace gasses,” Sci. Rep. , vol. 15, no. 1, May 2025, Art. no. 18710. [19] J. Park et al. , “Tropospheric nitrogen dioxide levels vary diurnally in Asian cities,” Commun. Earth Environ. , vol. 6, no. 1, May 2025, Art. no. 389.

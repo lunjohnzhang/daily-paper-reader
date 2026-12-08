@@ -1,0 +1,3456 @@
+ExAbs-JEPA: Learning Execution-Aware
+Abstractions for Hierarchical World Models
+Junhao Chen1,2
+Zhen Tian1,†
+Ling Chen1,2
+Liangjian Wen3
+Xia Hua4
+Richard Yu5
+1 Guangdong Laboratory of Artificial Intelligence and Digital Economy (SZ)
+2 Shenzhen University
+3 Southwestern University of Finance and Economics
+4 Shanghai University
+5 Carleton University
+ABSTRACT
+Hierarchical world models extend planning horizons by letting a high-level model
+propose waypoints for a short-horizon controller to reach. Their temporal abstrac-
+tions, however, are typically learned from offline trajectories without regard to
+the controller that must realize them: a transition that is easy to predict may be
+infeasible for the controller within its budget, and similarity between full latent
+states can overlook the specific change a waypoint requests. In execution-aware
+abstraction learning (ExAbs), the controller shapes both what the hierarchy learns
+to request and how each request is pursued. Trained on closed-loop outcomes, an
+Achievability Model (AM) estimates the probability that the controller reaches a
+waypoint within budget. AM uses these estimates to select segment boundaries
+for high-level training and to score candidate waypoints during planning. Planner-
+Executor Transition Abstraction Learning (PETAL) distills the decisions of a frozen
+planner into compact, source-relative effect representations, so that local search
+can compare requested and predicted changes while retaining the waypoint anchor.
+Collecting AM labels with the PETAL-enabled controller ties the learned temporal
+units to the executor that carries them out. Across seven primary simulated tasks on
+four world-model backbones and three physical-robot tasks, ExAbs improves suc-
+cess over the hierarchical baseline without lengthening the local planning horizon.
+Success rises from 77.5% to 90.0% on hard Maze queries and from 0% to 21.7%
+on sequential Button–Window trials. In separate ablations, learned effects improve
+on the waypoint anchor alone, and training AM on the deployed controller’s own
+outcomes improves success across all four settings tested.
+1
+INTRODUCTION
+When a vase blocks the direct path to a cup, the reach may begin with a sideways movement. A useful
+intermediate target lies within the arm’s reach and leaves a clear path to the cup. Such plans are not
+formed by the cortex alone: during movement preparation, motor cortex and cerebellum interact in a
+closed loop (Gao et al., 2018), and the cerebellum is thought to supply internal models that predict
+the consequences of motor commands (Wolpert et al., 1998; Miall et al., 2007). Plans are thus shaped
+by what the motor system can execute, and execution follows the change the plan requests.
+Hierarchical world models adopt a similar division of labor. Joint-embedding and latent world
+models learn task-agnostic dynamics from reward-free trajectories and solve downstream goals at
+deployment by planning in latent space (Zhou et al., 2025; Assran et al., 2025; Sobal et al., 2025;
+Maes et al., 2026), but search spaces expand and rollout errors compound as horizons lengthen (Nair
+& Finn, 2020; Gürtler & Martius, 2025). Hierarchies extend reach by pairing a high-level predictor
+of temporally extended transitions with a short-horizon controller that plans primitive actions toward
+intermediate waypoints (Gumbsch et al., 2024; Zhang et al., 2026c;b). Unlike the cortico-cerebellar
+loop, however, existing world-model hierarchies typically learn temporal abstractions through offline
+sequence prediction without feedback from the controller that carries out each request. This leaves
+two coupled gaps between what the high level requests and what the controller realizes.
+The first gap concerns which transitions to request. Unsupervised predictive hierarchies derive tempo-
+ral units from adaptive intervals, predictable events, or context switches (Neitz et al., 2018; Jayaraman
+et al., 2019; Gumbsch et al., 2024), yet offline-predictable transitions need not be reproducible by
+the controller within budget (Caselli et al., 2026). Supervised hierarchies instead guide subgoals
+1
+† Corresponding author
+arXiv:2612.07358v1  [cs.LG]  4 Dec 2026
+
+
+High-level planning
+AM-guided
+segments
+Goal + AM
+Effect + anchor
+Low-level planning
+𝑎1:ℎ
+∗
+= arg min 𝐽𝐿
+ǁ𝑧(1)
+ℱ𝐻
+ℱ𝐻
+ℱ𝐻
+ǁ𝑧(𝑗)
+ℓ1
+ℓ2
+ℓ𝑗
+𝑧𝑔
+E
+𝐽𝐻
+𝐽𝐿
+𝐶𝐻
+𝑧𝑡
+E
+ℱ𝐿
+ℱ𝐿
+𝑎ℎ
+𝑎1
+Ƹ𝑧ℎ
+PETAL
+𝑒∗
+Ƹ𝑒
+ℓ1:𝑗
+∗
+= arg min 𝐽𝐻
+𝑜𝑡
+𝑜𝑔
+ℱ𝐿
+Low-level World Model
+ℱ𝐻
+High-level World Model
+Model key
+AM
+Figure 1: Execution-aware hierarchical control. An encoder E maps the current observation ot
+and the goal observation og to latents zt and zg. The high-level predictor FH predicts the latent ˜z(j)
+reached after a macro-action ℓ, and high-level search minimizes the cost JH. Within JH, the goal
+term CH measures the discrepancy between this latent and zg, and the achievability model (AM)
+supplies a completion term. The low-level predictor FL predicts the latent ˆzh reached by primitive
+actions over the horizon h, and low-level search minimizes the cost JL. Planner–executor transition
+abstraction learning (PETAL) compares the requested effect e∗with the predicted effect ˆe, while an
+anchor penalizes endpoint error to the waypoint.
+via discrete symbolic predicates (Liang et al., 2025; Wang et al., 2026), actor hierarchies (Hafner
+et al., 2022), online subgoal relabeling (Nachum et al., 2018; Levy et al., 2019), or offline trajectory
+supervision via relay imitation (Gupta et al., 2020), goal-conditioned values (Park et al., 2023), and
+survival models (Tiofack et al., 2026). Symbolic predicates, however, require discrete relational
+abstractions, while trajectory-supervised policies reflect dataset timing or actor values unavailable to
+world-model planners. Because offline boundaries define both the encoded macro-actions and the
+high-level prediction targets, grounding those units requires closed-loop feedback from the controller
+that executes them.
+The second gap concerns how a request is pursued. Self-supervised visual latents preserve the full
+scene, not just the part an action changes. Full-state distances can depend on the static background
+even when all candidates share it. The high-level predictor proposes a waypoint over a variable
+horizon, while the low-level predictor estimates candidate endpoints over a short, fixed horizon.
+Their predictions can therefore differ for reasons unrelated to the requested change. Over a short
+local horizon, candidates that stall near an obstacle and candidates that initiate a detour around it
+can also end at similar latent distances from the waypoint. Goal metrics (Srinivas et al., 2018) and
+temporal embeddings (Park et al., 2024) reshape global state distances, whereas local search over a
+frozen world model needs to compare the requested transition effect with the predicted effect of each
+candidate action.
+In execution-aware abstraction learning (ExAbs), the local controller shapes both what the hierarchy
+requests and how each request is pursued, without external subgoal labels, symbolic predicates, or task
+rewards (Figure 1). Downward from plan to action, Planner-Executor Transition Abstraction Learning
+(PETAL) distills frozen-planner decisions into compact, source-relative effect representations while
+retaining the waypoint as a destination anchor. Upward from action to plan, an Achievability
+Model (AM) learns from closed-loop outcomes of this PETAL-enabled executor the probability of
+completing a waypoint within budget, selecting offline training boundaries and scoring waypoints
+online (Figure 2).
+The evaluation spans seven primary simulated tasks on four world-model backbones, two extended
+benchmarks on sequential manipulation and quadruped locomotion, and three physical-robot tasks.
+2
+
+
+These tasks cover blocked routes, adverse dynamics, contact manipulation, and precondition chains.
+With the same local horizon, ExAbs improves success over the hierarchical baseline across the
+primary simulation and physical-robot tasks. It also shortens successful executions in Maze, PushT,
+and Cube. The contributions of this work are threefold.
+1. Execution-grounded world-model interface. ExAbs links high-level planning and local
+control in a closed loop. High-level waypoints specify the changes the local controller
+should produce, and the controller’s own completion feedback shapes which transitions the
+hierarchy learns and requests.
+2. Executor-matched temporal and effect abstractions. PETAL distills planner decisions
+into source-relative transition effects. By expressing both the requested and predicted
+changes relative to the same starting state, PETAL lets the short-horizon controller compare
+what a high-level waypoint requires with what each candidate action sequence is predicted
+to achieve. AM models the resulting controller’s budget-dependent completion probabilities
+to segment offline trajectories and guide online planning.
+3. Empirical and diagnostic evaluation. The evaluation compares ExAbs with unsupervised
+hierarchies across four simulation backbones and on an AgileX PiPER arm, and with
+trajectory-supervised subgoal learners in simulation. ExAbs consistently improves goal-
+reaching success over the hierarchical baselines. Separate ablations test the learned effect
+representation and the choice of controller used to label AM training data.
+2
+RELATED WORK
+Hierarchical world models and structured planning. Model-based agents use learned latent
+dynamics for long-horizon planning and policy learning (Hafner et al., 2019; 2022; Wu et al.,
+2023; Hansen et al., 2024). Self-supervised visual world models support planning in learned image
+representations (Zhou et al., 2025; Assran et al., 2025; Sobal et al., 2025; Maes et al., 2026; Terver
+et al., 2026). Prediction accuracy alone is an incomplete measure of a model’s utility for control
+(Zhang et al., 2026a). Prior work structures long-horizon plans by segmenting skills (Kipf et al.,
+2019), detecting context switches (Gumbsch et al., 2024), or representing action preconditions
+with neuro-symbolic predicates (Liang et al., 2025; Wang et al., 2026). Among JEPA hierarchies,
+HWM shares a latent space across levels (Zhang et al., 2026c), Hi-LeWM applies waypoint-based
+hierarchical planning to a frozen LeWM low-level model (Caselli et al., 2026), and concurrent
+H-JEPA learns a representation for each level (Zhang et al., 2026b). ExAbs retains a shared latent
+space and uses the local controller’s execution feedback to select high-level training segments and
+score candidate waypoints at deployment.
+Supervised subgoal learning and execution competence. Online hierarchical reinforcement
+learning aligns subgoals with low-level behavior by relabeling transitions (Nachum et al., 2018),
+testing reachability (Levy et al., 2019; Zhang et al., 2020), or segmenting demonstrations using
+primitive values (Singh & Namboodiri, 2025). Affordance-based planners use estimates of skill
+success to guide selection (Ichter et al., 2023). Offline hierarchies learn subgoals through relay
+imitation (Gupta et al., 2020) or use goal-conditioned values for subgoal search and latent subgoal
+policies (Park et al., 2023). Other methods fit dynamical distance or survival models to trajectory
+data to estimate time to goal (Hartikainen et al., 2020; Tiofack et al., 2026). SoRB and LEAP use
+learned value functions to assess subgoal reachability (Eysenbach et al., 2019; Nasiriany et al., 2019).
+AM estimates the probability of reaching a waypoint within budget from the deployed controller’s
+own attempts, treating timeouts as right-censored observations of the first-hit time.
+State metrics versus transition-effect representations. Planning-supervised metrics (Srinivas et al.,
+2018) and Hilbert embeddings (Park et al., 2024) learn distances between latent states. In a JEPA
+world model, the encoder also defines the space in which dynamics are predicted. Distances in that
+space can reflect static scene context as well as changes in agent or object pose. PETAL keeps the
+predictive representation fixed and distills planner decisions into source-relative transition effects.
+Local search retains the waypoint anchor and compares the requested and predicted changes from the
+same starting state.
+3
+
+
+3
+LEARNING EXECUTION-AWARE ABSTRACTIONS
+ExAbs (Figure 1) couples the two levels of a hierarchical world model through its local controller.
+PETAL maps each latent waypoint to the transition change that local search should pursue. AM
+estimates which waypoints that controller completes within budget, and these estimates select high-
+level training segments and score plans. Predictive dynamics are learned from reward-free offline
+trajectories, PETAL is distilled from frozen-planner rollouts, and AM is fitted to closed-loop attempts
+collected in a preparation stage.
+3.1
+PREDICTIVE HIERARCHY
+Given offline observation–action trajectories, we seek to reach the state specified by a goal observation
+og from the current observation ot. An encoder maps both to latents zt = E(ot) and zg = E(og).
+Following the shared-state hierarchy of Zhang et al. (2026c), the primitive-action predictor FL and
+the macro-action predictor FH both predict in this latent space. An encoder M maps variable-length
+action chunks to fixed-dimensional macro-actions. After backbone adaptation, E and FL are frozen,
+and AM-selected segments train M and FH. High-level search predicts a short sequence of macro-
+transitions toward zg and passes its first predicted state to the controller as waypoint w. Low-level
+search plans h actions toward w and executes the first k ≤h before both levels replan from feedback.
+Full predictor definitions are in Appendix A. Success then depends on two questions: whether the
+controller can complete the requested transition within its budget (Section 3.2), and whether its local
+objective matches the requested change (Section 3.3).
+3.2
+TEMPORAL ABSTRACTION FROM EXECUTION FEEDBACK
+AM estimates how likely the local controller is to reach waypoint w from state z within a budget
+of B actions. In a labeling attempt, w is held fixed while the controller replans from feedback
+until its waypoint-completion rule first holds after an action. Let T be the number of actions this
+takes, with T = ∞if completion never occurs; attempts still incomplete at the observation limit are
+right-censored. AM learns the budget-dependent completion probability
+q(B | z, w) = Pr(T ≤B | z, w)
+(1)
+with a discrete-time survival model trained on first-hit and censored records. Unlike time-to-goal
+values learned from dataset trajectories (Tiofack et al., 2026) or predictability criteria (Gumbsch
+et al., 2024), this distribution describes one fixed controller and is measured by running that con-
+troller. Calibration and ensemble disagreement yield separate scores for segmentation and planning
+(Appendix B).
+AM then decides where the offline trajectories are cut. Within a trajectory window, each candidate
+segment (i, j) receives an achievability score sij computed from log q(j −i | zi, zj) after calibration
+and an ensemble-disagreement penalty (Appendix B.3). Dynamic programming selects the boundaries
+with the highest total score,
+max
+t0<t1<···<tS
+S
+X
+n=1
+stn−1,tn
+s.t.
+dmin ≤tn −tn−1 ≤dmax,
+(2)
+where the outer endpoints t0, tS of the window and the number of segments S are fixed. The bounds
+dmin and dmax are the minimum and maximum number of actions allowed in one segment. Fixing
+the outer endpoints and the segment count prevents a partition from raising its score by covering less
+of the trajectory or adding waypoints. The selected boundaries determine the primitive-action chunks
+encoded by M and the observed endpoints predicted by FH. M and FH are trained jointly, with AM
+frozen. Execution feedback thus directly shapes the temporal units of the high-level model (loss and
+recurrence in Appendices A and C).
+3.3
+EFFECT-BASED LOCAL CONTROL
+To let local search compare the change a waypoint requests rather than full-state proximity alone,
+PETAL encodes transitions into a compact, source-relative effect space. On spatial latents, a pretrained
+selector marks the support κ∗of the change from zt to w (Appendix D.1); on vector latents, which
+4
+
+
+(a) PETAL learning
+(b) AM learning
+(c) Temporal abstraction
+Low-level
+Fixed waypoint
+High-level
+Planner
+decisions
+Execution
+records
+Fit
+Chunk + endpoint
+Same controller at deployment
+PETAL
+Frozen after
+learning
+ℱ𝐿
+ℱ𝐻
+Execution
+Offline trajectory 
+window
+AM-guided segments
+AM
+AM
+Figure 2: Execution feedback shapes high-level training units. (a) Frozen-planner decisions
+supervise PETAL. (b) Fixed-waypoint execution with the PETAL-enabled controller supplies AM
+labels. Its low-level predictor is FL. (c) AM selects the action chunks and endpoints that train the
+macro-action encoder and the high-level predictor FH. Snowflakes mark frozen parameters; the
+upper dashed connection denotes reuse of the local controller at deployment.
+have no spatial grid, the encoder encodes (zt, z′) directly without spatial masking. Sharing κ∗across
+all candidates, the effect encoder Φ maps any endpoint z′ relative to zt as
+e(z′) = Φ(zt, z′; κ∗).
+(3)
+The requested effect is e∗= e(w). Candidate i has predicted effect ˆei = e(ˆzi), where ˆzi = FL(zt, ai)
+is the endpoint of its primitive-action sequence ai. The low-level model has already rolled out this
+endpoint, so no extra dynamics call is needed. Effects are compared at the fixed local horizon h,
+whereas variable-length segments define the high-level units.
+Each candidate combines two complementary signals: the effect discrepancy Di (a learned weighted
+distance between e∗and ˆei) captures directional and contact agreement, while the anchor Ai (endpoint
+error to w) prevents drift among candidates with similar relative motion. Local search minimizes
+JL(i) =
+
+(1 −ω)Ai + ω eDi
+
++ + Ri,
+(4)
+where [x]+ = max(x, 0), eDi rescales Di to the anchor’s scale, ω sets the effect weight, and Ri
+retains non-goal planner costs. Where a shortlist is configured, eDi is evaluated on the lowest-anchor
+candidates while remaining candidates retain Ai. In Maze, Two-room, Counterflow, Button–Window,
+and Button–Drawer, Ai evaluates endpoint error on κ∗. This replaces path-aggregated costs on Maze,
+Two-room, and Counterflow, and full-grid endpoint error on the Button tasks. Reach-Wall, PushT,
+and Cube retain their native endpoint cost as Ai (Appendix D.2). The effect compares the predicted
+endpoint. The anchor penalizes the waypoint error at that same endpoint, so both terms in the local
+cost ask for the same state.
+PETAL learns directly from candidate evaluations of the frozen reference planner on offline states.
+Whereas the teacher scores full predicted trajectories, PETAL matches those decisions from endpoint
+effects. Under MPPI (Williams et al., 2017), teacher weights pT induce an action-sequence update
+∆aT , and PETAL’s costs induce weights ˆp and an update ∆ˆa over the same candidate pool. Averaged
+over recorded queries, PETAL minimizes
+LPETAL = DKL(pT ∥ˆp) + λa MSE(∆ˆa, ∆aT ) + Laux,
+(5)
+where the KL term aligns candidate preferences, λa weights the action-update error, MSE(∆ˆa, ∆aT )
+averages squared errors across all entries of the h-step action update, and Laux adds elite-ranking,
+elite-distribution, and terminal-cost matching plus variance–covariance regularization (Bardes et al.,
+2022). Only PETAL is updated in this stage (full loss and CEM variant in Appendix D).
+5
+
+
+3.4
+EXECUTOR-MATCHED LEARNING
+Because changing the local objective alters actions and completion times, AM must model the
+PETAL-enabled executor rather than the reference planner that supervised PETAL. Training therefore
+proceeds in three stages (Figure 2). (a) PETAL is trained on imagined candidates, independently of
+the final high-level model. (b) PETAL and the remaining local-control configuration are frozen as the
+executor, and fixed-waypoint attempts in the environment collect first-hit and censored outcomes;
+AM is fitted and calibrated on separate preparation groups and then frozen. (c) AM selects offline
+boundaries for training the macro-action encoder and high-level predictor. Deployment reuses the
+labeling executor, and all final evaluation groups are held out (Appendix E).
+3.5
+CLOSED-LOOP PLANNING
+At deployment, all learned parameters are fixed. A high-level candidate r has base goal cost CH(r; zg)
+and first predicted waypoint wr. AM scores this waypoint at the reference budget B0: ρr denotes
+the calibrated, disagreement-corrected value of q(B0 | zt, wr) (Appendix B.3). High-level search
+minimizes
+JH(r) = CH(r; zg) −λAM log ρr + λbar
+[ϑ −ρr]+
+1 −ϑ
+,
+(6)
+where small positive lower bounds keep the logarithm and the denominator finite (Appendix B.3). The
+base term CH retains the backbone’s goal aggregation, λAM weights the logarithmic term that favors
+completable waypoints, and λbar weights the threshold term that softly penalizes scores below the
+calibrated level ϑ at B0 (Appendix B). The selected waypoint then defines PETAL’s support and target
+effect, local search optimizes Equation (4), and after k actions both levels replan (Appendices E–G).
+4
+EXPERIMENTS
+A hierarchical planner must select waypoints its local controller can reach within budget. The
+controller, in turn, must choose actions that produce the change each waypoint requests. In ExAbs,
+PETAL guides this choice by comparing requested and predicted changes from a common start.
+AM uses completion feedback from that same controller to select high-level training segments and
+score candidate waypoints. The experiments test whether linking these two decisions improves goal
+attainment at a fixed local planning horizon.
+The navigation tasks range from Maze, Two-room and Counterflow on PLDM (Sobal et al., 2025)
+to quadruped locomotion in Visual AntMaze. The simulated manipulation tasks cover Reach-Wall
+on JEPA-WMs (Terver et al., 2026), PushT and Cube on LeWM (Maes et al., 2026), and sequential
+interaction in Button–Window and Button–Drawer on DINO-WM (Zhou et al., 2025). On hardware,
+three tasks require grasping, obstacle clearance and ordered interaction. Figure 3 shows the seven
+primary simulated tasks and the three robot tasks. Within each primary simulation task, world-model
+planners share the start–goal queries, execution budget and low-level world model. Hi-LeWM online
+(Caselli et al., 2026) adopts HWM’s waypoint-based hierarchical planning approach (Zhang et al.,
+2026c) and serves as the hierarchical baseline on LeWM.
+(a) Maze
+(b) Two-Room
+(c) Counter-Flow
+(d) Push-T
+(e) Cube
+(f) Reach-Wall
+(g) OGBench
+(h) Basket (real)
+(i) Drawer (real)
+(j) Transfer (real)
+Figure 3: Evaluation settings. Seven simulated tasks and three physical-robot tasks. Panel (g) is the
+adapted Button–Window task.
+6
+
+
+4.1
+LONG-RANGE ROUTE SELECTION
+Table 1: Maze success (%).∗
+Method
+Easy
+Medium
+Hard
+GCIQL
+77.5
+35.0
+22.5
+HIQL
+85.0
+62.5
+42.5
+HILP
+40.0
+12.5
+7.5
+PLDM
+90.0
+65.0
+57.5
+HWM
+100.0
+92.5
+77.5
+ExAbs
+100.0
+97.5
+90.0
+Setup. In Diverse Maze, nearby positions can lie
+on opposite sides of a wall, and leaving a dead
+end can require moving away from the goal. Path
+length determines the difficulty group for each
+query. The baselines include GCIQL (Kostrikov
+et al., 2022), HIQL (Park et al., 2023), HILP
+(Park et al., 2024), flat PLDM and its HWM hier-
+archy (Table 1).∗Both world-model hierarchies
+plan ten actions ahead and execute four before
+replanning. Appendix L.4 (Table S22) compares
+ExAbs with additional trajectory-supervised hierarchical policies on Maze.
+Results. ExAbs and HWM solve all 40 easy queries, using 86.8 and 103.4 environment steps on
+average (Table S3). With the local horizon fixed at ten actions, longer routes separate the two planners.
+Success rises from 92.5% with HWM to 97.5% with ExAbs on medium routes and from 77.5% to
+90.0% on hard routes. Figure 4 shows one reason waypoint choice matters on these routes. The
+ExAbs waypoint leads the agent back out of a dead end, turning a necessary detour into a target
+within local reach. HWM continues along the blocked approach. On held-out Maze layouts, the
+controller also completes waypoints selected by AM more often than those selected by latent distance
+(Section 5.1).
+T=0
+T=4
+Trap
+Escape
+T=24
+T=28
+T=32
+Finish
+T=44
+T=48
+HWM
+ExAbs
+Figure 4: Escaping an unproductive Maze route. Observed rollouts from the same query, with
+ExAbs above HWM. Event labels mark the dead-end region, escape, and completion; overlays show
+plans and execution.
+4.2
+ORDERED INTERACTION AND NAVIGATION CONSTRAINTS
+Table 2: Ordered-interaction and
+constraint-task success (%). Flat is the backbone
+planner of each task.
+Task
+Flat
+HWM
+ExAbs
+Button–Window
+0.0
+0.0
+21.7
+Button–Drawer
+0.0
+0.0
+18.3
+Reach-Wall
+32.3
+34.4
+45.8
+Two-room
+0.0
+7.8
+20.3
+Counterflow
+26.0
+35.5
+54.5
+Visual AntMaze
+16.0
+36.0
+46.0
+Tasks. Button–Window and Button–Drawer
+share a prerequisite. The goal image specifies
+the final configuration, and the arm must first
+press a button to unlock the mechanism. The
+navigation tasks impose spatial constraints. The
+arm must go around a wall in Reach-Wall, the
+agent must find the permitted passage in Two-
+room, and side corridors offer a route around
+the opposing current in Counterflow. Visual
+AntMaze tests route selection with an eight-
+degree-of-freedom quadruped.
+Results. ExAbs completes 21.7% of Button–Window and 18.3% of Button–Drawer trials (Table 2).
+Flat DINO-WM and HWM score 0.0% on both. Successful window trials average about 210 actions,
+over ten times the 20-action local horizon. Figure 5 shows how the ExAbs high-level planner bridges
+that gap. It selects a waypoint at the unlocking button and then one at the window, letting successive
+local plans unlock and slide the window in order.
+Counterflow yields the largest gain over HWM among the three constrained navigation tasks (54.5%
+vs. 35.5%). With the high-level model fixed, PETAL alone gives the highest success (Table 5).
+∗All methods were rerun from public code on the data and queries used here. Success rates therefore differ
+from those reported by Zhang et al. (2026c).
+7
+
+
+Doubling HWM’s candidate count or adding five actions to its local horizon recovers at most 6 of the
+19 points (Table S13). These controls suggest that scoring detours matters more here than expanding
+the search.
+On Visual AntMaze (Park et al., 2025), ExAbs succeeds on 46.0% of routes, HWM on 36.0% and flat
+LeWM on 16.0% (Table 2). Steering the eight-degree-of-freedom quadruped around walls requires
+coordinated joint torques at each turn. ExAbs links route choice to execution by favoring reachable
+waypoints (AM) and torque sequences whose predicted effects match the requested motion (PETAL).
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+HWM
+Failure
+ExAbs
+Figure 5: Button–Window. ExAbs (top) requests the unlocking button (Subgoal 1) before the
+window (Subgoal 2); HWM (bottom) fails from the same start and goal.
+4.3
+CONTACT-RICH MANIPULATION
+Table 3: Manipulation success (%). Mean ±
+sample SD over three seeds; bold marks the
+highest mean. Hi-LeWM variants follow Caselli
+et al. (2026): C constrains high-level search;
+staged fixes the subgoal sequence. Full results in
+Table S1.
+Method
+d = 50
+d = 75
+PushT
+Flat LeWM
+38.7 ± 5.0
+19.3 ± 4.6
+Hi-LeWM online
+30.7 ± 5.2
+14.0 ± 3.5
+Hi-LeWM-C online
+39.3 ± 4.2
+16.7 ± 6.4
+Hi-LeWM staged
+38.7 ± 6.1
+13.3 ± 6.4
+Hi-LeWM-C staged
+44.7 ± 6.4
+10.0 ± 2.0
+ExAbs
+40.7 ± 2.5
+24.0 ± 3.5
+Cube
+Flat LeWM
+52.0 ± 5.3
+61.3 ± 9.0
+Hi-LeWM online
+56.0 ± 3.5
+68.7 ± 8.3
+Hi-LeWM-C online
+59.3 ± 3.1
+70.0 ± 11.1
+Hi-LeWM staged
+53.3 ± 5.0
+52.7 ± 7.6
+Hi-LeWM-C staged
+57.3 ± 8.1
+48.7 ± 3.1
+ExAbs
+59.3 ± 6.4
+72.7 ± 4.6
+Tasks and comparisons. In PushT, where the
+robot contacts the T-shaped block determines
+how the block translates and rotates. In Cube, the
+robot must move an object to a three-dimensional
+target. Start and goal states are sampled at sepa-
+rations of d = 25, 50, 75 along the source trajec-
+tory. ExAbs, flat LeWM and the four Hi-LeWM
+variants of Caselli et al. (2026) are evaluated
+across three seeds with the same frozen LeWM
+low-level model (Appendix H.2).
+Results. ExAbs outperforms Hi-LeWM online
+at all three start–goal separations on PushT and
+Cube (Tables 3 and S1). At d = 75, ExAbs
+leads the world-model planners tested, gaining
+10 percentage points on PushT and 4 on Cube
+over Hi-LeWM online. With the low-level pre-
+dictor held fixed, these gains point to the value
+of breaking a distant object goal into movements
+the local controller can execute.
+Execution efficiency. ExAbs takes fewer envi-
+ronment steps than HWM on successful trials.
+On PushT, the means are 20.4 steps for ExAbs
+and 24.3 for HWM (Table S3).
+4.4
+PHYSICAL-ROBOT EXECUTION
+Platform and tasks. An AgileX PiPER arm with a parallel gripper performs three image-goal tasks
+from a fixed RGB camera and end-effector state. Basket transfer requires grasping an object and
+carrying it over an obstacle into a basket; drawer loading requires opening a drawer before placing an
+object inside; raised transfer requires lifting an object over an obstacle without contact and releasing
+it at a target on the other side.
+8
+
+
+Table 4: Physical-robot success (%). Fifty
+trials per method and task. Flat denotes
+V-JEPA 2-AC.
+Task
+Flat
+HWM
+ExAbs
+Basket transfer∗
+4.0
+20.0
+28.0
+Drawer loading
+0.0
+10.0
+16.0
+Raised transfer
+0.0
+24.0
+30.0
+∗An independent 50-trial repeat of basket transfer
+used the frozen ExAbs model (Appendix H.1).
+Setup. All methods share a V-JEPA 2-AC low-
+level predictor (Assran et al., 2025) adapted to
+the robot with its visual encoder frozen, and use
+matched goals, action limits, local horizons, and
+budgets. The planners use CEM, whose elite se-
+lection and distribution updates supervise PETAL;
+AM labels come from the frozen PETAL-enabled
+controller. Each method runs on ten held-out start–
+goal configurations with five repetitions, for 50
+trials per task.
+Results. ExAbs achieves the highest success on all
+three tasks (Table 4), extending the simulation results to physical execution. Its predicted subgoals
+depict grasping and obstacle clearance (Figure 6), emerging from planning rather than from manually
+specified task stages (Appendix M.2). Failures occurred during grasp closure and drawer-handle
+engagement, where depth can be difficult to judge from a single camera view (Appendix H.1).
+Success
+t=0
+t=6
+t=12
+t=18
+Subgoal 1
+t=24
+t=30
+Subgoal 2
+t=36
+t=42
+t=48
+Goal
+Figure 6: Physical basket transfer. Observed execution interleaved with reconstructed model-
+predicted subgoals (dashed red), followed by the deployment goal (solid red). Display time is
+normalized.
+5
+ANALYSIS
+The analysis tests whether AM identifies waypoints the controller can reach and whether PETAL
+helps it choose actions that produce the requested change. Closed-loop ablations then examine how
+training on AM-selected segments and using each module during planning affect task success.
+5.1
+DOES AM IDENTIFY EXECUTABLE TRANSITIONS?
+Across 400 waypoint attempts on six held-out Maze layouts, AM predicts completion within ten
+actions with an AUROC of 0.79, compared with 0.55 for latent distance (Figure 7a). AM thus
+more reliably ranks waypoints the frozen controller reaches ahead of those it misses. Its Brier score
+is 0.191, compared with 0.218 for a constant forecast based on the validation success rate (Ap-
+pendix J). Conditioning on the start and waypoint improves the accuracy of the predicted completion
+probabilities.
+This difference matters when the planner must choose among waypoints from the same start. At the
+same budget, the controller completes 82.3% of waypoints selected by AM, 71.5% of those selected
+by minimum latent distance, and 67.1% under uniform selection (Figure 7b). The paired gain of
+10.8 percentage points shows that completion feedback helps distinguish reachable waypoints among
+candidates from the same start.
+5.2
+DO PETAL EFFECTS CAPTURE CONTROL-RELEVANT CHANGE?
+The first diagnostic asks whether PETAL preserves the motion a waypoint requests when appearance
+changes. On Reach-Wall, a probe recovers end-effector displacement from frozen PETAL features
+with a mean error of 17.5 mm, compared with 23.9 mm for matched random features and 51.3 mm
+for full-state features (Figure 7c). In a separate cohort, recoloring the same physical transitions shifts
+PETAL’s displacement estimates 63–73% less than the full-state estimates (Figure 7d). PETAL thus
+retains motion information under changes in appearance, despite receiving no displacement labels
+during training.
+To test whether appearance also affects action choice, a second diagnostic changes the background
+shared by the goal and candidates while holding the candidate actions and their observed outcomes
+fixed. Full-state scoring then selects a successful outcome less often on three of five tasks. PETAL
+9
+
+
+0
+0.5
+1
+False positive rate
+0
+0.5
+1
+True positive rate
+(a) AM Ranking
+AM (0.793)
+Latent (0.547)
+Uniform
+Latent
+AM
+Selection rule
+0%
+50%
+100%
+Completion (%)
+67.10
+71.49
+82.25
+(b) Waypoint Selection
+−60
+−30
+0
+Error difference (mm)
+Obs.
+random
+Obs.
+full
+Pred.
+random
+Pred.
+full
+(c) Motion Readout
+0
+20
+40
+Readout drift (mm)
+0
+60
+120
+Readout error (mm)
+Random
+Full
+PETAL
+(d) Appearance Stability
+Native
+Cool
+Warm
+Figure 7: Completion-aware selection and control-relevant effects. (a) Executability ROC curves,
+with AUROC in the legend. (b) Fixed-budget waypoint completion. (c) PETAL-minus-reference
+displacement error; negative values favor PETAL, and gray dots are episode means. (d) Readout error
+versus recoloring-induced drift; Full denotes full-state features. Intervals are 95% bootstrap intervals.
+Protocols in Appendices J and K.
+reduces the drop on all three (Appendix K.4, Table S16), indicating that scoring the requested change
+makes action selection less sensitive to the shared background in these cases.
+The closed-loop ablations test whether this representation also helps the controller reach its goals.
+With the waypoint anchor fixed and online AM disabled, PETAL improves success on all seven tasks.
+Across 560 episodes per condition, it gains 9.1 percentage points over the anchor alone and 11.1 over
+a frozen random encoder with a retrained scorer (Table 6). The latter comparison isolates the benefit
+of learning the effect representation. Varying the base cost, metric, spatial weights or candidate
+shortlist yields smaller changes in the corresponding controls (Tables S17 and S19).
+A matched comparison keeps the anchor, planner distillation and evaluation budget fixed, and varies
+what the scorer encodes. Encoding each endpoint as a change from the common start raises pooled
+success from 41.0% with full-state scoring to 49.4% with PETAL, with gains of 5.0 to 12.5 percentage
+points across the six settings (Tables 6 and S20). Comparing what a candidate would change with
+what the waypoint requests improves local action selection across these settings.
+5.3
+HOW DO THE MODULES CONTRIBUTE TO CLOSED-LOOP SUCCESS?
+Table 5 traces the framework from HWM to ExAbs. L2 denotes the high-level model retrained on
+AM-selected segments and deployed without AM or PETAL scoring; the remaining columns use L2
+and add completion-aware waypoint selection (+AM), effect-based local control (+PETAL), or both.
+Table 5: Module contributions (success, %). All augmented columns build on L2. PushT and Cube
+results are averaged over three seeds. The HWM column reports Hi-LeWM online for these tasks.
+Full results in Appendix L.
+Setting
+HWM
+L2
++AM
++PETAL
+ExAbs
+Maze Medium
+92.5
+95.0
+97.5
+92.5
+97.5
+Maze Hard
+77.5
+82.5
+82.5
+85.0
+90.0
+PushT d = 25
+72.7
+81.3
+82.7
+81.3
+83.3
+PushT d = 50
+30.7
+28.7
+28.0
+32.7
+40.7
+PushT d = 75
+14.0
+19.3
+21.3
+22.0
+24.0
+Cube d = 25
+68.0
+64.7
+66.7
+66.7
+68.7
+Cube d = 50
+56.0
+58.7
+59.3
+58.7
+59.3
+Cube d = 75
+68.7
+69.3
+68.7
+68.7
+72.7
+Reach-Wall
+34.4
+36.5
+37.5
+47.9
+45.8
+Counterflow
+35.5
+37.5
+44.5
+56.5
+54.5
+Two-room
+7.8
+9.4
+15.6
+15.6
+20.3
+Retraining on AM-selected segments alone improves over HWM in 9 of 11 settings, indicating that
+execution-aware boundaries yield better temporal units. ExAbs improves over HWM in all 11 settings
+and attains the highest or tied-highest success in 9; in the other two (Reach-Wall and Counterflow),
+PETAL alone is best and ExAbs is within 2.1 points. The modules are complementary: AM helps
+10
+
+
+most where route choice dominates (Two-room, Counterflow), PETAL where precise local motion
+matters (Reach-Wall, Counterflow), and their combination yields the most consistent gains.
+With PETAL fixed at deployment, training AM on that controller’s own outcomes raises pooled
+success from 44.1% with anchor-only controller labels to 49.8% over 410 episodes (Table 6). With the
+high-level model held fixed, using the executor-matched AM for online waypoint scoring improved
+task success in all four settings.
+Table 6: Matched controls for effect scoring and executor feedback.
+Model
+Comparator
+Model success
+Comparator success
+Gain (pp)
+PETAL
+Anchor only
+258/560 (46.1)
+207/560 (37.0)
++9.1
+PETAL
+Random encoder
+258/560 (46.1)
+196/560 (35.0)
++11.1
+PETAL
+Trained full-state scorer
+247/500 (49.4)
+205/500 (41.0)
++8.4
+Matched AM
+Anchor-label AM
+204/410 (49.8)
+181/410 (44.1)
++5.6
+Successes/trials (%) on matched queries with one seed. Gains use unrounded rates. With online AM off, the
+full-state control uses six of the seven PETAL settings (Tables S18 and S20). The AM comparison uses separate
+trials in four settings with PETAL deployed (Table S21).
+6
+CONCLUSION
+ExAbs coordinates high-level planning and local control by breaking long-horizon tasks into tran-
+sitions the controller can execute. AM uses closed-loop outcomes to segment offline trajectories
+and select waypoints within the controller’s budget. PETAL expresses each waypoint request as
+a compact effect target. It compares the requested change with each candidate action sequence’s
+predicted effect, both relative to the same starting state. In controlled tests, this reduced the influence
+of background changes on action selection relative to full-state scoring.
+Across four simulation backbones and three tasks on an AgileX PiPER arm, ExAbs improves long-
+range goal attainment over the hierarchical baselines, with shorter successful executions on Maze,
+PushT, and Cube. These results suggest that hierarchical abstractions are more effective when they
+reflect what the controller can execute. A next step is to test whether multiple camera views improve
+waypoint execution in longer manipulation tasks.
+REFERENCES
+Mahmoud Assran, Adrien Bardes, David Fan, Quentin Garrido, Russell Howes, Mojtaba Komeili,
+Matthew Muckley, Ammar Rizvi, Claire Roberts, Koustuv Sinha, Artem Zholus, Sergio Arnaud,
+Abha Gejji, Ada Martin, Francois Robert Hogan, Daniel Dugas, Piotr Bojanowski, Vasil Khalidov,
+Patrick Labatut, Francisco Massa, Marc Szafraniec, Kapil Krishnakumar, Yong Li, Xiaodong Ma,
+Sarath Chandar, Franziska Meier, Yann LeCun, Michael Rabbat, and Nicolas Ballas. V-JEPA
+2: Self-supervised video models enable understanding, prediction and planning. arXiv preprint
+arXiv:2506.09985, 2025. URL https://arxiv.org/abs/2506.09985.
+Adrien Bardes, Jean Ponce, and Yann LeCun. VICReg: Variance-invariance-covariance regularization
+for self-supervised learning. In International Conference on Learning Representations, 2022. URL
+https://openreview.net/forum?id=xm6YD62D1Ub.
+Niccoló Caselli, Francesco Massafra, Samuele Punzo, Salvatore Lo Sardo, Ippokratis Pantelidis, and
+Sathya Kamesh Bhethanabhotla. Mind the gap: Promises and pitfalls of hierarchical planning in
+LeWorldModel, 2026. URL https://arxiv.org/abs/2607.12547. arXiv:2607.12547.
+Benjamin Eysenbach, Ruslan Salakhutdinov, and Sergey Levine. Search on the replay buffer:
+Bridging planning and reinforcement learning. In Advances in Neural Information Processing
+Systems, volume 32, 2019. URL https://proceedings.neurips.cc/paper/2019/hash/5c48ff18e0a47ba
+af81d8b8ea51eec92-Abstract.html.
+Zhenyu Gao, Courtney Davis, Alyse M. Thomas, Michael N. Economo, Amada M. Abrego, Karel
+Svoboda, Chris I. De Zeeuw, and Nuo Li. A cortico-cerebellar loop for motor planning. Nature,
+563(7729):113–116, 2018. doi: 10.1038/s41586-018-0633-x. URL https://doi.org/10.1038/s415
+86-018-0633-x.
+11
+
+
+Christian Gumbsch, Noor Sajid, Georg Martius, and Martin V. Butz. Learning hierarchical world
+models with adaptive temporal abstractions from discrete latent dynamics. In International
+Conference on Learning Representations, 2024. URL https://openreview.net/forum?id=TjCDNs
+sXKU.
+Abhishek Gupta, Vikash Kumar, Corey Lynch, Sergey Levine, and Karol Hausman. Relay policy
+learning: Solving long-horizon tasks via imitation and reinforcement learning. In Proceedings of
+the Conference on Robot Learning, volume 100 of Proceedings of Machine Learning Research, pp.
+1025–1037. PMLR, 2020. URL https://proceedings.mlr.press/v100/gupta20a.html.
+Nico Gürtler and Georg Martius. Long-horizon planning with predictable skills. Reinforcement
+Learning Journal, 6:1247–1272, 2025. URL https://rlj.org/papers/gurtler2025long.
+Danijar Hafner, Timothy Lillicrap, Ian Fischer, Ruben Villegas, David Ha, Honglak Lee, and James
+Davidson.
+Learning latent dynamics for planning from pixels.
+In Proceedings of the 36th
+International Conference on Machine Learning, volume 97 of Proceedings of Machine Learning
+Research, pp. 2555–2565. PMLR, 2019. URL https://proceedings.mlr.press/v97/hafner19a.html.
+Danijar Hafner, Kuang-Huei Lee, Ian Fischer, and Pieter Abbeel. Deep hierarchical planning from
+pixels. In Advances in Neural Information Processing Systems, volume 35, pp. 26091–26104.
+Curran Associates, Inc., 2022. URL https://proceedings.neurips.cc/paper_files/paper/2022/hash/a
+766f56d2da42cae20b5652970ec04ef-Abstract-Conference.html.
+Nicklas Hansen, Hao Su, and Xiaolong Wang. TD-MPC2: Scalable, robust world models for
+continuous control.
+In International Conference on Learning Representations, 2024.
+URL
+https://iclr.cc/virtual/2024/poster/18722.
+Kristian Hartikainen, Xinyang Geng, Tuomas Haarnoja, and Sergey Levine. Dynamical distance
+learning for semi-supervised and unsupervised skill discovery. In International Conference on
+Learning Representations, 2020. URL https://openreview.net/forum?id=H1lmhaVtvr.
+Brian Ichter, Anthony Brohan, Yevgen Chebotar, Chelsea Finn, Karol Hausman, Alexander Herzog,
+Daniel Ho, Julian Ibarz, Alex Irpan, Eric Jang, Ryan Julian, Dmitry Kalashnikov, Sergey Levine,
+Yao Lu, Carolina Parada, Kanishka Rao, Pierre Sermanet, Alexander T Toshev, Vincent Vanhoucke,
+Fei Xia, Ted Xiao, Peng Xu, Mengyuan Yan, Noah Brown, Michael Ahn, Omar Cortes, Nicolas
+Sievers, Clayton Tan, Sichun Xu, Diego Reyes, Jarek Rettinghouse, Jornell Quiambao, Peter
+Pastor, Linda Luu, Kuang-Huei Lee, Yuheng Kuang, Sally Jesmonth, Nikhil J. Joshi, Kyle Jeffrey,
+Rosario Jauregui Ruano, Jasmine Hsu, Keerthana Gopalakrishnan, Byron David, Andy Zeng, and
+Chuyuan Kelly Fu. Do as I can, not as I say: Grounding language in robotic affordances. In Karen
+Liu, Dana Kulic, and Jeff Ichnowski (eds.), Proceedings of The 6th Conference on Robot Learning,
+volume 205 of Proceedings of Machine Learning Research, pp. 287–318. PMLR, 2023. URL
+https://proceedings.mlr.press/v205/ichter23a.html.
+Dinesh Jayaraman, Frederik Ebert, Alexei A. Efros, and Sergey Levine. Time-agnostic prediction:
+Predicting predictable video frames. In International Conference on Learning Representations,
+2019. URL https://openreview.net/forum?id=SyzVb3CcFX.
+Thomas Kipf, Yujia Li, Hanjun Dai, Vinicius Zambaldi, Alvaro Sanchez-Gonzalez, Edward Grefen-
+stette, Pushmeet Kohli, and Peter Battaglia. CompILE: Compositional imitation learning and
+execution. In Proceedings of the 36th International Conference on Machine Learning, vol-
+ume 97 of Proceedings of Machine Learning Research, pp. 3418–3428. PMLR, 2019. URL
+https://proceedings.mlr.press/v97/kipf19a.html.
+Ilya Kostrikov, Ashvin Nair, and Sergey Levine. Offline reinforcement learning with implicit Q-
+learning. In International Conference on Learning Representations, 2022. URL https://openrevi
+ew.net/forum?id=68n2s9ZJWF8.
+Andrew Levy, George Konidaris, Robert Platt, and Kate Saenko. Learning multi-level hierarchies
+with hindsight. In International Conference on Learning Representations, 2019. URL https:
+//openreview.net/forum?id=ryzECoAcY7.
+12
+
+
+Yichao Liang, Nishanth Kumar, Hao Tang, Adrian Weller, Joshua B. Tenenbaum, Tom Silver, João F.
+Henriques, and Kevin Ellis. VisualPredicator: Learning abstract world models with neuro-symbolic
+predicates for robot planning. In International Conference on Learning Representations, pp. 60416–
+60444, 2025. URL https://proceedings.iclr.cc/paper_files/paper/2025/hash/975db59bfa6eba2175a
+410f6afcecd99-Abstract-Conference.html.
+Lucas Maes, Quentin Le Lidec, Damien Scieur, Yann LeCun, and Randall Balestriero. LeWorldModel:
+Stable end-to-end joint-embedding predictive architecture from pixels, 2026. URL https://arxiv.or
+g/abs/2603.19312v3. arXiv:2603.19312, version 3.
+R. Chris Miall, Lars O. D. Christensen, Owen Cain, and James Stanley. Disruption of state estimation
+in the human lateral cerebellum. PLOS Biology, 5(11):e316, 2007. doi: 10.1371/journal.pbio.005
+0316. URL https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.0050316.
+Ofir Nachum, Shixiang Gu, Honglak Lee, and Sergey Levine. Data-efficient hierarchical reinforce-
+ment learning. In Advances in Neural Information Processing Systems, volume 31, 2018. URL
+https://papers.neurips.cc/paper/7591-data-efficient-hierarchical-reinforcement-learning.pdf.
+Suraj Nair and Chelsea Finn. Hierarchical foresight: Self-supervised learning of long-horizon tasks
+via visual subgoal generation. In International Conference on Learning Representations, 2020.
+URL https://openreview.net/forum?id=H1gzR2VKDH.
+Soroush Nasiriany, Vitchyr H. Pong, Steven Lin, and Sergey Levine. Planning with goal-conditioned
+policies. In Advances in Neural Information Processing Systems, volume 32, 2019. URL https:
+//proceedings.neurips.cc/paper_files/paper/2019/hash/c8cc6e90ccbff44c9cee23611711cdc4-Abs
+tract.html.
+Alexander Neitz, Giambattista Parascandolo, Stefan Bauer, and Bernhard Schölkopf. Adaptive skip
+intervals: Temporal abstraction for recurrent dynamical models. In Advances in Neural Information
+Processing Systems, volume 31, 2018. URL https://papers.neurips.cc/paper_files/paper/2018/hash
+/0f0ee3310223fe38a989b2c818709393-Abstract.html.
+Seohong Park, Dibya Ghosh, Benjamin Eysenbach, and Sergey Levine.
+HIQL: Offline goal-
+conditioned RL with latent states as actions. In Advances in Neural Information Processing
+Systems, volume 36, pp. 34866–34891. Curran Associates, Inc., 2023. doi: 10.52202/075280-1515.
+URL https://proceedings.neurips.cc/paper_files/paper/2023/hash/6d7c4a0727e089ed6cdd3151c
+be8d8ba-Abstract-Conference.html.
+Seohong Park, Tobias Kreiman, and Sergey Levine. Foundation policies with Hilbert represen-
+tations. In Proceedings of the 41st International Conference on Machine Learning, volume
+235 of Proceedings of Machine Learning Research, pp. 39737–39761. PMLR, 2024.
+URL
+https://proceedings.mlr.press/v235/park24g.html.
+Seohong Park, Kevin Frans, Benjamin Eysenbach, and Sergey Levine. OGBench: Benchmarking
+offline goal-conditioned RL. In International Conference on Learning Representations, 2025.
+URL https://proceedings.iclr.cc/paper_files/paper/2025/hash/ecd92623ac899357312aaa8915853
+699-Abstract-Conference.html.
+Utsav Singh and Vinay P. Namboodiri. PEAR: Primitive enabled adaptive relabeling for boosting
+hierarchical reinforcement learning. In International Conference on Learning Representations,
+2025. URL https://arxiv.org/abs/2306.06394.
+Uladzislau Sobal, Wancong Zhang, Kyunghyun Cho, Randall Balestriero, Tim G. J. Rudner, and
+Yann LeCun. Learning from reward-free offline data: A case for planning with latent dynamics
+models. In Advances in Neural Information Processing Systems, volume 38, pp. 49126–49162,
+2025. doi: 10.52202/085713-1465. URL https://proceedings.neurips.cc/paper_files/paper/2025/ha
+sh/3e7cf447f21cd11c846463affefce665-Abstract-Conference.html.
+Aravind Srinivas, Allan Jabri, Pieter Abbeel, Sergey Levine, and Chelsea Finn. Universal planning
+networks: Learning generalizable representations for visuomotor control. In Proceedings of
+the 35th International Conference on Machine Learning, volume 80 of Proceedings of Machine
+Learning Research, pp. 4732–4741. PMLR, 2018. URL https://proceedings.mlr.press/v80/srinivas
+18b.html.
+13
+
+
+Basile Terver, Tsung-Yen Yang, Jean Ponce, Adrien Bardes, and Yann LeCun. What drives success
+in physical planning with joint-embedding predictive world models? Transactions on Machine
+Learning Research, 2026. URL https://openreview.net/forum?id=cHZn5Gdh8e.
+Franki Nguimatsia Tiofack, Fabian Schramm, Théotime Le Hellard, and Justin Carpentier. SVL: Goal-
+conditioned reinforcement learning as survival learning. In Proceedings of the 43rd International
+Conference on Machine Learning, volume 306 of Proceedings of Machine Learning Research, pp.
+121283–121302. PMLR, 2026. URL https://proceedings.mlr.press/v306/tiofack26a.html.
+Qianwei Wang, Bowen Li, Zhanpeng Luo, Yifan Xu, Vineet Kamat, Carol Menassa, Alexander Gray,
+Tom Silver, Sebastian Scherer, Katia Sycara, and Yaqi Xie. Unifying deep predicate invention
+with pretrained foundation models. IEEE Transactions on Robotics, 42:4201–4220, 2026. doi:
+10.1109/TRO.2026.3742972. URL https://doi.org/10.1109/TRO.2026.3742972.
+Grady Williams, Paul Drews, Brian Goldfain, James M. Rehg, and Evangelos A. Theodorou. Infor-
+mation theoretic model predictive control: Theory and applications to autonomous driving, 2017.
+URL https://arxiv.org/abs/1707.02342. arXiv:1707.02342.
+Daniel M. Wolpert, R. Chris Miall, and Mitsuo Kawato. Internal models in the cerebellum. Trends in
+Cognitive Sciences, 2(9):338–347, 1998. doi: 10.1016/S1364-6613(98)01221-2.
+Philipp Wu, Alejandro Escontrela, Danijar Hafner, Ken Goldberg, and Pieter Abbeel. DayDreamer:
+World models for physical robot learning. In Proceedings of the 6th Conference on Robot Learning,
+volume 205 of Proceedings of Machine Learning Research, pp. 2226–2240. PMLR, 2023. URL
+https://proceedings.mlr.press/v205/wu23c.html.
+Jiahan Zhang, Muqing Jiang, Nanru Dai, Taiming Lu, Arda Uzunoglu, Shunchi Zhang, Yana Wei,
+Jiahao Wang, Vishal M. Patel, Paul Pu Liang, Daniel Khashabi, Cheng Peng, Rama Chellappa,
+Tianmin Shu, Alan Yuille, Yilun Du, and Jieneng Chen. World-In-World: World models in
+a closed-loop world. In International Conference on Learning Representations, 2026a. URL
+https://iclr.cc/virtual/2026/oral/10006575.
+Tianren Zhang, Shangqi Guo, Tian Tan, Xiaolin Hu, and Feng Chen.
+Generating adjacency-
+constrained subgoals in hierarchical reinforcement learning. In Advances in Neural Information
+Processing Systems, volume 33, pp. 21579–21590, 2020. URL https://proceedings.neurips.cc/pap
+er/2020/hash/f5f3b8d720f34ebebceb7765e447268b-Abstract.html.
+Wancong Zhang, Basile Terver, Michael Rabbat, Yann LeCun, and Randall Balestriero. H-JEPA:
+End-to-end learning of hierarchical world models for visual planning, 2026b. URL https://arxiv.or
+g/abs/2610.06805. arXiv:2610.06805.
+Wancong Zhang, Basile Terver, Artem Zholus, Soham Chitnis, Harsh Sutaria, Mido Assran, Randall
+Balestriero, Amir Bar, Adrien Bardes, Yann LeCun, and Nicolas Ballas. Hierarchical planning
+with latent world models, 2026c. URL https://arxiv.org/abs/2604.03208v2. arXiv:2604.03208,
+version 2.
+Gaoyue Zhou, Hengkai Pan, Yann LeCun, and Lerrel Pinto. DINO-WM: World models on pre-trained
+visual features enable zero-shot planning. In Proceedings of the 42nd International Conference on
+Machine Learning, volume 267 of Proceedings of Machine Learning Research, pp. 79115–79135.
+PMLR, 2025. URL https://proceedings.mlr.press/v267/zhou25t.html.
+14
+
+
+A
+PREDICTIVE BACKBONE AND TEMPORAL CONVENTIONS
+A.1
+INHERITED AND LEARNED COMPONENTS
+The macro-action encoder maps primitive-action chunks to ℓj = Mη(atj:tj+1−1) (written M in
+Section 3). For candidate plan r and primitive-action sequence ai, the predictors are
+˜z(j)
+r
+= FH,ϕ(zt, ℓr,1:j),
+(A1)
+ˆzi = FL(zt, ai),
+(A2)
+where wr = ˜z(1)
+r
+denotes the first predicted waypoint in Section 3.5. Observed waypoint history
+supplies teacher-forced inputs for the high-level prediction term
+LH(ϕ, η) = EW∼µD
+
+1
+S
+S−1
+X
+j=0
+DH
+
+fH,ϕ((ztm, ℓm)j
+m=0), sg(ztj+1)
+
+
+.
+(A3)
+Here fH,ϕ denotes the history-conditioned form of FH,ϕ, µD samples trajectory windows, and sg
+stops target gradients. The discrepancy DH follows the backbone configuration.
+Following HWM (Zhang et al., 2026c), the hierarchy retains the adapted E, FL and learns Mη, fH,ϕ
+on selected windows with AM frozen. The boundaries in Section 3.2 jointly specify the action chunks
+and endpoint targets in Equation (A3). The high-level predictor consumes interleaved state and
+macro-action history, using observed waypoints during training and autoregressive predictions during
+planning. PETAL effects guide local control while the predictors retain their state representation.
+The Maze action encoder is a Transformer with a pooled classification token and masked variable-
+length chunks. It uses width 64, four heads, two layers, feedforward width 128, and maximum length
+32, without explicit duration context. The high-level discrepancy DH in Equation (A3) is the mean
+squared error.
+A.2
+STEPS, HISTORY, AND PREDICTION INDICES
+A primitive step is one action in the environment interface, with simulator substeps and action
+repetition converted explicitly. Duration d counts primitive steps between recorded endpoints, H
+counts macro-transitions, and h, k count low-level planning and execution steps. Macro-action latents
+do not encode an explicit duration.
+For n actions, remove frame zero only from an (n + 1)-frame output containing the context frame.
+Retain outputs with exactly n post-action frames. The Maze reference uses h = 10, k = 4, and
+τ0 = 10.
+The base objective CH retains backbone-specific temporal aggregation, separately from AM terms.
+In Maze, the high-level goal cost is accumulated over the predicted waypoints.
+B
+EXECUTION LABELS AND AM
+B.1
+COMPLETION IS A MEASURED EVENT
+Each record binds a source initialization, fixed waypoint, completion rule, and low-level runtime.
+Initialization includes physical state, planner history, nominal actions, and the random-number
+convention. The conditional completion distribution averages over the initialization and execution
+randomness of this collection protocol. Physical measurements used to assign labels remain separate
+from the planner’s observation inputs.
+Maze supports physical-waypoint labels with observed targets and physical completion rules, and
+imagined-latent labels comparing executed observations with a supplied latent waypoint. The latter
+thresholds the raw effect discrepancy and the fixed-support endpoint error,
+Clatent(ob, w) = 1
+
+Draw
+ e∗
+0, eb; h
+
+≤θe ∧dκ∗
+0
+ E(ob), w
+
+≤θA
+	
+.
+(B1)
+15
+
+
+The source, target effect e∗
+0, and support κ∗
+0 remain fixed throughout labeling. Initially completed
+queries are excluded, and completion is checked after each action for up to 32 steps. Lower-budget
+views reuse the same attempt. In the observed-waypoint diagnosis of Appendix J, the frozen host
+controller completes a request at planar distance at most 0.5 or positive environment reward. That
+diagnosis uses raw CDF scores at budgets 8, 10, 16, 24, and 32. Task-level goal attainment is
+measured by the environment’s task rule (Appendix H).
+B.2
+HAZARD ESTIMATION AND CENSORED SUPERVISION
+To estimate q(B | z, w) in Equation (1), AM averages MAM head logits gm,b(z, w) before computing
+its aggregate CDF, while disagreement uses individual head CDFs,
+Fm(B) = 1 −
+B
+Y
+b=1
+ 1 −σ(gm,b)
+
+,
+¯gb =
+1
+MAM
+MAM
+X
+m=1
+gm,b,
+¯F(B) = 1 −
+B
+Y
+b=1
+ 1 −σ(¯gb)
+
+.
+(B2)
+These raw CDFs are nondecreasing, starting at zero. Let δq indicate a first hit and ¯Tq its time, or
+Bmax for an unsuccessful valid attempt. With fq(b) = ¯Fq(b) −¯Fq(b −1) and Nrisk = P
+q ¯Tq, the
+event form and its equivalent stepwise form are
+Lhit = −
+1
+Nrisk
+X
+q
+
+δq log fq( ¯Tq) + (1 −δq) log
+ 1 −¯Fq( ¯Tq)
+
+=
+P
+q,b mqb ℓBCE
+ σ(¯gqb), yqb
+
+max(1, P
+q,b mqb)
+,
+yqb = 1{δq = 1, b = ¯Tq}.
+(B3)
+The risk mask mqb includes valid steps through the first hit or censoring limit, and unsuccessful valid
+attempts enter as right-censored records observed through Bmax. Observation after every primitive
+action yields first-hit labels; observations at control-cycle boundaries yield interval labels.
+B.3
+CALIBRATION AND THE TWO SCORE MAPS
+Held-out calibration fits cB(p) = σ(aB logit(clip[ϵ,1−ϵ] p) + bB) with aB > 0 for each supported
+budget. Segmentation uses useg(B) = Stdm[cB(Fm(B))], whereas planning uses uplan(B) =
+Stdm[Fm(B)], both with population standard deviations. Their corrected scores are
+qseg(B) = clip[ϵ,1]
+ cB( ¯F(B)) −βseguseg(B)
+
+,
+ρplan(B) = clip[0,1]
+ cB( ¯F(B)) −βplanuplan(B)
+
+.
+(B4)
+In Equation (6), ρr = ρplan(B0 | zt, wr), the logarithmic term uses log max(ρr, ϵ), and the threshold
+term uses unfloored ρr with denominator max(1 −ϑ, ϵbar) at the calibrated budget-B0 threshold ϑ.
+The reference has ϵ = 10−6 and ϵbar = 10−3. The raw CDFs in Equation (B2) are monotone in the
+budget, calibration is fitted per budget, and the disagreement-corrected values serve as ranking scores.
+In Equation (2), the segment score is sij = log qseg(j −i | zi, zj) −λuuseg(j −i | zi, zj).
+Its coefficient λu acts outside the logarithm separately from βseg, which adjusts the score before
+logarithmic transformation.
+Threshold selection takes the largest descending-score prefix meeting the minimum count and one-
+sided Wilson failure-bound criterion on the calibration population, and we record the accepted count
+and failure rate for each budget. Calibration is tied to the executor and query distribution that produced
+these records.
+16
+
+
+B.4
+AUXILIARY AM OBJECTIVES
+The auxiliary losses available for AM training are listed below; each checkpoint enables a subset of
+them.
+Term
+Definition
+Integrated Brier
+Mean squared error between ¯Fq(b) and 1{1 ≤Tq ≤b} over valid records and
+observed budgets
+Progress
+Smooth-L1 regression of predicted progress to the recorded normalized progress
+target
+Terminal residual
+Smooth-L1 regression to the recorded log-residual target
+Realized value
+Smooth-L1 regression to vq = 1{1 ≤Tq ≤dq}vtarget
+q
+, where dq is the
+observed gap of record q
+Listwise value
+Cross-entropy from softmax(v/λv) to softmax(ˆv) within a valid source group
+Relative value
+Smooth-L1 regression of ˆvi −ˆvi0 to vi −vi0, where i0 is the group’s maximum-
+gap candidate
+Same-gap success ranking
+For success p and failure n in one gap stratum, average softplus(−(lp−ln)/λs)
+with l = logit(clip ¯F(d))
+Same-gap time ranking
+Pairwise logistic loss over successful attempts with unequal hit times, preferring
+shorter predicted truncated hit time for earlier hits
+Member supervision
+Mean member survival loss plus member realized-value regression under the
+deterministic group masks
+Each head is supervised on a fixed, head-specific two-thirds of the source groups, which defines the
+deterministic group masks. Truncated time is E[min(T, B + 1)] = 1 + PB
+b=1(1 −¯F(b)). Pair losses
+average within gap strata, then across available strata; empty sets contribute zero.
+C
+BOUNDARY OPTIMIZATION AND TRAINING WINDOWS
+Maze windows end at demonstrated terminal frame Tep, with starts from max(0, Tep −Sdmax) to
+Tep −Sdmin. A seeded permutation visits starts without replacement, repeating cycles as needed. The
+Maze configuration samples 40 windows per episode with six macro-transitions each, so boundaries
+are selected per window.
+Let Vn(j) be the maximum score reaching j with n segments. Initialize V0(t0) = 0 and other entries
+to negative infinity. The implementation also supports optional seeded edge perturbations ζij,
+Vn(j) =
+max
+dmin≤d≤dmax [Vn−1(j −d) + sj−d,j + ζj−d,j] ,
+n = 1, . . . , S.
+(C1)
+Mask invalid predecessors and positions beyond the endpoint, then backtrack from VS(tS). Zero
+perturbation recovers Equation (2). Ascending duration order and strictly improving predecessor
+updates resolve ties.
+With W visited positions and Nd = dmax −dmin + 1 durations, recurrence cost is O(SWNd) after
+edge scoring. Edge scores are cached and shared across overlapping windows.
+Selected chunks use duration-aware padding masks and observed endpoint targets. Reference
+durations include every integer from 10 to 32. These intervals determine the action chunks and
+endpoint targets used to retrain the macro-action encoder and high-level predictor.
+D
+PETAL REPRESENTATION, RUNTIME, AND SUPERVISION
+D.1
+SPATIAL CONTEXT AND ENCODER
+The separately pretrained action-grounded selector K uses spatial features z, w ∈RC×Hz×Wz and
+∆= w −z. With learned map Sχ and change energy νu = C−1 P
+c ∆2
+c,u, it selects
+17
+
+
+sK
+u = Sχ([z, w, ∆])u + log
+
+νu
+max(maxv νv, ϵK) + ϵK
+
+,
+Ku(z, w) = 1{u ∈TopK(sK, nK)}.
+Here nK = max(1, min(HzWz, ⌈αKHzWz⌉)), with retained fraction αK = 0.2 and ϵK = 10−6 in
+the reference. The selector uses 16 input feature channels, hidden width 32, two 3 × 3 GroupNorm–
+SiLU blocks, and a scalar-output 1 × 1 convolution. Frozen during PETAL training and deployment,
+it supplies shared source-target support for all candidates.
+Selector pretraining predicts ten-action prefixes from support-pooled source, target, and difference
+features plus observed gap divided by 32. A two-hidden-layer width-128 decoder uses action MSE.
+A straight-through mask uses a sigmoid surrogate around the detached top-k threshold at temperature
+0.25. Deployment retains only the hard-mask selector, without decoder, labels, or gap input.
+The reference training set contains 1,527 pairs, with 549 validation pairs and gaps of at least 20.
+Training uses 50 epochs, batch size 128, AdamW learning rate 3 × 10−4, weight decay 10−4, and
+gradient clipping at 5. Coverage cycles over {0.1, 0.2, 0.3, 0.4, 0.5}; mean validation action MSE
+selects the checkpoint.
+Support κ∗defines a centroid translation on the normalized feature grid. Shared bilinear resampling
+centers source, destination, and support with zero padding and aligned corners. Normalize support by
+its sum for pooling and maximum for feature masking; absolute reference coordinates remain outside
+the encoder.
+The encoder concatenates masked source, destination, difference, and support channels, followed
+by two 3 × 3 GroupNorm–SiLU blocks. Support-weighted pooling, four relative support statistics,
+and a Fourier duration embedding feed a two-layer LayerNorm–GELU projection. Maze uses effect
+dimension 96, hidden width 128, duration embedding dimension 32, and comparison-network width
+256.
+In Section 3.3, Φ(z, z′; κ∗) = Φψ(z, z′; κ∗) = Pψ(Γ(z, z′; κ∗), τ0) ∈Rde abbreviates this shared
+preprocessing Γ and effect encoding at the fixed comparison scale τ0 = h, without an additional
+network or adapter; on vector latents (LeWM), Φ encodes (z, z′) and τ0 directly without spatial
+resampling Γ or mask κ∗.
+D.2
+DISCREPANCY, ANCHORING, AND SHORTLIST
+The comparison network maps target effect and candidate horizon to raw outputs rm, rγ, defining
+positive dimension weights and scale,
+vm =
+softplus(rm)
+max
+ d−1
+e
+P
+n softplus(rn), ϵD
+,
+γ = softplus(rγ) + γmin,
+Di = γ
+de
+X
+m
+vm(e∗
+m −ˆei,m)2.
+(D1)
+For support weights κ∗
+u, the anchor averages squared endpoint errors over feature channels and the
+target support. Define active-set population means µD, µA and standard deviations sD, sA. Scale
+matching is
+Ai =
+P
+u κ∗
+u C−1 P
+c(ˆzi,c,u −wc,u)2
+max(P
+u κ∗u, ϵD)
+,
+eDi = µA + max(sA, ϵD) clip[−c,c]
+
+Di −µD
+max(sD, ϵD)
+
+.
+(D2)
+Maze applies Equation (D2) to the lowest-anchor 128 candidates, separately per world-model member
+before inherited ensemble reduction. Other candidates retain anchors. Blending precedes clamping
+and addition of retained planner terms. Reference settings are 1 −ω = 0.9, c = 2, ϵD = 10−6, and
+γmin = 0.05. Across domains, the support-weighted endpoint anchor Ai in Equation (D2) is used in
+18
+
+
+Maze, Two-room, Counterflow, Button–Window, and Button–Drawer, replacing path-summed errors
+in Maze, path-averaged errors in Two-room, a final five-step average in Counterflow, and full-feature
+endpoint errors in Button–Window and Button–Drawer. Reach-Wall, PushT, and Cube instead retain
+each backbone’s native endpoint cost as Ai.
+The learned scale γ enters the raw discrepancy used for latent completion labels (Equation (B1)); in
+the planning cost, within-query standardization normalizes it away, so runtime weighting is set by ω
+and the anchor scale. Setting ω = 0 recovers the anchor alone.
+D.3
+TEACHER RECORDS AND THE TRAINING COST
+The collector takes frozen observation pairs and records the first ten-step low-level query without
+environment execution or the final AM-trained high-level model. Teacher goal cost sums full-feature
+errors over predicted steps and averages world-model members,
+GT
+i =
+h
+X
+b=1
+1
+ML
+ML
+X
+m=1
+MSE(ˆz(m)
+i,b , w),
+RT
+i = JT
+i −GT
+i ,
+Jψ,train
+i
+= Gψ,V
+i
++ RT
+i .
+(D3)
+Here superscript T denotes the teacher and JT
+i is the recorded total teacher cost. The student retains
+residual RT
+i , including action-perturbation correction and other active terms. Its goal score Gψ,V
+i
+uses
+the anchored blend and clamp over the entire retained pool V, without the runtime shortlist. Thus
+Equation (5) supervises decisions on the training pool, whereas Equation (4) uses the deployment
+shortlist. Training retains 500 candidates per query; deployment refines 128.
+Teacher records retain ensemble-averaged trajectory costs alongside the endpoint features used by
+PETAL. Candidate subsampling renormalizes teacher probabilities and recomputes updates on the
+retained pool. The objective therefore distills the recorded candidate decisions into an endpoint-based
+comparison.
+For nominal sequence ¯a, student probabilities (ˆp in Equation (5)) and the full sequence update (∆ˆa
+in Equation (5)) are
+pψ
+i =
+exp(−Jψ,train
+i
+/λp)
+P
+j∈V exp(−Jψ,train
+j
+/λp)
+,
+∆aψ =
+X
+i∈V
+pψ
+i (ai −¯a).
+Recorded teacher probabilities pT define ∆aT on the same pool. Equation (5) averages squared
+errors over all h × da entries of the sequence update, not only the first action.
+D.4
+SPATIAL MPPI DISTILLATION LOSS
+Let E contain the lowest-cost teacher elites. Standardization ZV(x) subtracts the valid-pool mean and
+divides by its population standard deviation with a positive floor. The auxiliary losses complementing
+Equation (5) are
+Lrank =
+mean
+i∈E,j∈V\E softplus(Jψ,train
+i
+−Jψ,train
+j
+),
+Lelite = DKL
+ Unif(E)
+ softmax
+ −ZV(Jψ,train)/λe
+
+,
+Lcost = meani∈V
+
+ZV(Gψ,V)i −ZV(Cend)i
+2 ,
+Cend
+i
+= MSE(ˆzi, w).
+(D4)
+Cost matching uses terminal errors, not path-summed GT . Elite counts round the configured fraction,
+retaining at least one candidate; empty ranking-pair sets contribute zero. Cost standardization has a
+separate numerical floor from runtime scale matching.
+19
+
+
+For the valid target and candidate effects in a minibatch, let Σ be their sample covariance and de their
+dimension. The representation terms follow variance and covariance regularization adapted from
+Bardes et al. (2022),
+Lvar = 1
+de
+X
+m
+[1 −
+p
+Σmm + ϵv]+,
+Lcov =
+1
+de(de −1)
+X
+m̸=n
+Σ2
+mn.
+(D5)
+The covariance uses the unbiased sample denominator. The spatial reference configuration uses KL
+and update weights 1, ranking weight 0.25, elite-distribution weight 1, and terminal-cost weight 0.1.
+Variance and covariance weights are 0.1 and 0.01, with ϵv = 10−4. The elite fraction is 0.1 and its
+standardized-cost temperature is 1. The MPPI distillation temperature is 0.0025.
+The equations above describe the spatial MPPI implementation. CEM-based planners supervise
+PETAL through elite preferences and their induced candidate-distribution updates, as described for
+the robot configuration in Section 4.4.
+E
+EXECUTOR MATCHING AND BUDGET SEMANTICS
+E.1
+EXECUTOR DEFINITION
+An executor is identified by its encoder, predictor, PETAL, selector, action normalization, optimizer,
+candidate counts, precision, local objective, h, k, action repetition, initialization, warm starts, and
+random-number scope. AM data are further tied to the waypoint representation and completion
+predicate. Any change to action selection is therefore matched by corresponding AM supervision.
+Related queries and repeated attempts remain grouped. Model selection and calibration use prepara-
+tion groups, with final evaluation groups reserved.
+Appendix D defines the spatial MPPI executor, and Appendix B defines its completion rules and
+score maps. The diagnostic AM in Appendix J is trained for the frozen full-latent controller without
+PETAL, which isolates AM’s predictive quality from the effect-based objective. For Cube, the +AM
+and ExAbs columns use AM trained with the full-latent and PETAL-enabled executors, respectively
+(Appendix L). In the physical-robot configuration, the frozen PETAL-enabled controller supplies AM
+labels for boundary selection and planning. The three robot tasks share these learned components
+(Appendix H.1). Task completion rules and special control phases are specified in Appendix H;
+budget roles are distinguished below.
+E.2
+REFERENCE BUDGET AND LOCAL CONTROL
+Boundary selection queries AM at the observed duration of each candidate training segment. Online
+selection instead scores first-waypoint completion at the fixed reference budget B0. The local
+prediction horizon h, execution prefix k, and comparison scale τ0 remain controller settings. Thus
+variable training boundaries and a fixed online comparison budget serve different roles within the
+same hierarchy.
+F
+DOMAIN-SPECIFIC REALIZATION
+Task-specific models share the roles of temporal abstraction, effect comparison, and executor-matched
+supervision, with adapters that preserve each backbone’s observation and action interfaces. The
+PLDM spatial reference uses target-conditioned support and MPPI weight and action-update supervi-
+sion (Appendix D). The physical-robot realization uses V-JEPA 2-AC with visual and proprioceptive
+inputs. Its CEM planner supervises PETAL through elite selection and candidate-distribution updates,
+with AM labels collected under the frozen PETAL-enabled controller. Parameters are not shared
+across backbone families. Appendix H identifies the remaining task backbones and completion rules,
+and Appendix I defines task success and interaction steps.
+20
+
+
+G
+ONLINE PLANNING ALGORITHM
+All learned parameters remain fixed; only candidate sequences and optimizer statistics change within
+each control round.
+Algorithm G1: Closed-loop planning with AM and PETAL.
+Inputs. Trained modules, current and goal observations, causal history, H, h, k, and fixed high-level
+and low-level search configurations.
+Control loop. Repeat until environment termination or exhaustion of the task execution budget.
+1 Encode the current and goal observations, retaining causal history; initialize or warm-start high-
+level search.
+2 At each high-level iteration, predict candidate macro-rollouts, score their first waypoints with AM,
+and update the plan using Equation (6).
+3 Take the returned plan’s first predicted state as w; compute shared support κ∗= K(zt, w) and
+effect target using Equation (3).
+4 Initialize or warm-start low-level search. At each iteration, predict primitive-action outcomes,
+compute endpoint effects and anchors, and update actions using Equation (4).
+5 Execute the returned sequence’s first k actions, stopping on environment termination; update
+observations and history, then replan at both levels.
+Both searches use their configured iterations and return optimized action sequences. AM’s budget,
+local horizon h, and execution prefix k follow the definitions in Appendix E. PETAL’s support and
+target effect stay fixed across candidates and are recomputed for each new waypoint. Deployment
+replans both levels after feedback while retaining the labeling executor’s local action-selection
+configuration. Task-specific direct-goal phases bypass high-level waypoint selection, including
+Reach-Wall’s final 15 environment actions (Appendix H.1).
+H
+EVALUATION PROTOCOLS
+H.1
+TASKS AND PREDICTIVE BACKBONES
+The simulated comparisons use seven primary tasks and four backbone families, complemented by
+two additional long-horizon evaluations in Appendix H.4. PLDM supplies the low-level model for
+Diverse Maze and separately adapted models for Two-room and Counterflow Navigation. LeWM
+supplies the PushT and Cube backbones. Reach-Wall uses JEPA-WMs, and Button–Window uses
+DINO-WM. Every primary simulated task (as well as Button–Drawer) uses a single world-fixed
+camera rather than an egocentric view, with constant camera pose within and across episodes: global
+two-dimensional renderings in Counterflow and Two-room, fixed top-down views in Maze and PushT,
+and fixed external views in Cube, Reach-Wall, Button–Window, and Button–Drawer (supplementary
+Visual AntMaze follows OGBench’s default agent-tracking third-person camera). Goal images
+are rendered by the same simulator under the same camera, lighting, and materials as episode
+observations, whereas intermediate hierarchical waypoints are model-predicted latent states. Each
+setting uses task-specific AM, PETAL, and high-level parameters.
+Diverse Maze. Each method is evaluated once on each of 40 queries per difficulty group, giving
+120 trials per method. Difficulty follows HWM’s shortest grid-path distance L, with easy, medium,
+and hard groups defined by L ∈[5, 8], [9, 12], and [13, 16], respectively (Zhang et al., 2026c). All
+methods share the same queries, success criterion, and execution budget. Every baseline, including
+HWM and the offline goal-conditioned methods, is rerun from its public implementation on our
+offline dataset and query set, so all comparisons in Table 1 share one protocol; absolute rates therefore
+differ from those reported by Zhang et al. (2026c). Both hierarchies use a ten-action local horizon
+and execute four actions before replanning. Table 1 reports success separately for the three groups,
+and Table S2 lists the underlying counts.
+PushT and Cube. Source-trajectory separations d ∈{25, 50, 75} define start–goal queries. Cube
+uses trajectory-goal queries rather than the standard OGBench goal distribution (Park et al., 2025).
+21
+
+
+Success is reported as mean ± sample standard deviation over three seeds, separately for each query
+separation.
+Reach-Wall. All configurations use the same 96 queries and a 100-step budget. Success in Tables 2
+and 5 means reaching the goal at least once within budget. Flat, HWM, and ExAbs reach the goal on
+31, 33, and 44 queries, giving 32.29%, 34.38%, and 45.83%, respectively. For reference, terminal
+success after the full budget is 21/96 (21.88%), 28/96 (29.17%), and 35/96 (36.46%), respectively.
+The deployment policy switches to direct-goal low-level control for the final 15 environment actions.
+Two-room. In the original layout, the upper passage permits only left-to-right motion, opposite to the
+evaluated crossing, whereas the lower passage is bidirectional. Evaluation uses original and mirrored
+layouts, 64 test episodes, and a 300-step budget.
+Counterflow Navigation. The agent starts below a goal in the upper region. An adverse-flow region
+opposes direct upward travel, while narrow side corridors permit alternative routes. Evaluation
+comprises 200 tasks with a 250-step budget. Success rates are 26.00%, 35.50%, and 54.50% for the
+flat planner, HWM, and ExAbs, respectively.
+Button–Window. The task requires pressing a button to unlock a window before moving it to the
+target position. Each method runs once on each of 60 distinct start–goal configurations, giving
+180 episodes across the three methods. Initial states, goal images, target window positions, and
+the 300-action budget are shared across methods. Success requires an active button-unlock state
+and a window-position error of at most 3 cm, maintained simultaneously for five consecutive action
+steps. Execution stops when this condition is first completed, and the fifth qualifying step defines
+the completion time. Trials that do not complete this condition within 300 actions are failures. Flat
+DINO-WM, HWM, and ExAbs succeed on 0, 0, and 13 of 60 trials, respectively (Table 2).
+Physical robot. An AgileX PiPER six-degree-of-freedom arm receives a fixed-view RGB image,
+end-effector pose, and gripper state. The deployment goal comprises an RGB image and its end-
+effector state. Actions specify end-effector pose increments, converted to joint commands by inverse
+kinematics, and a gripper command, matching the end-effector action interface of V-JEPA 2-AC
+(Assran et al., 2025). Each task uses ten start–goal configurations and five repetitions per method.
+Configurations are excluded from training, AM label collection, and tuning; the physical scene is
+reset and methods are interleaved. Timeouts, safety stops, and human interventions count as failures.
+Basket transfer succeeds when the released object lies entirely inside the basket. Drawer loading
+succeeds when the released object lies inside the opened drawer; closing is not required. Raised
+transfer succeeds when the object passes over the obstacle without contact and is released with its
+center within 3 cm of the planar target. The initial object position and the target lie on opposite sides
+of the obstacle. Camera and scene fixtures remain fixed while object, target, and arm starts vary. All
+three tasks share the adapted low-level predictor and, for ExAbs, the learned abstraction components
+and high-level model. Parameters are frozen during evaluation. An independent 50-trial repeat of
+basket transfer under the same held-out configurations and reset protocol yields 15/50 successes
+(30.00%), consistent with the primary 14/50 (28.00%) evaluation. Across failed hardware episodes,
+high-level subgoal ordering remains consistent while errors arise mainly from depth ambiguity
+under the single third-person RGB view during fine grasp closure or drawer-handle engagement.
+Model-predicted subgoals and deployment goal images are shown in Appendix M.2.
+H.2
+BASELINE IDENTITIES
+GCIQL denotes goal-conditioned IQL; HIQL is a hierarchical goal-conditioned method, and HILP
+learns goal-conditioned policies from Hilbert representations. HWM denotes the PLDM hierarchy in
+Maze. ExAbs denotes our complete method, which integrates the AM and PETAL modules into the
+hierarchy.
+In PushT and Cube, the HWM reference is Hi-LeWM (Caselli et al., 2026), which adds an HWM-
+style high-level macro-action predictor to a frozen LeWM low-level planner. We evaluate the
+released Hi-LeWM checkpoints and planning configurations (Zenodo record 21353240, https:
+//doi.org/10.5281/zenodo.21353240) without modification under our seeds and query sets. The four
+configurations in Tables 3 and S1, Hi-LeWM and Hi-LeWM-C under online and staged execution,
+are defined by Caselli et al. (2026). Hi-LeWM uses standard high-level CEM, whereas Hi-LeWM-C
+constrains the search around macro-actions encoded from training trajectories. Online replans the
+22
+
+
+high level periodically, whereas staged commits to a sequence of high-level targets computed at the
+start of the episode; neither updates parameters during deployment. Hi-LeWM thus provides the
+HWM hierarchy on the same LeWM backbone as ExAbs, and all four configurations are evaluated
+on the same query sets and protocol as ExAbs. The physical-robot comparison shares one adapted
+V-JEPA 2-AC predictor. Its HWM-style reference uses randomly selected valid internal training
+boundaries, whereas ExAbs uses AM-selected boundaries.
+In Table 2, Flat uses DINO-WM on Button–Window and Button–Drawer, JEPA-WMs on Reach-Wall,
+separately adapted PLDM models on Two-room and Counterflow, and LeWM on Visual AntMaze.
+Table S1: Complete manipulation success (%). Mean ± sample SD over three seeds at all
+source-trajectory separations. Hi-LeWM and Hi-LeWM-C follow Caselli et al. (2026)
+(Appendix H.2). Bold marks the highest mean within each task and separation, including ties.
+Method
+d = 25
+d = 50
+d = 75
+PushT
+Flat LeWM
+82.0 ± 3.5
+38.7 ± 5.0
+19.3 ± 4.6
+Hi-LeWM online
+72.7 ± 1.2
+30.7 ± 5.2
+14.0 ± 3.5
+Hi-LeWM-C online
+74.7 ± 3.1
+39.3 ± 4.2
+16.7 ± 6.4
+Hi-LeWM staged
+82.0 ± 6.0
+38.7 ± 6.1
+13.3 ± 6.4
+Hi-LeWM-C staged
+64.0 ± 5.3
+44.7 ± 6.4
+10.0 ± 2.0
+ExAbs
+83.3 ± 3.1
+40.7 ± 2.5
+24.0 ± 3.5
+Cube
+Flat LeWM
+71.3 ± 4.2
+52.0 ± 5.3
+61.3 ± 9.0
+Hi-LeWM online
+68.0 ± 3.5
+56.0 ± 3.5
+68.7 ± 8.3
+Hi-LeWM-C online
+68.0 ± 6.9
+59.3 ± 3.1
+70.0 ± 11.1
+Hi-LeWM staged
+67.3 ± 6.4
+53.3 ± 5.0
+52.7 ± 7.6
+Hi-LeWM-C staged
+62.0 ± 4.0
+57.3 ± 8.1
+48.7 ± 3.1
+ExAbs
+68.7 ± 3.1
+59.3 ± 6.4
+72.7 ± 4.6
+H.3
+TRAINING STAGES
+After backbone adaptation, the encoder and low-level predictor remain fixed while the abstraction
+components and high-level dynamics are learned. AM additionally uses preparation-time execution
+outcomes, separate from predictive-training trajectories and evaluation episodes. In the robot ex-
+periment, these outcomes are collected with the frozen PETAL-enabled controller. Baselines keep
+their own search configurations (the released ones for Hi-LeWM), and execution budgets, counted in
+environment actions, are shared within each task.
+H.4
+ADDITIONAL SEQUENTIAL AND LOCOMOTION TASKS
+To examine multi-stage precondition manipulation and higher-degree-of-freedom locomotion beyond
+the primary suite, we evaluate Button–Drawer and Visual AntMaze alongside Button–Window
+(Table S15).
+Button–Drawer. Using DINO-WM under the same visual-goal interface and 20-step local planning
+horizon as Button–Window, a robot arm must press a button to unlock a drawer before opening the
+drawer to its target configuration. Only the final goal image is provided, without stage annotations,
+and pressing the button alone does not satisfy the task rule. In Button–Window, successful ExAbs
+episodes average roughly 210 environment steps, exceeding ten times the local planning horizon.
+Evaluated across 60 start–goal configurations, ExAbs completes 11/60 trials (18.33%), whereas
+HWM completes 0/60 (0.00%).
+Visual AntMaze. On OGBench visual-antmaze-medium (Park et al., 2025), an eight-degree-
+of-freedom quadruped driven by joint torque commands must route around maze walls from pixels.
+All three planners use the official 50-task evaluation set with a 350-step execution budget. Flat
+uses a separately trained LeWM checkpoint. HWM and ExAbs share the released low-level model
+(Zhang et al., 2026b) and task definitions, with physical initial states sampled separately for the two
+evaluations. Table S15 reports successes out of 50 tasks.
+23
+
+
+I
+COMPLETION AND ACTION METRICS
+I.1
+SUCCESS AND REPETITIONS
+Success is the percentage of scheduled trials satisfying the task’s completion rule. AM labels describe
+fixed-waypoint completion, while task-level success concerns the final requested goal. Reach-Wall
+counts a trial as successful once the goal is reached within budget. Terminal success after the full
+budget is recorded separately for reference in Appendix H.1.
+PushT and Cube report means and sample standard deviations over three seeds separately for each
+query separation. Other tasks report observed rates on fixed query sets, and Table S2 gives the
+underlying success counts. Main-text tables and three-seed appendix tables round rates to one
+decimal; fixed-set appendix tables report two decimals.
+Table S2: Success counts on fixed query sets. Entries are successes/trials with the rate (%) in
+parentheses.
+Maze method
+Easy
+Medium
+Hard
+GCIQL
+31/40 (77.50)
+14/40 (35.00)
+9/40 (22.50)
+HIQL
+34/40 (85.00)
+25/40 (62.50)
+17/40 (42.50)
+HILP
+16/40 (40.00)
+5/40 (12.50)
+3/40 (7.50)
+PLDM
+36/40 (90.00)
+26/40 (65.00)
+23/40 (57.50)
+HWM
+40/40 (100.00)
+37/40 (92.50)
+31/40 (77.50)
+ExAbs
+40/40 (100.00)
+39/40 (97.50)
+36/40 (90.00)
+Task
+Flat
+HWM
+ExAbs
+Button–Window
+0/60 (0.00)
+0/60 (0.00)
+13/60 (21.67)
+Reach-Wall
+31/96 (32.29)
+33/96 (34.38)
+44/96 (45.83)
+Two-room
+0/64 (0.00)
+5/64 (7.81)
+13/64 (20.31)
+Counterflow
+52/200 (26.00)
+71/200 (35.50)
+109/200 (54.50)
+Basket transfer
+2/50 (4.00)
+10/50 (20.00)
+14/50 (28.00)
+Drawer loading
+0/50 (0.00)
+5/50 (10.00)
+8/50 (16.00)
+Raised transfer
+0/50 (0.00)
+12/50 (24.00)
+15/50 (30.00)
+I.2
+SUCCESSFUL-TRIAL STEP MEANS
+Step means average environment actions over each method’s own successful trials, giving the
+conditional execution length given success. All scheduled trials contribute to task success rates.
+Table S3: Successful-trial step means. Values plotted in Figure S1; each entry averages the
+corresponding method’s own successful trials. HWM is the PLDM hierarchy in Maze and Hi-LeWM
+online in PushT and Cube.
+Task and group
+Flat
+HWM
+ExAbs
+Maze Easy
+405.56
+103.43
+86.78
+Maze Medium
+462.65
+166.30
+135.95
+Maze Hard
+482.00
+244.19
+219.89
+PushT
+31.13
+24.32
+20.38
+Cube
+12.05
+6.99
+6.09
+Figure S1 divides each mean by the HWM mean in the same setting, which displays relative
+differences while keeping each task on its own step scale. Flat denotes PLDM for Maze and LeWM
+for the manipulation tasks. ExAbs uses fewer steps than both references in all five settings, including
+Maze Easy, where ExAbs and HWM succeed on the same 40 queries.
+I.3
+FIGURE AND TABLE CONVENTIONS
+Step figures display the conditional means defined above. Table bolding marks the largest observed
+mean, including ties. Qualitative comparisons use matched starts and goals and normalized display
+24
+
+
+Maze
+Easy
+Maze
+Medium
+Maze
+Hard
+PushT
+Cube
+0
+1
+2
+3
+4
+Relative steps
+Flat
+HWM
+ExAbs
+Figure S1: Successful-execution steps. Mean environment steps over each method’s own successful
+trials, normalized by the HWM mean in the same setting. Raw values are in Table S3.
+time. The waypoint columns contain representative predictions, with timing conventions specified in
+Appendix M. Both successful and unsuccessful executions are included.
+J
+AM EXECUTION DIAGNOSTICS
+J.1
+FIXED-WAYPOINT PROTOCOL AND PROBABILITY READOUTS
+Figure 7a–b evaluates one frozen AM checkpoint, trained for the full-latent controller described
+below, on 400 observed source–waypoint transitions across six Maze layouts that are disjoint from the
+25 layouts used to train AM. Candidates were observed forward transitions with recorded trajectory
+gaps of 8–32 actions, selected independently of execution outcomes and AM scores. Source states
+already satisfying the completion criterion were excluded. The six layouts contributed 67, 67, 67, 67,
+66, and 66 attempts.
+The frozen full-latent baseline controller, without PETAL, held each requested waypoint fixed while
+replanning from feedback. Its MPPI planner used a ten-action horizon, 500 candidates, one refinement,
+temperature 0.0025, and noise scale 5. Actions were replanned after every four environment control
+actions. Attempts were observed for at most 32 actions. Completion was the first post-action state
+with planar distance at most 0.5 from the waypoint or positive environment reward. The prespecified
+primary budget was ten actions, with 274 completed and 126 uncompleted requests.
+AM supplied raw budget-dependent probabilities, without the held-out calibration used during
+planning. The distance comparator used negative latent endpoint mean-squared error as a ranking
+score. The constant prior was estimated independently from 18,473 validation records across four
+equally weighted layouts. Its ten-action probability was 0.642. Brier scores compare AM with the
+prior, while AUROC compares AM with latent distance (Table S4).
+Table S4: Overall AM diagnosis at ten actions. Estimates weight layouts equally. Brackets are 95%
+layout-cluster bootstrap intervals. A dash denotes an inapplicable readout.
+Scoring rule
+AUROC ↑
+Brier ↓
+AM
+0.793 [0.725, 0.860]
+0.191 [0.181, 0.200]
+Latent distance
+0.547 [0.508, 0.592]
+—
+Validation prior
+—
+0.218 [0.208, 0.230]
+The paired AM-minus-distance AUROC difference is 0.246 [0.153, 0.326]; the prior-minus-AM Brier reduction
+is 0.027 [0.019, 0.037].
+Overall statistics use an equal-layout mixture, with each query weighted inversely by its layout’s query
+count. Uncertainty uses 2,000 percentile bootstrap resamples of the six layout clusters, preserving
+method pairing and shared attempts across budgets. A probability-bin analysis with bins of width 0.2
+shows that the raw scores are well ordered but compressed: queries with mean predicted probability
+25
+
+
+0.538 complete at a rate of 0.270, whereas those with mean prediction 0.672 complete at a rate of
+0.796. Planning therefore uses the per-budget calibrated scores of Appendix B.3.
+J.2
+WITHIN-SOURCE CANDIDATE COMPARISONS
+The same 400 attempts formed 153 source groups. Each group shared its layout, source episode,
+timestep, and restored physical source state. The candidate analysis uses all 111 multi-candidate
+groups for selected completion and their 46 mixed-outcome groups for concordance; the 42 singleton
+groups do not admit within-source selection. Groups with identical outcomes remain in selection
+estimates but do not define success–failure rankings.
+Concordance is the fraction of completed–uncompleted candidate pairs correctly ordered within a
+group, with half credit for tied scores. Selected completion is the observed completion indicator
+of the highest-scoring candidate, averaged uniformly over ties. Group summaries are averaged
+equally within each layout and then across layouts. The five scoring rules use the same eligible
+groups and paired layout resamples. Uniform selection averages the completion indicators of all
+candidates within each group, giving its expected completion rate. Figure 7b displays this reference
+alongside latent-distance and AM selection. Physical distance and shorter recorded trajectory gap use
+information unavailable to the visual planner; Table S5 reports both controls with their intervals.
+Table S5: Within-source diagnosis. Concordance uses 46 mixed-outcome groups; selected
+completion uses all 111 multi-candidate groups. Brackets are 95% percentile intervals from 2,000
+paired layout-cluster bootstrap resamples.
+Scoring rule
+Concordance ↑
+Selected completion
+(%) ↑
+Uniform
+0.500 [0.500, 0.500]
+67.10 [62.05, 71.73]
+Latent distance
+0.689 [0.596, 0.796]
+71.49 [67.84, 75.96]
+AM
+0.863 [0.768, 0.953]
+82.25 [77.32, 87.10]
+Physical distance†
+0.988 [0.970, 1.000]
+86.82 [82.60, 90.70]
+Shorter trajectory gap†
+0.992 [0.977, 1.000]
+86.82 [82.60, 90.70]
+†Privileged diagnostic controls. The paired AM-minus-latent differences are 0.174 [0.030, 0.311] in
+concordance and 10.77 [4.60, 17.25] percentage points in selected completion, computed before rounding.
+Selected completion is evaluated retrospectively from the recorded fixed-waypoint attempts.
+AM ranks completion more accurately and selects more frequently completed waypoints than the
+backbone’s latent matching rule, closing most of the gap between latent distance and the privileged
+references using only the planner’s latent inputs.
+J.3
+BUDGET-DEPENDENT PREDICTION
+Table S6 reports all evaluated budgets from the same 400 attempts. AM has higher AUROC than latent
+distance and lower Brier error than the validation prior at every evaluated budget, with the largest
+AUROC gains (0.30–0.37) at budgets of 16–32 actions. Each budget specifies a completion event and
+queried CDF value, while the local horizon and execution procedure remain fixed. Budget-specific
+priors and completion counts accompany the scores to show changes in completion prevalence.
+Figure S2 complements the marginal intervals with paired differences across budgets.
+26
+
+
+Table S6: Budget-dependent AM diagnosis. All rows use the same 400 attempts and equal-layout
+weighting. Parenthetical completion counts are unweighted. Brackets denote 95% layout-cluster
+bootstrap intervals.
+Budget
+(completed)
+AM
+AUROC
+Latent distance
+AUROC
+AM
+Brier
+Prior
+Brier
+8
+(215)
+0.733
+[0.658, 0.811]
+0.526
+[0.485, 0.562]
+0.240
+[0.233, 0.246]
+0.251
+[0.250, 0.251]
+10
+(274)
+0.793
+[0.725, 0.860]
+0.547
+[0.508, 0.592]
+0.191
+[0.181, 0.200]
+0.218
+[0.208, 0.230]
+16
+(339)
+0.871
+[0.807, 0.926]
+0.506
+[0.452, 0.557]
+0.109
+[0.092, 0.123]
+0.130
+[0.110, 0.150]
+24
+(364)
+0.908
+[0.874, 0.937]
+0.570
+[0.495, 0.626]
+0.069
+[0.051, 0.090]
+0.083
+[0.062, 0.110]
+32
+(372)
+0.879
+[0.819, 0.925]
+0.580
+[0.437, 0.662]
+0.056
+[0.034, 0.081]
+0.067
+[0.043, 0.097]
+8 10
+16
+24
+32
+Budget (Actions)
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+AUROC
+(a) Ranking Across Budgets
+AM
+Latent Distance
+8 10
+16
+24
+32
+Budget (Actions)
+0.00
+0.05
+0.10
+0.15
+0.20
+0.25
+Brier Score
+(b) Probability Error
+AM
+Validation Prior
+0.0
+0.2
+0.4
+AUROC Gain
+8
+10
+16
+24
+32
+Budget (Actions)
+(c) Paired Ranking Gain
+0.00
+0.02
+0.04
+Brier Reduction
+8
+10
+16
+24
+32
+Budget (Actions)
+(d) Paired Error Reduction
+Figure S2: Budget-dependent prediction quality and paired improvements. (a) AUROC for AM
+and negative latent distance. (b) Brier scores for AM and independent budget-specific validation
+priors. (c) AUROC gain, AM minus latent distance. (d) Brier reduction, validation prior minus
+AM. Positive values in the lower panels favor AM; dashed lines mark zero difference. Points are
+layout-balanced estimates; bars are 95% percentile intervals from the same 2,000 layout-cluster
+resamples over six layouts. Upper-panel series are offset horizontally by 0.23 actions for readability.
+Budgets are 8, 10, 16, 24, and 32 actions from the same 400 attempts.
+27
+
+
+K
+PETAL REPRESENTATION DIAGNOSTICS
+K.1
+FROZEN-MODEL READOUT PROTOCOL
+Frozen-model diagnostics quantify motion readout, target-specific responses, and sensitivity to
+controlled appearance changes. All control models are fixed, three probe fits are averaged before
+resampling, and intervals resample each cohort’s independent units.
+The Reach-Wall readout uses 16,384 training windows, 1,019 calibration windows, and 1,029
+diagnostic windows from 15 source episodes. Source episodes are the independent resampling units,
+with overlapping windows kept together. Each predicted transition is produced by the retrained
+high-level predictor (L2) from an executed action segment. PETAL and matched random use the
+same feature dimension, preprocessing, probe architecture, and fitting budget. The Full-state features
+reference retains the complete source-endpoint features and gives the probe a larger input. The two
+proprioception references read out displacement from the predicted low-dimensional proprioceptive
+state, a channel that directly encodes the target quantity. Table S7 reports all five readouts.
+Table S7: Predicted-transition readout on Reach-Wall. Mean Euclidean XYZ error is in
+millimeters; brackets give 95% source-episode bootstrap intervals. Parameter counts refer only to the
+probe.
+Readout
+Probe parameters
+Error [95% interval]
+PETAL
+6,916
+17.53 [15.98, 19.19]
+Matched random
+6,916
+23.91 [20.89, 27.11]
+Full-state features
+26,215,172
+51.26 [48.32, 54.09]
+Predicted proprioception, MLP
+1,796
+17.57 [16.01, 19.23]
+Direct predicted displacement
+0
+17.59 [16.04, 19.23]
+PETAL’s mean error is lower than matched random in 13 of the 15 episode averages, an overall
+reduction of 26.7%. It also matches the proprioception references (17.53 vs. 17.57 and 17.59 mm),
+although PETAL is trained without displacement supervision. The table uses a 10,000-draw percentile
+bootstrap summary; the main figure uses a separate 5,000-draw summary of the same observations.
+K.2
+PAIRED APPEARANCE INTERVENTION
+The appearance cohort comprises 96 executed 15-step action prefixes, separate from the preceding
+readout cohort. Native, cool, and warm material colors share physical transitions, endpoints, and
+camera geometry. Frozen representations are recomputed under each appearance without refitting the
+probes; predicted-transition probes receive model-predicted endpoints rather than true future states.
+The 288 renderings form three paired conditions over the physical prefixes. Native proprioceptive
+inputs remain available in every condition.
+Table S8: Displacement error under recoloring. Absolute errors in millimeters. Means and 95%
+paired query-bootstrap intervals use the same 96 physical prefixes.
+Readout
+Native
+Cool
+Warm
+PETAL
+28.80
+[25.74, 31.97]
+25.07
+[22.93, 27.26]
+28.31
+[25.93, 30.74]
+Matched random
+91.17
+[85.84, 96.86]
+88.46
+[83.19, 94.03]
+109.94
+[103.78, 116.47]
+Full-state features
+65.66
+[63.42, 67.96]
+68.24
+[64.50, 71.98]
+63.98
+[59.73, 68.37]
+Predicted proprioception, MLP
+24.44
+[21.93, 27.10]
+20.80
+[18.95, 22.73]
+26.21
+[23.84, 28.67]
+Direct predicted displacement
+24.20
+[21.49, 27.05]
+20.26
+[18.30, 22.29]
+26.08
+[23.55, 28.73]
+Under both recolorings, PETAL retains lower error and drift than matched random and Full-state
+features, reducing drift by 63.0% and 73.2% relative to Full-state features. Its drift approaches that
+28
+
+
+Native
+Cool
+Warm
+0
+30
+60
+90
+120
+Displacement error (mm)
+(a) Retained physical change
+Native
+Cool
+Warm
+0
+10
+20
+30
+40
+Paired prediction drift (mm)
+(b) Appearance sensitivity
+Reach-Wall: 96 paired physical prefixes
+PETAL
+Matched random
+Full transition
+Proprio readout
+Direct predicted proprio
+Figure S3: Appearance controls on matched physical transitions. (a) Displacement readout error
+and (b) drift from the native-color readout for all five representations. Points show means and bars
+show 95% paired query-bootstrap intervals over 96 physical prefixes, after averaging the three probe
+fits. Plot labels Full transition, Proprio readout, and Direct predicted proprio denote the Full-state
+features, Predicted proprioception (MLP), and Direct predicted displacement references. Native drift
+is zero by definition. Figure 7d summarizes the same cohort.
+Table S9: Recoloring-induced readout drift. Same 96 prefixes as Table S8. Values are means in
+millimeters with 95% paired query-bootstrap intervals. Drift is the Euclidean distance from the
+native-color readout.
+Readout
+Cool
+Warm
+PETAL
+12.94 [11.67, 14.31]
+10.74 [10.00, 11.53]
+Matched random
+23.18 [21.69, 24.71]
+40.67 [39.50, 41.80]
+Full-state features
+35.01 [33.34, 36.65]
+40.06 [38.02, 42.10]
+Predicted proprioception, MLP
+10.67 [9.46, 12.00]
+8.36 [7.81, 8.95]
+Direct predicted displacement
+10.72 [9.46, 12.10]
+8.81 [8.23, 9.40]
+of the proprioception references (Tables S8 and S9), indicating that in this out-of-distribution probe
+PETAL largely discounts appearance changes that leave the physical transition unchanged.
+K.3
+SAME-START TARGET RESPONSES IN MAZE
+The Maze cohort contains eight maps and 32 starting states, each paired with two physically executed
+targets over the same 40-primitive-step window. It contains 32 target pairs and 64 transitions. Let ∆d
+denote the difference between the two executed displacements and ∆ˆd the corresponding difference
+between probe readouts. Positive alignment and signed response gain are defined as
+1
+h
+⟨∆ˆd, ∆d⟩> 0
+i
+,
+g = ⟨∆ˆd, ∆d⟩
+∥∆d∥2
+2
+.
+An exact target-induced displacement difference has gain one, while positive alignment measures
+agreement in direction. Table S10 reports direction and magnitude together, averaging across three
+probe fits. Source only reads out from source-state features alone, so both targets receive the same
+readout.
+29
+
+
+Table S10: Target-specific responses in Maze. Direction and magnitude over 32 pairs from eight
+maps. Alignment is the percentage of target pairs with a positive inner product between readout and
+executed displacement differences.
+Readout
+Positive alignment (%)
+Signed response gain
+PETAL
+100.00
+0.302
+Matched random
+81.25
+0.217
+Full-state features
+100.00
+1.137
+Source only
+0.00
+0.000
+−0.5
+0.0
+0.5
+Relative x (Maze units)
+−0.75
+−0.50
+−0.25
+0.00
+0.25
+0.50
+0.75
+Relative y (Maze units)
+(a) PETAL
+−0.5
+0.0
+0.5
+Relative x (Maze units)
+−0.75
+−0.50
+−0.25
+0.00
+0.25
+0.50
+0.75
+Relative y (Maze units)
+(b) Matched random
+−0.5
+0.0
+0.5
+Relative x (Maze units)
+−0.75
+−0.50
+−0.25
+0.00
+0.25
+0.50
+0.75
+Relative y (Maze units)
+(c) Full transition
+Maze: median-error pair 27; aggregate statistics over 32 pairs
+Positive alignment: 100.00%
+Signed response gain: 0.30
+Positive alignment: 81.25%
+Signed response gain: 0.22
+Positive alignment: 100.00%
+Signed response gain: 1.14
+Target A
+Target B
+Executed change
+Predicted readout
+Figure S4: Target-specific motion readouts in Maze. Solid arrows show executed displacements;
+dashed arrows show probe readouts for two targets sharing a starting state. Pair 27 has the upper-
+median PETAL pair error among the 32 pairs. The plot label Full transition denotes the Full-state
+features reference. Readout arrows are shown without bias removal or rescaling. Footer statistics
+summarize all 32 pairs, averaged over three fits.
+K.4
+CANDIDATE SELECTION AND CLOSED-LOOP CONTROL UNDER BACKGROUND SHIFTS
+To test whether shared static scene content cancels in full-state latent comparisons, we evaluate
+four controlled interventions that modify only task-irrelevant background appearance while keeping
+camera geometry, initial states, physical goals, dynamics, models, and planning budgets fixed (online
+AM disabled throughout; Table S16):
+1. Real outcomes (Control 1): Fixed candidate action sequences and their ground-truth
+physical outcomes are rendered under a common background and rescored after changing
+that background. Because no predicted endpoint enters the score, prediction error and
+cross-level predictor mismatch play no role; changes in physical attainment of the selected
+candidate directly reflect encoder entanglement between background and pose.
+2. Episode-constant shift (Control 2): Current, historical, and goal observations all share the
+modified background throughout closed-loop hierarchical execution, measuring full-task
+success.
+3. Expert local targets (Control 3): Only the goal image is rendered on the modified back-
+ground while pursuing fixed physical local endpoints from expert trajectories.
+4. Handoff local targets (Control 4): Same setup as Control 3 using physical endpoints
+reached at the first hierarchical handoff.
+Complete numerical results across all four controls are reported in Table S16 (Appendix L.4). In
+Control 1, changing the shared background alters candidate rankings even on ground-truth physical
+outcomes, lowering base-scoring attainment in three of the five tasks: from 37.5% to 15.6% on Two-
+room (32-query medium group), 56.0% to 44.0% on PushT, and 78.0% to 70.0% on Cube. PETAL
+30
+
+
+reduces the drop in each of those three tasks and preserves 97.0% local attainment on Counterflow in
+Controls 3 and 4 versus 62.0% and 55.5% without PETAL.
+L
+MODULE ABLATIONS
+L.1
+CONFIGURATIONS AND COMPLETE SUCCESS SUMMARIES
+Five configurations cover six tasks and eleven settings. L2 is the high-level model retrained on
+AM-selected trajectory segments, evaluated without AM or PETAL scoring during deployment.
+Every augmented configuration uses L2 as the hierarchy’s high-level world model and adds AM,
+PETAL, or both; the last is ExAbs. HWM is task specific and denotes Hi-LeWM online in PushT and
+Cube. Tables S11 and S12 give the summaries underlying Table 5, and Appendix I reports completion
+steps.
+Table S11: Three-seed ablations. Success rates (%) are mean ± sample SD. All augmented columns
+use L2 as the high-level world model. Bold marks the highest mean, including ties.
+Setting
+HWM
+L2
++AM
++PETAL
+ExAbs
+PushT d = 25
+72.7 ± 1.2
+81.3 ± 1.2
+82.7 ± 3.1
+81.3 ± 1.2
+83.3 ± 3.1
+PushT d = 50
+30.7 ± 5.2
+28.7 ± 1.9
+28.0 ± 3.3
+32.7 ± 3.4
+40.7 ± 2.5
+PushT d = 75
+14.0 ± 3.5
+19.3 ± 1.2
+21.3 ± 8.3
+22.0 ± 3.5
+24.0 ± 3.5
+Cube d = 25
+68.0 ± 3.5
+64.7 ± 5.0
+66.7 ± 6.4
+66.7 ± 3.1
+68.7 ± 3.1
+Cube d = 50
+56.0 ± 3.5
+58.7 ± 4.2
+59.3 ± 6.4
+58.7 ± 4.2
+59.3 ± 6.4
+Cube d = 75
+68.7 ± 8.3
+69.3 ± 9.5
+68.7 ± 10.3
+68.7 ± 11.0
+72.7 ± 4.6
+Table S12: Fixed-set ablations. Values are success rates (%) from one evaluation per configuration.
+All augmented columns use L2 as the high-level world model. Bold marks the largest rate, including
+ties.
+Setting
+HWM
+L2
++AM
++PETAL
+ExAbs
+Maze Medium
+92.50
+95.00
+97.50
+92.50
+97.50
+Maze Hard
+77.50
+82.50
+82.50
+85.00
+90.00
+Reach-Wall
+34.38
+36.46
+37.50
+47.92
+45.83
+Counterflow
+35.50
+37.50
+44.50
+56.50
+54.50
+Two-room
+7.81
+9.38
+15.63
+15.63
+20.31
+ExAbs improves success over HWM in all eleven settings and attains the highest or tied-highest
+success in nine of them. Retraining on AM-selected segments (L2) already improves over HWM
+in nine settings, and completion-aware selection and effect-based control add complementary, task-
+dependent gains on top of it.
+L.2
+PROTOCOL DISTINCTIONS
+Reach-Wall. All ablation rates use goal attainment within the same 100-step evaluation budget. The
+HWM reference is 33/96 (34.38%), as in Table 2. The L2, +AM, +PETAL, and ExAbs counts are 35,
+36, 46, and 44 out of 96. Appendix H.1 specifies the completion rule and final direct-goal control
+phase.
+Cube. +AM uses AM trained with the full-latent executor, and ExAbs uses AM trained with the
+PETAL-enabled executor, so each column pairs AM with the local-control objective that produced its
+labels.
+Two-room. The module comparison uses the same 64 test episodes and 300-step budget as Table 2.
+L.3
+ADDITIONAL ROBUSTNESS CHECKS
+Counterflow: stronger baselines and sensitivity. Table S13 reruns Counterflow on the same
+200 tasks, 250-step budget, checkpoints, and planner seed as Table 2, changing one factor per row.
+31
+
+
+Doubling HWM’s candidates at both levels or lengthening its local horizon raises its success by at
+most 6.0 points, and both variants remain below ExAbs, so the gain is not explained by additional
+search. Across seven single-factor changes to ExAbs’s AM weight λAM, reference budget B0, and
+threshold weight λbar (Equation (6)), success stays within 50.5–56.5%, and every paired interval
+against the default includes zero. All seven settings exceed every HWM variant.
+Table S13: Counterflow robustness. Success counts (rates, %) over the same 200 tasks, one
+evaluation per row. Differences are relative to default ExAbs in percentage points, with 95% paired
+bootstrap intervals over tasks. Multipliers scale the default value.
+Method
+Change
+Success
+∆vs. ExAbs
+ExAbs
+Default
+109/200 (54.50)
+–
+HWM
+Default
+71/200 (35.50)
+−19.0 [−28.0, −9.5]
+HWM
+2× candidates, both levels
+72/200 (36.00)
+−18.5 [−27.5, −9.5]
+HWM
+Local horizon h+5
+83/200 (41.50)
+−13.0 [−22.5, −3.5]
+ExAbs
+λAM × 2
+110/200 (55.00)
++0.5 [−5.5, 6.5]
+ExAbs
+λAM × 0.5
+106/200 (53.00)
+−1.5 [−7.5, 4.5]
+ExAbs
+B0 × 1.5
+106/200 (53.00)
+−1.5 [−7.5, 4.5]
+ExAbs
+B0 × 0.5
+101/200 (50.50)
+−4.0 [−10.0, 2.0]
+ExAbs
+λbar × 2
+101/200 (50.50)
+−4.0 [−10.5, 2.5]
+ExAbs
+λbar × 0.5
+113/200 (56.50)
++2.0 [−4.0, 8.0]
+ExAbs
+λbar = 0
+112/200 (56.00)
++1.5 [−5.0, 8.0]
+Two-room: additional planner seeds. Table S14 repeats the Two-room comparison with two
+new planner seeds, keeping the frozen models, 64 test episodes, and 300-step budget fixed. ExAbs
+succeeds in 12 and 9 episodes, against 1 and 0 for HWM; averaged over the two seeds, the gain is
+15.6 points (95% interval [7.8, 24.2], resampling test episodes).
+Table S14: Two-room with additional planner seeds. Success counts (rates, %) over 64 test
+episodes. p is the two-sided exact McNemar test on paired episodes.
+Planner seed
+HWM
+ExAbs
+p
+Seed A
+1/64 (1.56)
+12/64 (18.75)
+0.003
+Seed B
+0/64 (0.00)
+9/64 (14.06)
+0.004
+Mean
+0.78
+16.41
+–
+L.4
+EXTENDED TASKS, BACKGROUND CONTROLS, INTERNAL PETAL ABLATIONS, AND
+OFFLINE HIERARCHY BASELINES
+Table S15 summarizes the extended sequential and locomotion evaluations defined in Appendix H.4,
+and Table S16 reports the four background-shift controls defined in Appendix K.4.
+Table S15: Extended sequential and locomotion benchmarks. Entries show complete-task
+successes/trials and rates (%); protocols in Appendix H.4.
+Task
+Challenge
+Flat
+HWM
+ExAbs
+Button–Window
+Press button, then slide window
+0/60 (0.00)
+0/60 (0.00)
+13/60 (21.67)
+Button–Drawer
+Press button, then open drawer
+0/60 (0.00)
+0/60 (0.00)
+11/60 (18.33)
+Visual AntMaze
+8-DoF quadruped locomotion and routing
+8/50 (16.00)
+18/50 (36.00)
+23/50 (46.00)
+Path-aggregated versus endpoint-only base cost. In the PLDM tasks where PETAL’s anchor
+replaces temporal path aggregation, Table S17 compares the native path-aggregated goal cost (T0)
+with endpoint-only distance (T1) when both PETAL and online AM are disabled. Endpoint-only
+scoring changes success by −3.13 to +1.17 percentage points, improving Counterflow slightly while
+lowering the other three settings.
+32
+
+
+Table S16: Background-shift controls across five tasks covering all four protocols (native →
+modified background, %). Online AM is disabled in all arms (protocols in Appendix K.4).
+Two-room uses the 32-query medium group; Control 2 averages three planning seeds on Counterflow,
+Cube, and Reach-Wall, and all other entries use one matched planning seed. Control 1 reports
+physical attainment of the selected real candidate; Control 2 reports full-task success; Controls 3–4
+report local-target attainment. On Reach-Wall under Control 2, PETAL retains 47.9→40.6% versus
+31.9→20.5% without PETAL; on Maze Medium and Hard under Control 3, PETAL retains
+100→90.0% and 100→87.5% versus 100→87.5% and 100→85.0% without PETAL.
+Task
+Ctrl 1: Real
+(Base | PETAL)
+Ctrl 2: Episode
+(w/o | w/ PETAL)
+Ctrl 3: Expert
+(w/o | w/ PETAL)
+Ctrl 4: Handoff
+(w/o | w/ PETAL)
+Counterflow
+82.0→83.0 | 93.0→96.5 40.7→19.2 | 60.2→50.8 100→62.0 | 99.5→97.0
+100→55.5 | 99.5→97.0
+Cube (d=50)
+78.0→70.0 | 78.0→74.0 57.3→36.7 | 56.7→42.0 98.0→54.0 | 98.0→78.0 98.0→58.0 | 98.0→80.0
+Two-room (med.) 37.5→15.6 | 40.6→25.0 15.6→12.5 | 31.3→28.1 96.9→62.5 | 93.8→78.1
+100→75.0 | 100→81.3
+PushT (d=50)
+56.0→44.0 | 54.0→48.0 28.0→20.0 | 32.0→26.0 74.0→52.0 | 76.0→64.0 80.0→60.0 | 82.0→72.0
+Button–Window
+10.0→10.0 | 10.0→8.3
+1.7→1.7 | 18.3→15.0
+33.3→20.0 | 48.3→51.7 10.0→6.7 | 16.7→16.7
+Table S17: Path-aggregated versus endpoint-only local scoring without PETAL (%). Online AM
+is disabled under matched evaluation protocols; Counterflow averages three planning seeds and the
+remaining rows use one matched seed.
+Task
+Queries
+T0 (Native cost)
+T1 (Endpoint only)
+T1 −T0 (pp)
+Counterflow
+200
+40.67
+41.83
++1.17
+Two-room
+64
+10.94
+7.81
+−3.13
+Maze Medium
+40
+95.00
+92.50
+−2.50
+Maze Hard
+40
+82.50
+80.00
+−2.50
+Isolating the learned effect encoder and internal PETAL components. Holding world models,
+high-level planner, anchor definition, task queries, and execution budget fixed (with online AM
+disabled across all arms), Table S18 compares the anchor alone (A, ω = 0), a frozen randomly
+initialized encoder of identical architecture whose comparison network is retrained from scratch
+on the original teacher data (R), and full trained PETAL (P). Table S19 further evaluates replacing
+the learned metric with squared Euclidean distance (FixedD), replacing selective support κ∗with
+uniform spatial weights (Uniform), and scoring all candidates without the top-128 shortlist (NoSL).
+Table S18: Learned versus random effect representation (%). Paired single-seed evaluations
+under matched budgets and queries; online AM is disabled throughout (full ExAbs with online AM
+reaches 13/60 = 21.67% on Button–Window in Table 2). Reach-Wall follows Table 2’s within-budget
+criterion. Tables S18–S19 are fresh paired evaluations run in a separate batch from Table 5, so P
+differs slightly from the +PETAL column there (e.g., Counterflow 54.50% vs. 56.50%; Maze Hard
+87.50% vs. 85.00%), while all arms within each table share identical planning seeds and runtime
+settings.
+Task (queries)
+A (ω=0)
+R (Random Φ)
+P (Learned PETAL)
+P −A (pp)
+P −R (pp)
+Reach-Wall (96)
+35/96 (36.46)
+41/96 (42.71)
+46/96 (47.92)
++11.46
++5.21
+Counterflow (200)
+85/200 (42.50)
+81/200 (40.50)
+109/200 (54.50)
++12.00
++14.00
+Button–Window (60)
+2/60 (3.33)
+0/60 (0.00)
+11/60 (18.33)
++15.00
++18.33
+Two-room (64)
+7/64 (10.94)
+3/64 (4.69)
+10/64 (15.63)
++4.69
++10.94
+PushT d=50 (50)
+14/50 (28.00)
+11/50 (22.00)
+16/50 (32.00)
++4.00
++10.00
+Maze Hard (40)
+34/40 (85.00)
+32/40 (80.00)
+35/40 (87.50)
++2.50
++7.50
+Cube d=50 (50)
+30/50 (60.00)
+28/50 (56.00)
+31/50 (62.00)
++2.00
++6.00
+Total (560)
+207/560 (36.96)
+196/560 (35.00)
+258/560 (46.07)
++9.11
++11.07
+33
+
+
+Table S19: PETAL metric, spatial-support, and shortlist ablations (%). Online AM is disabled
+under matched evaluation protocols (Counterflow and PushT average three matched planning seeds;
+other rows use one matched seed). Each ablation is evaluated across the tasks whose adapter includes
+that mechanism: (a) learned metric versus squared Euclidean distance (FixedD) across all nine
+settings; (b) selective support κ∗versus uniform spatial pooling (Uniform) across all six spatial-grid
+settings (LeWM uses flat vector latents on PushT and Cube); and (c) top-128 shortlist versus
+full-pool scoring (NoSL) across the four settings that configure a candidate shortlist (other adapters
+score all candidates by default).
+(a) Learned metric vs. FixedD
+Task
+P
+FixedD
+Reach-Wall
+47.92
+46.88
+Counterflow
+56.17
+56.17
+Two-room
+15.63
+14.06
+PushT d=50
+30.00
+28.00
+PushT d=75
+18.67
+18.67
+Maze Medium
+95.00
+92.50
+Maze Hard
+87.50
+85.00
+Cube d=50
+62.00
+64.00
+Button–Window
+18.33
+18.33
+(b) Selective κ∗vs. Uniform
+Spatial-grid task
+P
+Uniform
+Reach-Wall
+47.92
+44.79
+Counterflow
+56.17
+53.67
+Two-room
+15.63
+14.06
+Maze Medium
+95.00
+95.00
+Maze Hard
+87.50
+85.00
+Button–Window
+18.33
+16.67
+(c) Shortlist vs. full pool (NoSL)
+Shortlisted task
+P
+NoSL
+Counterflow
+56.17
+57.33
+Maze Medium
+95.00
+92.50
+Maze Hard
+87.50
+87.50
+Button–Window
+18.33
+20.00
+Full-state scorer. To determine whether PETAL’s gain comes from a source-relative transition effect
+rather than from any scorer trained by the same planner distillation, PETAL is compared with a
+full-state scorer (FS) under the protocol of Table S18. PETAL’s learned branch represents the change
+relative to the source, whereas FS encodes the goal and each candidate endpoint as complete latent
+states. The anchor and the remaining training and evaluation settings match PETAL, and online AM
+is disabled.
+Table S20: Full-state scorer versus PETAL (%). Paired single-seed evaluations under the protocol
+of Table S18; online AM is disabled. FS encodes complete endpoint latents, while PETAL represents
+the source-relative change. The anchor and the remaining training and evaluation settings match.
+Task (queries)
+FS
+PETAL
+PETAL −FS (pp)
+Reach-Wall (96)
+41/96 (42.71)
+46/96 (47.92)
++5.21
+Counterflow (200)
+89/200 (44.50)
+109/200 (54.50)
++10.00
+Two-room (64)
+2/64 (3.13)
+10/64 (15.63)
++12.50
+PushT d=50 (50)
+12/50 (24.00)
+16/50 (32.00)
++8.00
+Maze Hard (40)
+33/40 (82.50)
+35/40 (87.50)
++5.00
+Cube d=50 (50)
+28/50 (56.00)
+31/50 (62.00)
++6.00
+PETAL attains higher success than FS on all six tasks, by 5.00 to 12.50 percentage points (Table S20).
+The two scorers share the distillation and the anchor and differ in the learned representation. Local
+control in ExAbs uses this source-relative change. The margin reaches 12.50 and 10.00 points on
+Two-room and Counterflow, where progress depends on committing to a feasible route, and remains
+5.00 to 8.00 points on Reach-Wall, Maze Hard, PushT, and Cube. The source-relative representation
+used by ExAbs therefore selects executable actions more effectively than a complete endpoint state.
+Executor-matching control. To test coupling between AM and the deployed PETAL controller, we
+fix the world model, high-level model, PETAL controller, queries, budgets, and planning seeds, and
+swap only AM: Matched AM is trained on closed-loop outcomes of the PETAL controller, whereas
+Anchor-label AM is trained and calibrated on outcomes of the anchor-only controller (Table S21).
+34
+
+
+Table S21: Executor-matched versus anchor-labeled AM deployed with PETAL (%). Fresh
+single-seed paired evaluations sharing world models, high-level models, queries, budgets, and
+planning seeds (Matched AM rates thus differ slightly from the primary evaluations in Tables 2–3).
+Setting
+Anchor-label AM + PETAL
+Matched AM + PETAL
+Gain (pp)
+Counterflow
+50.50 (101/200)
+57.50 (115/200)
++7.00
+Reach-Wall
+40.63 (39/96)
+45.83 (44/96)
++5.21
+Two-room
+17.19 (11/64)
+21.88 (14/64)
++4.69
+Cube d=50
+60.00 (30/50)
+62.00 (31/50)
++2.00
+Total (410 episodes)
+44.15 (181/410)
+49.76 (204/410)
++5.61
+Comparisons with trajectory-supervised policy hierarchies. Table S22 compares ExAbs across
+six environments (12 settings) against HIQL (Park et al., 2023), hierarchical SVL (HSVL; Tiofack
+et al., 2026), and hierarchical goal-conditioned behavioral cloning (HGCBC; Gupta et al., 2020; Park
+et al., 2023). All three baselines train high-level subgoal selectors and low-level actor policies purely
+offline for 500,000 gradient steps (batch size 256) on the same trajectories, frozen visual encoders,
+proprioceptive channels, and evaluation budgets as ExAbs, whereas ExAbs trains no actor policy and
+plans over frozen world models (PETAL is distilled on offline states without environment execution,
+and preparation-stage controller rollouts are used only to fit AM).
+Table S22: Comparison with trajectory-supervised hierarchical policy learners (%). Cube and
+PushT report mean ± SD over three seeds; fixed-set tasks follow the sealed evaluation sets of
+Table S2. †Entries from Table 1. ‡Maze HGCBC did not train reliably under its state-encoder
+adaptation (≤5%); values are shown in parentheses for completeness and excluded from
+comparisons.
+Environment
+HIQL
+HSVL
+HGCBC
+ExAbs
+Maze Easy
+85.00†
+60.00
+(5.00)‡
+100.00
+Maze Medium
+62.50†
+40.00
+(5.00)‡
+97.50
+Maze Hard
+42.50†
+5.00
+(0.00)‡
+90.00
+Counterflow
+17.50
+36.00
+14.00
+54.50
+Two-room
+6.25
+28.13
+4.69
+20.31
+Reach-Wall
+68.75
+25.00
+88.54
+45.83
+Cube d=25
+62.7 ± 5.8
+59.3 ± 1.2
+56.0 ± 0.0
+68.7 ± 3.1
+Cube d=50
+46.0 ± 5.3
+66.0 ± 6.0
+54.0 ± 3.5
+59.3 ± 6.4
+Cube d=75
+52.7 ± 3.1
+64.7 ± 6.4
+60.0 ± 3.5
+72.7 ± 4.6
+PushT d=25
+56.0 ± 4.0
+56.0 ± 4.0
+42.0 ± 14.0
+83.3 ± 3.1
+PushT d=50
+35.3 ± 4.2
+52.0 ± 4.0
+38.0 ± 7.2
+40.7 ± 2.5
+PushT d=75
+30.7 ± 6.4
+46.7 ± 1.2
+26.7 ± 2.3
+24.0 ± 3.5
+M
+QUALITATIVE EXECUTION SEQUENCES
+M.1
+READING THE SIMULATION SEQUENCES
+Figures S6–S19 show selected executions from the seven simulated tasks. Each task has one
+block containing three selected successes and one failure of ExAbs, followed by two task-matched
+comparisons with ExAbs above the hierarchical baseline. Each row contains nine observed states or
+route snapshots, two reconstructions of high-level waypoints issued to the controller, and the task
+goal. Red dashed frames (columns labeled Subgoal) identify waypoints, and red solid frames identify
+goals. Waypoint images decode full-state latents with a frozen, visualization-only decoder shared
+within each task.
+Display time is normalized to each shown window. The two methods in each pair use the same original
+observation times over a common window ending at the first success of ExAbs. Baseline failure is
+determined over the complete original evaluation budget. Waypoint columns show representative
+planner outputs placed for readability; intermediate replanning outputs are not shown. Figure S5
+collects the paired Button–Window, Two-room, and Counterflow executions discussed in Section 4.2.
+35
+
+
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+HWM
+Failure
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+HWM
+Failure
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+HWM
+Failure
+ExAbs
+ExAbs
+ExAbs
+Figure S5: Execution under sequential and navigation constraints. Button–Window, Two-room,
+and Counterflow, from top to bottom. Each pair shows ExAbs above HWM from matched starts
+and goals. Red dashed columns are reconstructed subgoals; other frames are observations. Time is
+normalized to the displayed window.
+T=0
+T=3
+T=6
+Subgoal 1
+T=9
+T=12
+T=15
+Subgoal 2
+T=18
+T=21
+T=24
+Goal
+Success
+Success
+Success
+Failure
+High level (up to 4 transitions)
+Low level (10-step forecast)
+Executed
+Agent
+Goal
+Subgoal
+Figure S6: Maze successes and failure. Green dashed routes show up to four predicted macro-
+transitions, red routes show ten-step low-level forecasts, and blue routes show execution. Purple
+diamonds mark issued waypoints. Green and orange dots mark the agent and goal. Forecast positions
+use a shared trained readout. Straight lines connect predicted macro-states in temporal order.
+36
+
+
+T=0
+T=3
+T=6
+Subgoal 1
+T=9
+T=12
+T=15
+Subgoal 2
+T=18
+T=21
+T=24
+Goal
+Success
+HWM
+Failure
+Success
+HWM
+Failure
+High level (up to 4 transitions)
+Low level (10-step forecast)
+Executed
+Agent
+Goal
+Subgoal
+ExAbs
+ExAbs
+Figure S7: Maze paired comparisons. ExAbs follows the intervening passages to the goal, while
+the paired HWM executions remain unsuccessful within budget. Route colors follow Figure S6. The
+common display windows end at the first success of ExAbs.
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+Success
+Success
+Failure
+Figure S8: Button–Window successes and failure. Successful sequences progress from pressing
+the unlocking button to moving the window toward its target. The failed sequence predicts states near
+the relevant objects but does not complete the operation. Outcomes follow the simulator’s lock and
+window states.
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+HWM
+Failure
+Success
+HWM
+Failure
+ExAbs
+ExAbs
+Figure S9: Button–Window paired comparisons. ExAbs completes the prerequisite button interac-
+tion and the subsequent window movement, while HWM remains unsuccessful over the complete
+budget. Each row includes its method’s predicted waypoints. Paired rows share initial states, goals,
+and observed time points.
+37
+
+
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+Success
+Success
+Failure
+Figure S10: Reach-Wall successes and failure. Successful executions move the end effector across
+the wall into the target region. Success denotes the first satisfaction of the goal condition within
+budget. Decoded waypoints show requested states, and observed frames in successful rows show the
+end effector’s passage across the wall.
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+HWM
+Failure
+Success
+HWM
+Failure
+ExAbs
+ExAbs
+Figure S11: Reach-Wall paired comparisons. Both ExAbs executions cross the wall and reach the
+target, whereas neither HWM execution crosses the wall within budget. Success follows the first-hit
+criterion of Appendix H.1.
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+Success
+Success
+Failure
+Figure S12: Two-room successes and failure. ExAbs traverses the accessible passage to reach the
+other room. The final phase of the task budget uses direct-goal low-level control. The failed sequence
+remains incomplete within budget.
+38
+
+
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+HWM
+Failure
+Success
+HWM
+Failure
+ExAbs
+ExAbs
+Figure S13: Two-room paired comparisons. ExAbs uses the accessible passage, while HWM
+remains near the wall and one-way-door region. Execution switches to direct-goal low-level control
+in the final phase of the task budget.
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+Success
+Success
+Failure
+Figure S14: Counterflow successes and failure. The current acts inside the blue band, while narrow
+side passages permit progress toward the goal. The successful ExAbs sequences approach and
+traverse these passages. The failed sequence remains incomplete at the end of its budget.
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+HWM
+Failure
+Success
+HWM
+Failure
+ExAbs
+ExAbs
+Figure S15: Counterflow paired comparisons. ExAbs progresses through the side passages, whereas
+HWM remains near the lower edge of the current band. The final phase uses direct-goal low-level
+control.
+39
+
+
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+Success
+Success
+Failure
+Figure S16: PushT successes and failure. The pusher establishes contact and translates or rotates
+the object toward the task goal. The fixed green silhouette is a scene reference, while the final goal
+column specifies the requested state.
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+Hi-LeWM
+Failure
+Success
+Hi-LeWM
+Failure
+ExAbs
+ExAbs
+Figure S17: PushT paired comparisons. Hi-LeWM is the HWM-style hierarchy over LeWM. In the
+second pair, Hi-LeWM approaches the goal but remains outside the success tolerance. Observations
+and goal images are rendered from recorded physical states, and the waypoints are decoded predic-
+tions.
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+Success
+Success
+Failure
+Figure S18: Cube successes and failure. These examples start with the red cube already held.
+Successful executions transport it to the target. In the failed example, object transport does not follow
+the gripper motion through to completion.
+40
+
+
+t=0
+t=3
+t=6
+Subgoal 1
+t=9
+t=12
+t=15
+Subgoal 2
+t=18
+t=21
+t=24
+Goal
+Success
+Hi-LeWM
+Failure
+Success
+Hi-LeWM
+Failure
+ExAbs
+ExAbs
+Figure S19: Cube paired comparisons. ExAbs completes the held-object transfers, while the
+Hi-LeWM counterparts remain unsuccessful within the full budget. Hi-LeWM is the HWM-style
+hierarchy over LeWM. Both methods use the same frozen decoder for the full-state waypoints.
+M.2
+PHYSICAL-ROBOT SEQUENCES
+Figures S20–S22 show selected executions complementing the aggregate results in Table 4. Red
+dashed frames mark model-predicted subgoals reconstructed by a frozen decoder used only for
+visualization; red solid frames contain deployment goal images. Other frames are observations.
+Normalized time labels refer to the first row; other rows align by action order and stage rather than
+elapsed time.
+Success
+t=0
+t=6
+t=12
+t=18
+Subgoal 1
+t=24
+t=30
+Subgoal 2
+t=36
+t=42
+t=48
+Goal
+Success
+Success
+Failure
+Figure S20: Basket transfer. Three selected successes and one failure.
+Success
+t=0
+t=6
+t=12
+Subgoal 1
+t=18
+t=24
+t=30
+Subgoal 2
+t=36
+t=42
+t=48
+Goal
+Success
+Success
+Failure
+Failure
+Failure
+Figure S21: Drawer loading. Three selected successes and three failures.
+41
+
+
+Success
+t=0
+t=6
+t=12
+Subgoal 1
+t=18
+t=24
+t=30
+Subgoal 2
+t=36
+t=42
+t=48
+Goal
+Success
+Success
+Failure
+Failure
+Failure
+Figure S22: Raised transfer. Three selected successes and three failures.
+42
