@@ -1,0 +1,1207 @@
+Title: A Scalable Configuration-Search Framework for Multi-Agent Path Finding with Precedence Constraints
+
+URL Source: https://arxiv.org/pdf/2612.10390v1
+
+Published Time: Tue, 08 Dec 2026 05:01:28 GMT
+
+Number of Pages: 18
+
+Markdown Content:
+# A Scalable Configuration-Search Framework for Multi-Agent Path Finding with Precedence Constraints 
+
+# Viraj Parimi, Brian C. Williams 
+
+Massachusetts Institute of Technology {vparimi, williams}@mit.edu 
+
+Abstract 
+
+Multi-Agent Path Finding with Precedence Constraints (MAPF-PC) requires agents to visit ordered goal sequences while satisfying arbitrary acyclic dependencies among goals. Existing MAPF-PC solvers coordinate complete single-agent paths with CBS-PC providing completeness and optimality but demonstrated only at the scale of dozens of agents, while PBS-PC reaches hundreds by sacrificing both guarantees. Scalable MAPF methods based on priority inheritance and lazy configuration search do not transfer directly to MAPF-PC because active goals depend on task progress, and an agent blocked by precedence constraints may be unable to resolve the blockage itself. We extend these paradigms to MAPF-PC by augmenting joint configurations with task progress and introducing precedence donation, which propagates priority through the dependency graph to agents that own the blocking goals. Building on this mechanism, we introduce three plan-ners. PIBT-PC is a fast online solver that constructs one joint move at a time but is incomplete. LaCAM-PC embeds PIBT-PC within lazy configuration search to revisit earlier coordina-tion decisions, achieving completeness. LaCAM *-PC further retains and rewires the explored configuration graph, provid-ing anytime improvement and eventual optimality. We also release a benchmark of over 5,000 fixed-assignment instances spanning fourteen maps, varying goal-sequence lengths and precedence structures. Our methods solve up to 91.7% of the 5,020 standard instances, compared with 2.6% and 24.0% for CBS-PC and PBS-PC respectively, and the LaCAM variants remain within 3% of their sum of loss on jointly solved in-stances. They can also scale to instances with up to 6,000 agents and 12,000 goals, more than an order of magnitude beyond the previously reported MAPF-PC frontier. 
+
+Code — https://github.com/virajparimi/scalable-mapf-pc 
+
+Website — https://scalable-mapf-pc-mers.csail.mit.edu 
+
+# 1 Introduction 
+
+Multi-Agent Path Finding (MAPF) asks a set of agents to reach their individual goals without colliding while moving through a shared environment (Stern et al. 2019). It is a fun-damental model for coordinating robot fleets in applications such as automated warehouses (Wurman, D’Andrea, and Mountz 2008; Li et al. 2021), navigation (Feng, Parimi, and 
+
+Copyright © 2027, Association for the Advancement of Artificial Intelligence (www.aaai.org). All rights reserved. 0 20 40 60 80 100 
+
+Solved Instances (% of 5,020) 
+
+010 20 30 
+
+> Runtime (sec)
+
+2.6% CBS-PC 24.0% PBS-PC 70.4% PIBT-PC 89.3% LaCAM-PC 91.7% LaCAM *-PC 
+
+Figure 1: Performance on the MAPF-PC benchmark. Curves show the cumulative percentage of 5,020 instances solved within 30 seconds across twelve four-connected grid maps. Endpoint labels give final success rates. For LaCAM *-PC, runtime is measured to the first solution. Williams 2025; Parimi and Williams 2026b), and multi-robot motion planning (Shaoul et al. 2025; Parimi and Williams 2025). Classical MAPF, however, gives each agent a single goal and does not model dependencies between the tasks per-formed by different agents (Zhang et al. 2022). For example, a component may need to be delivered before another robot installs it (Motes et al. 2020; Kedia et al. 2022) or several subassemblies may need to be completed before final assem-bly begins (Brown et al. 2020). Such dependencies can form arbitrary acyclic structures over the team’s goals. Multi-Agent Path Finding with Precedence Constraints (MAPF-PC) captures this setting by equipping each agent with a given ordered goal sequence and imposing prece-dence constraints between goals of different agents (Zhang et al. 2022). A solution must coordinate both physical mo-tion and the order in which goals are completed. Prior work on MAPF-PC introduced CBS-PC and PBS-PC, which ex-tend Conflict-Based Search (CBS) (Sharon et al. 2015) and Priority-Based Search (PBS) (Ma et al. 2019), respectively. CBS-PC is complete and optimal, and was demonstrated at the scale of dozens of agents, while PBS-PC relaxes both guarantees and was shown to reach hundreds of agents and approximately one thousand goals. These methods work well at moderate scale, but full single-agent path search becomes expensive as agents, goals, and precedences grow. Classical MAPF has addressed a similar cost by shift-arXiv:2612.10390v1 [cs.MA] 7 Dec 2026 ing from path-based coordination toward fast generation and search over joint configurations. Priority Inheritance with Backtracking (PIBT) constructs one joint move at a time with very low planning overhead (Okumura et al. 2022). Lazy Constraints Addition Search for MAPF (LaCAM) uses such a generator in a lazy search that systematically recovers alterna-tive joint moves, achieving completeness (Okumura 2023b), and LaCAM * rewires the explored configuration graph for anytime improvement (Okumura 2023a). Together, these de-velopments have scaled classical MAPF from hundreds of agents to ten thousand agents. The same ideas do not transfer directly to MAPF-PC as the same agent positions can correspond to different active goals and legal transitions depending on which goals have already been completed. Task progress must therefore be represented explicitly as part of the search state. Precedence constraints introduce additional difficulty for priority-based coordination. When an agent is blocked by another agent oc-cupying its desired location, spatial priority inheritance can transfer urgency to the agent that must move. When an agent is blocked by an incomplete predecessor event, however, the blockage may need to be resolved by an agent elsewhere in the environment. The agent experiencing the delay is gener-ally not the agent that can remove it. A scalable MAPF-PC solver must therefore account for both spatial interference and responsibility for completing predecessor events. We extend the scalable planning principles of PIBT and LaCAM to MAPF-PC with the following contributions: 
+
+• Precedence donation , which extends priority inheritance from spatial blocking to precedence blocking by propa-gating the priority of an agent blocked by an incomplete predecessor event to the agent that owns it. 
+
+• Three planners that reuse the one-step generator of PIBT, the lazy search of LaCAM and the rewiring of LaCAM *.PIBT-PC is a fast but incomplete online solver built on precedence donation. LaCAM-PC embeds it in lazy search over configurations augmented with task progress and is complete. LaCAM *-PC adds an admissible tempo-ral bound and is anytime and eventually optimal. 
+
+• A benchmark of over 5,000 fixed-assignment instances spanning diverse maps, agent loads, goal-sequence depths and precedence structures. LaCAM *-PC solves 91.7% of the 5,020 standard instances within 30 seconds (Figure 1), compared to 2.6% for CBS-PC and 24.0% for PBS-PC, and our methods scale to warehouse instances with 6,000 agents and 12,000 goals. 
+
+# 2 Related Work 
+
+Multi-goal and task-level MAPF. Multi-goal MAPF plans visits to a set of locations whose order is chosen by a planner (Surynek 2021; Zhong et al. 2022), while life-long MAPF and multi-agent pickup and delivery repeatedly assign tasks during execution (Ma et al. 2017; Liu et al. 2019). Task-assignment and path-finding formulations addi-tionally optimize which agent performs a task, jointly with routing under precedence (Brown et al. 2020), temporal con-straints (Chong, Li, and Sycara 2024), or large neighborhood search over reassignments (Shaw 1997; Parimi and Williams 2026a). These problems couple task allocation with path planning, whereas MAPF-PC fixes agent-goal assignments and coordinates motion under task precedences. 
+
+Precedence-constrained MAPF. Kedia et al. (2022) intro-duce a CBS-based makespan-optimal solver for precedence-constrained planning tasks. Zhang et al. (2022) model or-dered goal sequences with arbitrary precedence constraints, and introduce two adaptations that search over full single-agent paths. CBS-PC extends CBS by resolving collision and precedence conflicts, and propagating goal-completion bounds through a Simple Temporal Network (STN) (Dechter, Meiri, and Pearl 1991). PBS-PC extends PBS by ordering agents and replanning lower-priority agents, giving a faster but incomplete, suboptimal alternative. 
+
+Scalable configuration-based MAPF. Scalability in clas-sical MAPF has been pursued through bounded-suboptimal and anytime path search (Barer et al. 2014; Li et al. 2022), and by generating and searching over joint configurations. PIBT constructs one joint move at a time using priority inheritance and backtracking, with low overhead but no completeness guarantee (Okumura et al. 2022). LaCAM embeds such fast generation within a persistent constraint tree that lazily enu-merates alternatives, recovering completeness at scale (Oku-mura 2023b). LaCAM * further rewires the explored graph for anytime improvement and eventual optimality (Okumura 2023a). Subsequent work improves configuration generation through engineered or learned guidance (Okumura 2024; Shen et al. 2026), extends the lazy search to real-time plan-ning with per-iteration time budgets (Liang et al. 2025), and generalizes priority inheritance to multiple simultaneous spa-tial dependencies between agents (Jiang et al. 2026). These generalizations remain within classical MAPF. We instead adapt the configuration-search paradigm to ordered goals and inter-agent precedence constraints, where an agent may be blocked by another agent’s unfinished work. 
+
+# 3 Problem Formulation 
+
+Instance. Let G = (V, E ) be a connected undirected graph, where vertices are locations and edges are avail-able moves. A MAPF-PC instance consists of agents A =
+
+{1, . . . , n }. Each agent i ∈ A has a start vertex si ∈ V and is given an ordered goal sequence gi = ⟨g1 
+
+> i
+
+, . . . , g mi 
+
+> i
+
+⟩, where 
+
+mi ≥ 1 and goal gji has location loc( gji ) ∈ V . Start vertices are pairwise distinct, as are the final goal locations. 
+
+Configurations and motion. A configuration Q =(q1, . . . , q n) ∈ V n specifies all agent locations and N (v) = 
+
+{u ∈ V | (v, u ) ∈ E} denotes the neighbors of v ∈ V .At every discrete timestep, a transition from Q to Q′ =(q′
+
+> 1
+
+, . . . , q ′
+
+> n
+
+) is valid if q′ 
+
+> i
+
+∈ { qi} ∪ N (qi) for all i ∈ A , and it contains neither a vertex conflict nor an edge conflict. For distinct agents i and j, a vertex conflict occurs if q′ 
+
+> i
+
+= q′ 
+
+> j
+
+, and an edge conflict if qi = q′ 
+
+> j
+
+and qj = q′
+
+> i
+
+. A joint path is a finite sequence Π = ⟨Q0, . . . , Q H ⟩, where Q0 = ( s1, . . . , s n), qti
+
+is agent i’s location in Qt, and every transition is valid. 
+
+Goal events and precedence. Each goal gji induces an event eji owned by agent i with loc( eji ) = loc( gji ). Let E ={eji | i ∈ A , 1 ≤ j ≤ mi} denote all goal events. Their ordering is represented by a directed graph Geve = ( E, P)
+
+where P = Pseq ∪ P ext . Here, Pseq = {(eji , e j+1  
+
+> i
+
+) | i ∈A, 1 ≤ j < m i} encodes each agent’s goal sequence, and 
+
+Pext ⊆ E ×E contains the inter-agent precedence constraints, which may relate any pair of events. An edge (e, e ′) ∈ P 
+
+requires e to be completed before e′. We assume Geve is acyclic, and define pred( e) = {e′ ∈ E | (e′, e ) ∈ P} .
+
+Event completion and solution. For Π = ⟨Q0, . . . , Q H ⟩,the completion time of event eji is 
+
+τΠ(eji ) = min {t ∈ { 0, . . . , H } | qti = loc( eji ),τΠ(e) < t ∀e ∈ pred( eji )}
+
+with τΠ(eji ) = ∞ if the set is empty. This is well defined as Geve is acyclic, so completion times are determined by induction in topological order, with the predecessor con-dition holding vacuously for events with no predecessors. Thus, an event completes at the first timestep when its agent is at the corresponding location and all of its pre-decessors have completed strictly earlier. A solution sat-isfies τΠ(e) < ∞ for every e ∈ E and terminates with 
+
+QH =  loc( em1 
+
+> 1
+
+), . . . , loc( emn 
+
+> n
+
+).
+
+Objective. Unlike prior MAPF-PC formulations that opti-mize sum of costs, we follow (Standley 2010; Wagner and Choset 2015; Okumura 2023a) and minimize sum of loss. It accumulates a fixed cost per transition and per agent, unlike sum of costs, making it compatible with search over joint configurations. On transition Qt → Qt+1 , agent i incurs 
+
+cti(Π) = 
+
+0, τΠ(emi 
+
+> i
+
+) ≤ t ∧ qti = qt+1  
+
+> i
+
+= loc( emi 
+
+> i
+
+),
+
+1, otherwise .
+
+The cost of a joint path Π = ⟨Q0, . . . , Q H ⟩ is J(Π) = 
+
+PH−1
+
+> t=0
+
+P 
+
+> i∈A
+
+cti(Π) . An agent therefore stops accumulating cost once it has completed its final event and remains at its final goal. A MAPF-PC solver seeks to minimize J(Π) .
+
+# 4 Configuration Search for MAPF-PC 
+
+4.1 Augmented Configurations 
+
+For a configuration Q, we define a progress vector 
+
+k = ( k1, . . . , k n), ki ∈ { 0, . . . , m i},
+
+where ki is the length of the completed prefix of agent i’s goal sequence. The corresponding completed-event set is 
+
+C(k) = {eji | i ∈ A , 1 ≤ j ≤ ki}. If ki < m i, then 
+
+ai(k) = eki+1  
+
+> i
+
+is agent i’s active event . It is enabled when 
+
+pred( ai(k)) ⊆ C (k). An augmented configuration is a state 
+
+X = ( Q, k).
+
+Given a valid motion Q → Q′, the successor progress is determined by, for each i with ki < m i,
+
+k′ 
+
+> i
+
+=
+
+ki + 1 , q′ 
+
+> i
+
+= loc( ai(k)) and ai(k) is enabled ,ki, otherwise ,
+
+while completed agents keep k′ 
+
+> i
+
+= mi. The initial state is 
+
+X0 = ( Q0, k0), where k0 is obtained by applying the com-pletion rule once at Q0. A state is a goal state if ki = mi
+
+and qi = loc( emi 
+
+> i
+
+) ∀ i ∈ A . Thus identical positions with different progress define distinct states. 
+
+4.2 PIBT-PC 
+
+PIBT constructs one collision-free joint move by processing agents in priority order and recursively displacing ones that occupy their preferred destinations (Okumura et al. 2022). In MAPF-PC, spatial priority alone is insufficient. An agent may be unable to complete its active event because an in-complete predecessor is owned by another agent, possibly far from the blocked one. PIBT-PC addresses this mismatch through precedence donation , which transfers urgency from blocked agents to owners of their incomplete predecessors. 
+
+Precedence donation. At a state X = ( Q, k), PIBT-PC directs each unfinished agent toward its active event and each completed agent toward its final goal. We define 
+
+γi(X) = 
+
+loc( ai(k)) , ki < m i,
+
+loc( emi 
+
+> i
+
+), ki = mi.
+
+For each unfinished agent, let Ui(X) = pred( ai(k)) \ C (k)
+
+denote the incomplete predecessors of its active event. When 
+
+Ui(X)̸ = ∅, agent i donates its priority to the owners of these incomplete predecessors. Let own( eji ) = i denote the owner of an event, and let pi be the current PIBT priority of agent i.We define the precedence-donation graph Gdon  
+
+> X
+
+=  A, Edon 
+
+> X
+
+
+
+where Edon  
+
+> X
+
+= {(i, own( e)) | ki < m i, e ∈ U i(X)}. An edge (i, j ) ∈ E don  
+
+> X
+
+indicates that agent i is blocked by an incomplete predecessor owned by agent j and donates its priority to j. Donation is propagated transitively by assigning 
+
+bpi = max {pj | j = i or j ⇝ i in Gdon  
+
+> X
+
+},
+
+where the maximum uses the total order of the PIBT priority keys and j ⇝ i denotes a directed path from j to i in Gdon  
+
+> X
+
+.Consequently, an agent inherits the maximum urgency of all agents that depend on its incomplete work. As Geve is acyclic, so is Gdon  
+
+> X
+
+. Each donation edge (i, j ) implies a path 
+
+aj (k) ⇝ ai(k) in Geve , since j’s active event precedes all of its incomplete events. A donation cycle would therefore close a cycle over active events contradicting acyclicity. Effective priorities can thus be propagated in topological order. 
+
+Spatial coordination. The effective priorities induce a mo-tion order ≺X . PIBT-PC processes agents in this order and applies the standard recursive PIBT procedure to construct a collision-free joint move toward the targets γi(X). When ef-fective priorities are equal, enabled agents precede blocked agents, followed by the standard PIBT tie-breaking rules. Candidate vertices are ordered by distance to γi(X), and ties favor unoccupied vertices. PIBT-PC therefore modifies only the priority computation and candidate ordering, while the underlying spatial coordination remains unchanged. Algorithm 1 presents PIBT-PC as an extension of the PIBT configuration generator in (Okumura 2023a). The standalone solver applies it repeatedly. After each transition, an agent’s base priority resets to zero if it completes an event or rests at its final goal, and increases otherwise. PIBT-PC backtracks while constructing the current joint move but does not revisit earlier configurations. It is therefore incomplete. Algorithm 1: PIBT-PC. One joint move at an augmented configuration. MAPF-PC modifications are shown in color. 
+
+Input X = ( Qfrom , k), agents A, and base priorities p
+
+Output Successor X′ = ( Qto , k′), where Qto [i] = ⊥ de-notes an unassigned destination  
+
+> 1:
+
+compute γi(X) and Ui(X) for all i ∈ A  
+
+> 2:
+
+construct Gdon  
+
+> X
+
+and propagate p to obtain bp 
+
+> 3:
+
+order A by the precedence-aware motion order ≺X 
+
+> 4:
+
+for each i ∈ A with Qto [i] = ⊥ do PIBT (i) 
+
+> 5:
+
+k′ ← Advance (k, Q to ) as described in Section 4.1  
+
+> 6:
+
+return (Qto , k′) 
+
+> 7:
+
+procedure PIBT( i) 
+
+> 8:
+
+C ← N (Qfrom [i]) ∪ { Qfrom [i]} 
+
+> 9:
+
+sort C by distance to γi(X), then occupancy  
+
+> 10:
+
+for all v ∈ C do  
+
+> 11:
+
+if assigning Qto [i] ← v causes a collision then  
+
+> 12:
+
+continue  
+
+> 13:
+
+Qto [i] ← v 
+
+> 14:
+
+if ∃j̸ = i such that Qfrom [j] = v and Qto [j] = ⊥
+
+then  
+
+> 15:
+
+if PIBT (j) = Invalid then  
+
+> 16:
+
+continue  
+
+> 17:
+
+return Valid  
+
+> 18:
+
+Qto [i] ← Qfrom [i] 
+
+> 19:
+
+return Invalid 
+
+4.3 LaCAM-PC 
+
+LaCAM-PC follows LaCAM’s two-level search over aug-mented configurations, using PIBT-PC as its configuration generator. PIBT-PC proposes a preferred joint move, while a persistent low-level constraint tree lazily enumerates alterna-tives, allowing the search to reconsider earlier joint moves. 
+
+Lazy successor generation. Each high-level node N rep-resents an augmented configuration XN = ( QN , kN ) and owns a persistent low-level constraint tree. We write qNi for the position of agent i in QN . A low-level node Γ specifies a partial assignment of next locations, where each assignment 
+
+(i, v ) ∈ Γ satisfies v ∈ { qNi } ∪ N (qNi ). The root Γ = ∅ in-vokes PIBT-PC without additional constraints and therefore produces the preferred precedence-aware successor first. Ex-panding Γ assigns the next unconstrained agent to each of its possible locations, after which constrained PIBT-PC at-tempts to complete the remaining joint move. As in LaCAM, a failure discards this move and leaves the subtree of Γ in place. When Γ constrains every agent, the resulting joint move is returned if it forms a valid transition from QN and discarded otherwise. Hence, exhaustive low-level expansion eventually considers every valid successor. 
+
+Configuration search. LaCAM-PC maintains a LIFO frontier F and a state index that maps a previously discovered state to its existing node. Each activation of a node advances its persistent constraint tree until the next successor is pro-duced. A newly discovered state is pushed onto F, while its parent remains available until its low-level tree is exhausted. When a previously discovered state is encountered, its in-dexed node is reactivated rather than duplicated. 
+
+Completeness. The augmented state space is finite and contains at most |V |n Q
+
+> i∈A
+
+(mi + 1) states. Each low-level tree is finite, and its complete assignments enumerate every joint move from the corresponding state. A node leaves F
+
+only once its tree is exhausted, so every discovered node is resumed until all of its successors have been generated. LaCAM-PC therefore explores every reachable augmented state in finite time, returning a solution whenever one exists and reporting failure otherwise. 
+
+4.4 LaCAM *-PC 
+
+Retained graph search. As in LaCAM, LaCAM-PC ter-minates upon finding its first solution. LaCAM *-PC instead retains the discovered state-transition graph GS =  X S , ES ,where X S contains the discovered augmented configurations and ES contains the valid transitions discovered between them. Each transition X → Y has the edge cost c(X, Y ) in-duced by the objective in Section 3. Let g(X) be the lowest currently known cost of reaching X from X0. Whenever a discovered edge satisfies g(X)+ c(X, Y ) < g (Y ), LaCAM *-PC updates the parent and cost of Y and propagates the de-crease through its retained outgoing edges. When a cheaper goal state is found, it replaces the incumbent and the search continues. Since the legal continuations from an augmented state and their costs are independent of the path used to reach it, a lower-cost path to the same (Q, k) may safely replace its current parent. 
+
+Admissible heuristics. LaCAM *-PC uses an admissible estimate of the remaining loss to prune states that can-not improve the current incumbent. Let ℓji = loc( eji ) and 
+
+d+(u, v ) = max {1, d (u, v )}, where d(u, v ) is the shortest-path distance in G. We first generalize LaCAM *’s heuris-tic, which sums each agent’s distance to its goal (Okumura 2023a), to ordered goal sequences. Treating each agent inde-pendently, its remaining loss is lower-bounded by 
+
+ri(X) = 
+
+
+
+d(qi, ℓ mi 
+
+> i
+
+), ki = mi,d+(qi, ℓ ki+1  
+
+> i
+
+) + 
+
+> mi−1
+
+X
+
+> j=ki+1
+
+d+(ℓji , ℓ j+1  
+
+> i
+
+), k i < m i.
+
+The corresponding remaining-chain bound is hchain (X) = P 
+
+> i∈A
+
+ri(X). It accounts for the motion required to complete the remaining goals while ignoring collisions and external precedence constraints. We strengthen this relaxation using a residual STN over the unfinished events EX = E \ C (k). For each e ∈ E X , let θX (e) be a lower bound on its completion time relative to X. The temporal network contains 
+
+θX (ai(k)) ≥ d+
+
+qi, ℓ ki+1 
+
+> i
+
+
+
+> active-event travel
+
+,θX (ej+1  
+
+> i
+
+) ≥ θX (eji ) + d+(ℓji , ℓ j+1  
+
+> i
+
+) goal-sequence order ,θX (v) ≥ θX (u) + 1 external precedence .
+
+The first constraint is added for each unfinished agent, the second for j = ki + 1 , . . . , m i − 1, and the third for residual precedence edges (u, v ) ∈ P ext with u, v ∈ E X .Constraints whose predecessors are already complete are discharged. Since the event graph Geve is acyclic, the earliest feasible values θX are obtained by a topological longest-path computation. The resulting temporal bound is 
+
+hSTN (X) = X
+
+> i∈A
+> ki<m i
+
+θX (emi 
+
+> i
+
+) + X
+
+> i∈A
+> ki=mi
+
+d(qi, ℓ mi 
+
+> i
+
+).
+
+Every valid continuation satisfies these constraints, and each unfinished agent’s final completion time lower-bounds its remaining loss. A completed agent contributes at least its distance back to its final goal. Unrolling the first two constraint families along agent i’s remaining chain gives 
+
+θX (emi 
+
+> i
+
+) ≥ ri(X), while the constraints from Pext only in-crease θX . Hence, hchain (X) ≤ hSTN (X) ≤ J∗(X), where 
+
+J∗(X) is the optimal remaining loss from X.
+
+Pruning. Once an incumbent goal node N goal is available, LaCAM *-PC discards a node N when 
+
+f (XN goal ) ≤ f (XN ), f (XN ) = g(XN ) + h(XN ).
+
+Since h(XN goal ) = 0, this condition is equivalent to 
+
+g(XN ) + h(XN ) ≥ Jinc where Jinc = g(XN goal ) is the incumbent cost. Discarded nodes retain their low-level trees and are reinserted into the frontier if subsequent cost propa-gation decreases g(XN ) below Jinc − h(XN ).
+
+Eventual optimality. Without time or memory limits, the persistent low-level trees enumerate every successor of every reachable augmented state. LaCAM *-PC retains each discov-ered transition and propagates every decrease in path cost, while admissible pruning excludes only states that cannot improve the incumbent. Therefore, if a solution exists, ex-haustion of the frontier certifies the incumbent as an optimal sum-of-loss solution and exhaustion without an incumbent certifies that no solution exists. 
+
+# 5 Experimental Evaluation 
+
+Our experiments address three research questions: (RQ1) 
+
+how the proposed methods compare with CBS-PC and PBS-PC in coverage and solution quality, (RQ2) how they scale across agents, precedence constraints, maps, task depths, and dependency structures, and (RQ3) how precedence donation, STN guidance, and anytime refinement affect performance. 
+
+5.1 Experimental Setup 
+
+Benchmark. We evaluate our methods against CBS-PC and PBS-PC on 5,200 fixed-assignment MAPF-PC instances across fourteen four-connected maps (Stern et al. 2019). Standard-scale instances span tens to 1,000 agents, with at most eight goals per agent and |P ext | ≤ 8,000 . A stress suite adding two maps has up to 6,000 agents and 12,000 goals. 
+
+Protocol. All methods were implemented in C++. CBS-PC and PBS-PC were adapted to optimize the same sum-of-loss objective as the proposed methods, so CBS-PC remains op-timal (Appendix A.3). Unless otherwise specified, each run was limited to 30 seconds. This is stricter than the 300-second limit used in the original MAPF-PC evaluation (Zhang et al. 2022), since our work targets the scalability regime. At 300 seconds, CBS-PC and PBS-PC solve 7% and 36% of a strati-fied sample, against 92% for LaCAM *-PC at 30 seconds (Ap-pendix D.6). Experiments were conducted on an Intel Core Excess sum of loss (%) Method vs. CBS-PC vs. PBS-PC PIBT-PC +2 .3 +6 .9
+
+LaCAM-PC +1 .8 +2 .2
+
+LaCAM *-PC +1 .1 +2 .7
+
+Table 1: Paired solution quality. Geometric mean of per-instance sum-of-loss ratios against each reference solver, over instances solved by both methods. Lower is better. i9-14900K with 62 GiB of RAM, running Ubuntu 24.04 with GCC 13.3. We report success rate, search time and sum of loss. For LaCAM *-PC, we report time to its first incumbent, while solution quality uses the best incumbent found by the end. Success-rate uses Wilson 95% intervals. 
+
+5.2 Overall Performance and Solution Quality 
+
+We first address RQ1 on 5,020 standard-scale instances across twelve maps. These include controlled conditions with 30-100 agents and 80-280 external precedence con-straints, as well as broader conditions with tens to 1,000 agents, up to eight goals per agent, and external-precedence ratios ρ ∈ { 0, 0.25 , 1}, where ρ = |P ext |/ P 
+
+> i∈A
+
+mi.Figure 1 reports the cumulative fraction of instances solved over time. PIBT-PC reaches 70.4% coverage, while LaCAM-PC and LaCAM *-PC reach 89.3% and 91.7%, against 2.6% for CBS-PC and 24.0% for PBS-PC. Searching over aug-mented configurations solves over 1,000 instances that PIBT-PC alone misses. On common successes, PIBT-PC, LaCAM-PC, and LaCAM *-PC exceed CBS-PC’s geometric-mean sum of loss by 2.3%, 1.8%, and 1.1%, and PBS-PC’s by 6.9%, 2.2%, and 2.7% (Table 1). Both LaCAM variants therefore achieve expanded coverage at a small cost in solution quality. 
+
+5.3 Controlled Scalability 
+
+We address RQ2 through two controlled sweeps over agents and precedence constraints spanning 1,300 unique instances. Figure 2 shows that LaCAM-PC and LaCAM *-PC main-tain essentially complete coverage, solving 1,300 and 1,299 respectively. PIBT-PC degrades as spatial coordination be-comes harder, particularly in the warehouse, while CBS-PC solves no instances, even at 300 seconds (Appendix D.6). PBS-PC succeeds only on the random map, where it im-proves at larger agent counts as per-agent sequences shorten, partly offsetting the additional spatial congestion. Increasing the number of precedence constraints has little effect on PIBT-PC or either LaCAM variant. Both LaCAM methods solve every condition, while PIBT-PC remains be-tween 70% and 76% success on the random map and between 58% and 66% on the warehouse map. PBS-PC falls from 78% at 80 constraints to zero at higher levels on the random map and solves no warehouse instances. These results show that configuration search remains robust to both spatial con-gestion and precedence density, whereas PIBT-PC remains limited by its inability to revisit earlier configurations. 30 50 70 90 0.0 0.2 0.4 0.6 0.8 1.0        
+
+> Success rate  32x32, 819 free
+> random-32-32-20
+> 30 50 70 90
+> 161x63, 5,699 free
+> warehouse-10-20-10-2-1
+> 80 160 240 0.0 0.2 0.4 0.6 0.8 1.0
+> Success rate
+> 80 160 240
+
+Number of agents 
+
+> 200 goals, 120 PCs
+
+Number of precedence constraints    
+
+> 60 agents, 200 goals CBS-PC PBS-PC PIBT-PC LaCAM-PC LaCAM *-PC
+
+Figure 2: Controlled scalability on random-32-32-20 
+
+(left) and warehouse-10-20-10-2-1 (right) maps. All conditions use 200 goal events. The top row varies number of agents from 30 to 100 with |P ext | = 120 while the bottom row varies |P ext | from 80 to 280 with 60 agents. Each point aggregates 50 instances. 
+
+5.4 Maps and Precedence Structures 
+
+Figure 3 extends the controlled-scaling comparison to a broader range of MAPF-PC conditions. PBS-PC deteriorates rapidly as goal sequences lengthen and external precedence increases, particularly on warehouse, game, and city maps. PIBT-PC is more robust, but its coverage also falls when long goal sequences and dense precedence interact with constrained spatial topologies. LaCAM-PC and LaCAM *-PC maintain high coverage across open, random, room, and maze maps, with most failures concentrated in the hardest warehouse, game, and city conditions. LaCAM *-PC recov-ers additional coverage in several of the hardest cells, where both spatial and temporal coordination are difficult. Beyond aggregate coverage, we test whether performance depends on how precedence constraints are organized. The experiment contains 480 instances over four maps, with up to 1,000 agents and four or eight goals per agent. For each base instance, we generate five matched instances that share the same map, starts, goal sequences, and number of external precedence constraints. They differ only in dependency pat-terns as shown in Figure 4(top). Layered graphs stage work-flows with parallel activity, serial chains model long handoff sequences, fork-join graphs synchronize parallel subtasks, barriers require a broad set of tasks to finish before the next phase begins, and hybrids combine these patterns. We sepa-rately evaluate spatially coupled dependencies, where prece-dence relations coincide with shared locations, so temporal 14814814800.25 1.0 14800.25 1.0 00.25 1.0 00.25 1.0 00.25 1.0 00.25 1.0 00.25 1.0       
+
+> 0.00.51.0
+> Success rate Goals per agent Precedence ratio ρ
+> PBS-PC PIBT-PC LaCAM-PC LaCAM *-PC
+
+Figure 3: Success rates across 3,240 instances spanning open, random, room, maze, warehouse, game, and city environ-ments (left to right). Colored row blocks are methods, with goals per agent {1, 4, 8} as rows and ρ ∈ { 0, 0.25 , 1} as columns. Cells aggregate all agent loads and instances under a 30-second limit. Appendix D.1 reports per-map metrics. order and physical access interact. Figure 4 shows that LaCAM-PC and LaCAM *-PC remain robust across all five matched precedence structures, whereas PIBT-PC is less reliable and PBS-PC, at these agent counts, solves none. Spatial coupling makes the problem substan-tially harder, reducing success to 54%, 68%, and 81% for PIBT-PC, LaCAM-PC, and LaCAM *-PC, respectively. The larger gap between LaCAM-PC and LaCAM *-PC in this set-ting suggests that retained-graph search is most useful when both spatial and temporal coordination are difficult. 
+
+5.5 Large-Scale Performance 
+
+Table 2 shows that agent count alone does not determine the large-scale boundary as it also depends on spatial topology. At matched task and precedence settings, coverage ranges from near complete on the warehouse map to almost none on 
+
+brc202d . Most notably, LaCAM-PC solves all five ware-house instances with 6,000 agents and 12,000 goal events at 
+
+ρ = 0 .25 . Across all three maps and every agent count, no method solves any instance with two goals per agent at ρ = 1 .These results suggest that goal-sequence length and prece-dence density can be more limiting than raw agent count. Of the 180 stress instances, LaCAM-PC solves 58, LaCAM *-PC 56, and PIBT-PC 51, so the two search methods are effec-tively tied. PIBT-PC nevertheless outperforms both search methods in two conditions on the irregular maps, showing that configuration search overhead need not pay off within a fixed 300-second budget. These conditions define the current large-scale frontier where search-based coverage extends to 6,000 agents on structured maps, while irregular topologies with dense precedence remain open. 40 50 60 70 80 90 100      
+
+> Layered Serial chain Fork-join Barrier Hybrid
+> 0
+> Spatial + temporal
+> Success rate (%)
+> PBS-PC PIBT-PC LaCAM-PC LaCAM *-PC
+
+Figure 4: Precedence-structure robustness. Success rates on five matched DAG families with identical spatial instances, goal sequences, and effective precedence counts. Spatially coupled instances ( spatial + temporal ) are shown sepa-rately because both dependency placement and goal geome-try change. PBS-PC solves no instances in any condition. 020 40 60 80 100 
+
+> Success rate (%) Donation off Donation on
+
+Figure 5: Left: Effect of precedence donation on a balanced subset of the benchmark. Bars show success rates with dona-tion disabled and enabled under a 30-second limit for PIBT-PC, LaCAM-PC, and LaCAM *-PC (left to right). Right: Anytime refinement of LaCAM *-PC over successful runs. Incumbent loss is normalized by the first feasible solution of each run. Faint traces show runs that improve, bold curves show different percentiles among runs with an incumbent at each search time. Lower values indicate better solutions. 
+
+5.6 Ablations and Anytime Performance 
+
+Precedence donation. Addressing RQ3 , the left panel of Figure 5 isolates the effect of precedence donation. For PIBT-PC, enabling donation increases success from 1% to 75%, showing that transferring priority toward prerequisite owners is critical when each generated joint move is committed. LaCAM-PC and LaCAM *-PC solve every instance with or without donation. This is expected, because donation only changes the order in which successors are tried, and lazy enumeration eventually generates every successor. 1 goal/agent 2 goals/agent Map Method ρ = .25 ρ = 1 ρ = .25 ρ = 1 
+
+PIBT-PC 1/1/.4 1/.6/0 1/1/.2 0/0/0 LaCAM-PC 1/1/1 1/1/0 1/1/1 0/0/0 LaCAM *-PC 1/1/1 1/.8/0 1/1/.8 0/0/0 
+
+PIBT-PC 1/.4 /0 1/0/0 1/0/0 0/0/0 LaCAM-PC 1/0/0 1/0/0 1/0/0 0/0/0 LaCAM *-PC 1/0/0 1/0/0 1/0/0 0/0/0 
+
+PIBT-PC 0/0/0 .6 /0/0 0/0/0 0/0/0 LaCAM-PC 0/0/0 .4/0/0 .2 /0/0 0/0/0 LaCAM *-PC .2 /0/0 .2/0/0 .2 /0/0 0/0/0 Table 2: Large-scale success rates across three maps with one or two goals per agent and external-precedence ratios ρ ∈ {0.25 , 1}. Each entry gives the fraction of five instances solved within 300 seconds at |A| =2,000 / 4,000 / 6,000 agents. The best value per agent count, column, and map is in bold. Map thumbnails, top to bottom: 
+
+warehouse-20-40-10-2-2 , orz900d , brc202d .
+
+Anytime refinement. The right panel of Figure 5 shows that improvement continues well after the first solution is found. LaCAM *-PC improves its first incumbent in 79.0% of successful runs within 30 seconds. Although the median gain is low, 10% of runs improve by at least 2.9% and 1% by at least 18.8%. The corresponding percentile curves continue decreasing throughout the time limit, showing that retained-graph exploration and rewiring remain productive rather than merely refining solutions right after discovery. 
+
+Residual temporal bound. Replacing hchain with hSTN 
+
+lowers generated successors and constraint-tree nodes by about 11%, so the residual bound reduces search effort. Per-structure results are in Appendix D.5. 
+
+# 6 Conclusion 
+
+We introduced a scalable configuration-based framework for MAPF-PC with ordered goal sequences and arbitrary acyclic precedences. PIBT-PC extends priority inheritance through precedence donation, and LaCAM-PC embeds it within com-plete lazy configuration search. LaCAM *-PC retains and rewires the explored graph to provide anytime improvement, and an admissible temporal bound accounting for precedence delay further reduces its search effort. Our methods solve 91.7% of the standard instances, against at most 24.0% for baselines, and the LaCAM variants remain within 3% of both baselines on common successes. Priority guidance is crucial where decisions are irre-versible. Precedence donation raises PIBT-PC’s coverage from 1% to 75%, but has minimal effect once lazy enu-meration recovers the same successors. The 6,000-agent warehouse instances also prove easier than the 2,000-agent 
+
+brc202d ones, so coverage is limited by the interaction of goal-sequence length, precedence density, and map structure rather than team size, suggesting that successor generation and search scheduling should adapt to this structure. Acknowledgments 
+
+We gratefully acknowledge support from The Boeing Com-pany. We thank the AI Lab of Prof. Dr.-Ing. Jane Jean Kiam for their help with the TurtleBot hardware demonstrations. The views and conclusions contained in this document are those of the authors and should not be interpreted as repre-senting the official policies, either expressed or implied, of the sponsoring organizations or agencies. 
+
+# References 
+
+Barer, M.; Sharon, G.; Stern, R.; and Felner, A. 2014. Sub-optimal Variants of the Conflict-Based Search Algorithm for the Multi-Agent Pathfinding Problem. In Proceedings of the International Symposium on Combinatorial Search (SoCS) ,volume 5, 19–27. Brown, K.; Peltzer, O.; Sehr, M. A.; Schwager, M.; and Kochenderfer, M. J. 2020. Optimal Sequential Task As-signment and Path Finding for Multi-Agent Robotic Assem-bly Planning. In 2020 IEEE International Conference on Robotics and Automation (ICRA) , 441–447. Chong, Y. Q.; Li, J.; and Sycara, K. 2024. Optimal Task Assignment and Path Planning using Conflict-Based Search with Precedence and Temporal Constraints: Extended Ab-stract. In Proceedings of the 23rd International Conference on Autonomous Agents and Multiagent Systems , 2210–2212. Dechter, R.; Meiri, I.; and Pearl, J. 1991. Temporal Constraint Networks. Artificial Intelligence , 49(1-3): 61–95. Feng, M.; Parimi, V.; and Williams, B. C. 2025. Safe Multi-Agent Navigation Guided by Goal-Conditioned Safe Rein-forcement Learning. In Proceedings of the IEEE Inter-national Conference on Robotics and Automation , 16869– 16875. Jiang, Z.; Zhang, Y.; Veerapaneni, R.; and Li, J. 2026. Plan-ning over MAPF Agent Dependencies via Multi-Dependency PIBT. In Proceedings of the IEEE/RSJ International Con-ference on Intelligent Robots and Systems .Kedia, K.; Jenamani, R. K.; Hazra, A.; and Chakrabarti, P. P. 2022. Optimal Multi-Agent Path Finding for Precedence Constrained Planning Tasks. arXiv:2202.10449. Li, J.; Chen, Z.; Harabor, D.; Stuckey, P. J.; and Koenig, S. 2022. MAPF-LNS2: Fast Repairing for Multi-Agent Path Finding via Large Neighborhood Search. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 36, 10256–10265. Li, J.; Tinka, A.; Kiesel, S.; Durham, J. W.; Kumar, T. K. S.; and Koenig, S. 2021. Lifelong Multi-Agent Path Finding in Large-Scale Warehouses. In Proceedings of the AAAI Con-ference on Artificial Intelligence (AAAI) , volume 35, 11272– 11281. Liang, R.; Veerapaneni, R.; Harabor, D.; Li, J.; and Likhachev, M. 2025. Real-Time LaCAM for Real-Time MAPF. Proceedings of the International Symposium on Combinatorial Search , 18: 196–200. Liu, M.; Ma, H.; Li, J.; and Koenig, S. 2019. Task and Path Planning for Multi-Agent Pickup and Delivery. In 
+
+Proceedings of the 18th International Conference on Au-tonomous Agents and MultiAgent Systems , AAMAS ’19, 1152–1160. Richland, SC: International Foundation for Au-tonomous Agents and Multiagent Systems. Ma, H.; Harabor, D.; Stuckey, P. J.; Li, J.; and Koenig, S. 2019. Searching with Consistent Prioritization for Multi-Agent Path Finding. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 33, 7643–7650. Ma, H.; Li, J.; Kumar, T. K. S.; and Koenig, S. 2017. Life-long Multi-Agent Path Finding for Online Pickup and De-livery Tasks. In Proceedings of the 16th Conference on Autonomous Agents and MultiAgent Systems , AAMAS ’17, 837–845. Richland, SC: International Foundation for Au-tonomous Agents and Multiagent Systems. Motes, J.; Sandström, R.; Lee, H.; Thomas, S.; and Amato, N. M. 2020. Multi-Robot Task and Motion Planning with Subtask Dependencies. IEEE Robotics and Automation Let-ters , 5(2): 3338–3345. Okumura, K. 2023a. Improving LaCAM for Scalable Even-tually Optimal Multi-Agent Pathfinding. In Proceedings of the Thirty-Second International Joint Conference on Artifi-cial Intelligence , 243–251. Okumura, K. 2023b. LaCAM: Search-Based Algorithm for Quick Multi-Agent Pathfinding. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 37, 11655– 11662. Okumura, K. 2024. Engineering LaCAM ∗: Towards Real-Time, Large-Scale, and Near-Optimal Multi-Agent Pathfind-ing. In Proceedings of the 23rd International Conference on Autonomous Agents and Multiagent Systems , 1501–1509. Okumura, K.; Machida, M.; Défago, X.; and Tamura, Y. 2022. Priority inheritance with backtracking for iterative multi-agent path finding. Artificial Intelligence , 310: 103752. Parimi, V.; and Williams, B. C. 2025. Diffusion-Guided Multi-Arm Motion Planning. In Proceedings of the Con-ference on Robot Learning , volume 305 of Proceedings of Machine Learning Research , 4684–4696. PMLR. Parimi, V.; and Williams, B. C. 2026a. Large Neighborhood Search for Multi-Agent Task Assignment and Path Finding with Precedence Constraints. arXiv:2603.28968. Parimi, V.; and Williams, B. C. 2026b. Risk-Bounded Multi-Agent Visual Navigation via Iterative Risk Allocation. In 
+
+Proceedings of the International Conference on Automated Planning and Scheduling , volume 36, 200–209. Shaoul, Y.; Mishani, I.; Vats, S.; Li, J.; and Likhachev, M. 2025. Multi-Robot Motion Planning with Diffusion Models. In Proceedings of the International Conference on Learning Representations , 95791–95811. Sharon, G.; Stern, R.; Felner, A.; and Sturtevant, N. R. 2015. Conflict-Based Search for Optimal Multi-Agent Pathfinding. 
+
+Artificial Intelligence , 219: 40–66. Shaw, P. 1997. A New Local Search Algorithm Providing High Quality Solutions to Vehicle Routing Problems. Tech-nical report, Department of Computer Science, University of Strathclyde, Glasgow, Scotland, UK. Shen, B.; Zhang, Y.; Chen, Z.; and Harabor, D. 2026. ALightweight Traffic Map for Efficient Anytime LaCAM ∗. In 
+
+Proceedings of the Thirty-Fifth International Joint Confer-ence on Artificial Intelligence , 332–339. Standley, T. 2010. Finding optimal solutions to coopera-tive pathfinding problems. In Proceedings of the Twenty-Fourth AAAI Conference on Artificial Intelligence , AAAI’10, 173–178. AAAI Press. Stern, R.; Sturtevant, N.; Felner, A.; Koenig, S.; Ma, H.; Walker, T.; Li, J.; Atzmon, D.; Cohen, L.; Kumar, T. K. S.; Boyarski, E.; and Barták, R. 2019. Multi-Agent Pathfind-ing: Definitions, Variants, and Benchmarks. In Proceedings of the International Symposium on Combinatorial Search ,volume 10, 151–158. Surynek, P. 2021. Multi-Goal Multi-Agent Path Finding via Decoupled and Integrated Goal Vertex Ordering. Proceed-ings of the AAAI Conference on Artificial Intelligence , 35: 12409–12417. Wagner, G.; and Choset, H. 2015. Subdimensional expansion for multirobot path planning. Artificial Intelligence , 219: 1– 24. Wurman, P. R.; D’Andrea, R.; and Mountz, M. 2008. Coor-dinating Hundreds of Cooperative, Autonomous Vehicles in Warehouses. AI Magazine , 29(1): 9–20. Zhang, H.; Chen, J.; Li, J.; Williams, B. C.; and Koenig, S. 2022. Multi-Agent Path Finding for Precedence-Constrained Goal Sequences. In Proceedings of the 21st International Conference on Autonomous Agents and Multiagent Sys-tems , 1464–1472. Richland, SC: International Foundation for Autonomous Agents and Multiagent Systems. ISBN 9781450392136. Zhong, X.; Li, J.; Koenig, S.; and Ma, H. 2022. Optimal and Bounded-Suboptimal Multi-Goal Task Assignment and Path Finding. In IEEE International Conference on Robotics and Automation (ICRA) , 10731–10737. A Additional Algorithmic Details 
+
+Table 3 summarizes the notation used in the main paper and this appendix, grouped by problem instance, augmented search state, agent priorities, objective, and search structures. This section provides the algorithmic details omitted from the main paper. We focus on the MAPF-PC-specific modifica-tions and refer to the original PIBT, LaCAM, and LaCAM *
+
+descriptions for inherited search mechanics (Okumura et al. 2022; Okumura 2023b,a). The three planners build on PIBT, LaCAM, and LaCAM *,respectively. PIBT-PC keeps the construction of one collision-free joint move by priority inheritance with back-tracking, and adds the augmented state X = ( Q, k) with its progress update, the active-event targets γi(X), and prece-dence donation over Gdon  
+
+> X
+
+. LaCAM-PC keeps the two-level lazy search with persistent constraint trees and a LIFO fron-tier, and runs it over augmented configurations with PIBT-PC as its configuration generator. LaCAM *-PC keeps the retained graph, rewiring, and bound pruning, generalizes its admissible heuristic to goal sequences as the remaining-chain bound, and adds the residual STN bound for precedence. 
+
+A.1 PIBT-PC Details 
+
+Base priorities. Standalone PIBT-PC maintains a dynamic waiting value ηi for each agent and a fixed work distance 
+
+wi = d(si, ℓ 1 
+
+> i
+
+) + 
+
+> mi−1
+
+X
+
+> j=1
+
+d(ℓji , ℓ j+1  
+
+> i
+
+),
+
+where ℓji = loc( eji ). The base priority is the lexicographic pair pi = ( ηi, w i), so agents that have waited longer are served first, and among equal waiting times those with more total work to do are preferred. Initially, ηi = 0 . After a transition, ηi resets to zero if agent i completes an event. Otherwise, it increases while the agent has unfinished work, or has completed its events but remains away from its final goal, since such an agent still incurs loss on every transition. A completed agent at its final goal has ηi = 0 .
+
+Effective priorities and motion order. Effective priorities are initialized as bpi = pi and updated by 
+
+bpj ← max {bpj , bpi} ∀(i, j ) ∈ E don 
+
+> X
+
+until no value changes. Multiple donations combine by max-imum rather than addition, which prevents long dependency chains from accumulating priority beyond that of their most urgent agent. With bpi = ( bηi, bwi), agents are ordered by ef-fective priority, then by whether the agent is enabled, then by its base priority, with a fixed seeded value and agent index breaking remaining ties. Comparing effective priority be-fore enablement means a blocked agent with greater donated urgency may precede an enabled one, since donation has already routed urgency towards the owners of the blocking work. Enablement separates agents only when their effective priorities are equal. Completed agents receive no donation but remain available for spatial coordination. Figure 6 illus-trates donation on a small instance. Table 3: Notation used in the main paper and this appendix. Symbol Meaning 
+
+Instance 
+
+G = ( V, E ) Graph of locations and available moves 
+
+A Agent set, |A| = nsi, mi Start vertex and goal count of agent ieji , ℓji jth goal event of agent i and its location 
+
+E Set of all goal events 
+
+Pseq , Pext Within-agent and inter-agent precedence edges 
+
+Geve Event graph (E, P)pred( e) Predecessors of event eρ Precedence ratio |P ext |/ P 
+
+> i
+
+mi
+
+d(u, v ), d+(u, v ) Shortest-path distance and 
+
+max {1, d (u, v )}
+
+Augmented state 
+
+Q, qi Configuration and agent i’s location in it 
+
+k, ki Progress vector and completed prefix length 
+
+X = ( Q, k) Augmented state 
+
+C(k) Events complete in k
+
+ai(k) Active event of agent i
+
+Ui(X) Incomplete predecessors of ai(k)
+
+γi(X) Target location of agent i
+
+Agent priorities 
+
+ηi, wi Waiting value and total work distance 
+
+pi, bpi Base and effective priority 
+
+Gdon  
+
+> X
+
+, Edon  
+
+> X
+
+Precedence-donation graph and its edges 
+
+≺X Motion order at state X
+
+Objective 
+
+Π, H Joint path and its horizon 
+
+τΠ(e) Completion time of event e under Π
+
+c(X, Y ) Transition cost 
+
+J(Π) , J∗(X) Sum of loss and optimal remaining loss 
+
+Search structures 
+
+Γ, TN Low-level node and constraint tree 
+
+F, I Frontier and state index 
+
+GS Retained state-transition graph 
+
+g(X), h(X) Path cost and heuristic 
+
+hchain , hSTN Remaining-chain and residual-STN bounds 
+
+θX (e) Earliest completion bound for e
+
+Candidate ordering. Each unfinished agent targets its ac-tive event and each completed agent targets its final goal, as specified by γi(X), so an agent’s precedence status deter-mines which target its candidates are ranked against. Candi-dates are the current and the adjacent vertices, ordered by 
+
+ d(v, γ i(X)) , 1[v is currently occupied ],
+
+preferring shorter moves and, among equal-distance can-didates, currently unoccupied vertices so that fewer agents need to be displaced. Remaining ties are broken deterministi-cally by a fixed seed. Precedence therefore shapes the search through the donated motion order and through each agent’s 12 e3    
+
+> 34
+> e1
+> e2
+> (a) Precedence
+> e3e2e1
+> Donation
+> 1234
+> p
+> bp
+> 3
+> 3
+> 0
+> 3
+> 0
+> 3
+> 2
+> 2
+> (b)
+
+Figure 6: Precedence donation on a small instance. (a) Agent 1 waits at its active event e1, which requires e2 of agent 2, which in turn requires e3 of agent 3. Agents 3 and 4 both want the doorway (dashed). (b) Precedence edges point from each event to the event it enables, and donation edges run the other way, from blocked agents to the owners of their unfinished predecessors. Without donation, agent 4 has the higher priority ( p4 = 2 > p 3 = 0 ), takes the doorway, and agents 1 to 3 keep waiting. With donation, agent 3 inherits the priority of agent 1 through agent 2 ( bp3 = 3 > 2), crosses first, and the blocked chain can complete. Here pi is the base priority of agent i and bpi its effective priority after donation, shown as single numbers for illustration. target, rather than through an additional term in the ranking key. Standalone PIBT-PC uses this ranking alone. The gener-ator used inside LaCAM-PC additionally applies two spatial heuristics inherited from LaCAM (Okumura 2023b,a). 
+
+PIBT-PC inside LaCAM-PC. Standalone PIBT-PC fol-lows the original PIBT proposal ordering, while the genera-tor used inside LaCAM-PC follows the one in LaCAM and LaCAM * (Okumura 2023b,a). Both share the augmented state, the precedence-donation graph, and the progress up-date. The constrained generator applies donation to La-CAM’s dynamic priorities, places unfinished agents first, and orders them lexicographically by donated priority, then by whether the agent is enabled, then by its base priority, then agent identifier. Its candidate ordering additionally ap-plies the two inherited spatial heuristics noted above. These differences determine which successor is proposed first and nothing else. A low-level constraint-tree node Γ fixes the next locations of selected agents. Forced destinations are validated and re-served before unconstrained agents are planned, preventing another agent from claiming them. Inconsistent assignments, including nonadjacent moves, duplicate destinations, and op-posing edge swaps, are rejected. PIBT-PC then recursively assigns the remaining agents around the forced moves. 
+
+Progress and terminal behavior. After constructing a joint move Q → Q′, both solvers apply the shared progress update. Eligibility is evaluated from the parent progress k
+
+and the event location is taken from the child configuration 
+
+Q′. An event completed on a transition therefore cannot en-able another event until a later transition, and at most one event per agent completes on any transition. After complet-ing all events, success requires all agents to occupy their final goals in the end. 
+
+Complexity. Constructing Edon  
+
+> X
+
+requires 
+
+O |A| + P 
+
+> i∈A
+
+|U i(X)| time. Since the donation graph is acyclic, propagating priorities takes one topological pass in O |A| + |E don  
+
+> X
+
+| time, and sorting the motion order costs O(|A| log |A| ). Precedence donation therefore adds only linear overhead per joint move, leaving the cost of the underlying recursive PIBT construction unchanged. 
+
+A.2 LaCAM-PC and LaCAM *-PC Details 
+
+States and search nodes. Search operates on high-level nodes, but state identity is determined by the augmented state X = ( Q, k) alone. Agent priorities, parent pointers, constraint-tree position, and path costs belong to the node rather than the state and are excluded from that identity, since the successors of a state and their costs depend only on 
+
+X. Metadata only changes the order of generated successors. Each high-level node N stores an augmented state XN ,a parent pointer, and a persistent low-level constraint tree 
+
+TN . A global state index I maps each discovered augmented state to a unique high-level node, so a rediscovered state reuses its existing node and its partially explored constraint tree. The LIFO frontier F may hold repeated references to that node, which is how a rediscovered state regains priority for expansion without losing the successors it has already generated. 
+
+Persistent successor enumeration. At depth d, a low-level node Γ constrains the next location of the dth agent in the precedence-aware agent order, so agents carrying the most donated urgency are constrained first and alternatives to the most consequential assignments are enumerated earliest. Ex-panding Γ first creates one child for every adjacent-or-wait action of that agent, and constrained PIBT-PC then attempts to complete the remaining joint move while respecting the assigned destinations. Because the children already exist, failure of the proposal removes neither the prefix nor any of its descendants. When every agent is constrained, the root-to-leaf assignment uniquely defines a joint move, which is checked directly. Exhausting TN therefore considers every possible joint assignment, while PIBT-PC determines only their generation order. 
+
+High-level configuration search. LaCAM-PC processes the node at the top of F and consumes one low-level node per activation. A node is removed only after its persistent tree is exhausted. Newly discovered states are indexed and pushed onto the frontier. When a previously discovered state is encountered, its existing node is reinserted rather than du-plicated. Following LaCAM, the search occasionally restarts from the root instead. Restarting leaves every constraint tree intact and the state index unchanged, so no successor is lost and the exhaustion argument in the main paper is unaffected. Reinsertion may create repeated frontier entries, but the in-dex still holds one node per augmented state. LaCAM-PC returns when a goal state reaches the top of the frontier, and the resulting parent chain is replayed to recover the joint path and completion times. LaCAM *-PC instead records the goal as incumbent and continues. Algorithm 2: LaCAM-PC and LaCAM *-PC. Both search over augmented states using constrained PIBT-PC. Lines used only by LaCAM-PC are shown in blue , and lines used only by LaCAM *-PC in magenta .
+
+Input Initial augmented state X0; heuristic h
+
+Output A solution or failure  
+
+> 1:
+
+N0 ← NewNode (X0); F ← [N0]; I[X0] ← N0 
+
+> 2:
+
+N0.g ← 0; N0.h ← h(X0); N goal ← ⊥  
+
+> 3:
+
+while F̸ = ∅ and not interrupted do  
+
+> 4:
+
+N ← top( F) 
+
+> 5:
+
+if N.X is a goal state then  
+
+> 6:
+
+return Replay (N ) 
+
+> 7:
+
+N goal ← N 
+
+> 8:
+
+if N goal ̸ = ⊥ and N.g + N.h ≥ N goal .g then 
+
+pop( F); continue  
+
+> 9:
+
+if N. T = ∅ then pop( F); continue  
+
+> 10:
+
+Γ ← N. T .Pop () ; 
+
+> 11:
+
+ExpandChildren (N. T , Γ, ≺N.X ) 
+
+> 12:
+
+Y ← ConstrainedPIBT-PC (N.X, Γ)  
+
+> 13:
+
+if Y = ⊥ then continue  
+
+> 14:
+
+if Y ∈ dom( I) then  
+
+> 15:
+
+M ← I [Y ] 
+
+> 16:
+
+ReinsertOrRestart (M, N 0) 
+
+> 17:
+
+RetainAndRelax (N, M ) 
+
+> 18:
+
+continue  
+
+> 19:
+
+M ← NewNode (Y, N ); I[Y ] ← M ; push( F, M ) 
+
+> 20:
+
+M.h ← h(Y ); RetainAndRelax (N, M ) 
+
+> 21:
+
+if N goal ̸ = ⊥ then return Replay (N goal ) 
+
+> 22:
+
+return failure 
+
+Retained graph search. LaCAM *-PC retains the directed graph 
+
+GS =  X S, ES,
+
+where X S contains discovered augmented states and ES
+
+contains discovered valid transitions. Each node stores a path-cost label g(X) and a state-derived heuristic h(X).The frontier remains LIFO rather than being ordered by 
+
+f (X) = g(X) + h(X).Whenever an edge X → Y is discovered, LaCAM *-PC tests g(X) + c(X, Y ) < g (Y ). A strict decrease updates the parent and g(Y ), and is propagated through retained outgoing edges. After an incumbent of cost Jinc exists, a node is sus-pended when f (X) ≥ Jinc . A suspended node is reinserted if later propagation decreases g(X) below Jinc −h(X). Rein-sertion is what keeps pruning compatible with eventual op-timality, since a state suspended under one incumbent may still lie on a cheaper path discovered later. Algorithm 2 sum-marizes both searches. Here, ExpandChildren enqueues every action for the next constrained agent before a proposal is at-tempted. ReinsertOrRestart performs the duplicate rein-sertion and occasional root restart inherited from LaCAM. RetainAndRelax inserts the directed edge, sets the child’s initial g-value and propagates strict decreases through re-tained outgoing edges. A decreased node is reinserted only when it can still improve the incumbent. 
+
+Solution reconstruction. LaCAM-PC reconstructs a so-lution from its parent chain, which never changes once a node is created. LaCAM *-PC instead follows the rewired parent chain and replays every augmented transition using the progress-update rule. Replay must reproduce each stored child state, and the recomputed endpoint sum of loss must equal the goal node’s g-value. Completion times are recon-structed during replay rather than stored in nodes, since they depend on the selected parent path and may become stale after rewiring. 
+
+Primary configurations. Both methods use precedence donation and the same spatial backend. Following their respective upstream implementations, LaCAM-PC enables both spatial heuristics inherited from LaCAM, while LaCAM *-PC enables only one of them. Both use LIFO ex-ploration, seeded randomized constraint ordering, and occa-sional restarts from the root. 
+
+A.3 Baseline Adaptation 
+
+CBS-PC and PBS-PC were introduced for sum of costs (Zhang et al. 2022). We adapt both to the sum-of-loss objective of the main paper while keeping their high-level search unchanged. Their low-level space-time A* search tracks each agent’s progress through its goal sequence and charges a unit cost for every transition except a wait at the final goal after the final event has been completed, match-ing cti. A completed agent may therefore leave its final goal, for example to make way for another agent, and return later at additional cost, which gives the baselines the same solu-tion semantics as our methods. High-level node costs sum the agents’ losses, so CBS-PC returns a loss-optimal solu-tion whenever it terminates, while PBS-PC remains fast but incomplete and suboptimal. 
+
+# B Theoretical Analysis 
+
+B.1 Properties of Precedence Donation 
+
+Proposition 1 (Acyclic donation graph) . If Geve is acyclic, then Gdon  
+
+> X
+
+is acyclic for every augmented state X.Proof. Suppose the donation graph contains a cycle i1 →
+
+i2 → · · · → ir → i1. For each donation edge is → is+1 , the active event of is has an incomplete predecessor ps owned by is+1 . Because ps is incomplete, the active event of is+1 
+
+occurs no later than ps in that agent’s goal sequence. Hence 
+
+Geve contains a directed path from the active event of is+1 
+
+to ps, followed by the edge from ps to the active event of 
+
+is. Concatenating these paths around the donation cycle pro-duces a directed cycle in Geve , contradicting acyclicity. Ef-fective priorities are well defined and can be computed in one topological pass over Gdon  
+
+> X
+
+.
+
+Proposition 2 (Enabled recipient of maximal urgency) . If any event is incomplete, some enabled agent attains the max-imum effective priority among unfinished agents. Proof. Choose an agent with maximal effective priority among unfinished agents. If it is enabled, the claim holds. Otherwise follow one of its outgoing donation edges. Max propagation ensures that the recipient has effective priority at least as high. Since the donation graph is acyclic, the path terminates at an unfinished agent with no outgoing donation edge. Its active event has no incomplete predecessor, so it is enabled and has maximal effective priority. This result explains the role of the enablement tie-break. When several agents share the same donated priority, PIBT-PC processes an enabled agent before one that is still blocked, so inherited urgency reaches an agent that can currently make progress. It does not make standalone PIBT-PC complete on arbitrary maps, since spatial incompleteness remains inher-ited from online PIBT and motivates LaCAM-PC. 
+
+B.2 Soundness and Completeness of LaCAM-PC 
+
+Lemma 1 (State sufficiency) . For a fixed MAPF-PC in-stance, (Q, k) determines the active events, their enabled status, the valid successors, the transition costs, and the goal. Proof. The completed-event set is C(k). Active events and their enabled status follow from this set and the fixed event graph. Given a candidate next configuration Q′, the parent-state progress rule uniquely determines k′. The sum-of-loss edge cost depends only on whether each final event is already complete in k and whether the agent rests at its final location. The goal test also depends only on (Q, k). No completion time is required for future transitions. 
+
+Lemma 2 (Successor coverage) . For every augmented state 
+
+X, exhaustive expansion of its low-level constraint tree con-siders every valid one-step successor of X.Proof. Each level of the constraint tree assigns a next lo-cation to one additional agent from its finite move set, so a full-depth root-to-leaf path specifies one joint move and every assignment appears at one leaf. Full assignments are checked directly for motion validity, collisions, and the progress up-date, so a legal move cannot be excluded by failure of the PIBT-PC completion. PIBT-PC affects only which partial assignments are explored first. 
+
+Theorem 1 (Completeness of LaCAM-PC) . LaCAM-PC re-turns a valid solution whenever one exists, and reports ex-haustion only when no solution exists in the augmented tran-sition system. Proof. The augmented state space is finite, with at most 
+
+|V ||A| Q
+
+> i∈A
+
+(mi + 1) states. By Lemma 2, each state’s finite persistent constraint tree enumerates all of its valid succes-sors. The LIFO search leaves a node available until that tree is exhausted, so it resumes the parent’s remaining low-level nodes after any descendant search returns. The state index prevents duplicate states without discarding their unexplored successor generators. Hence the search exhausts the reach-able augmented graph. By Lemma 1, paths in this graph correspond exactly to valid MAPF-PC executions, proving both soundness and completeness. 
+
+B.3 Admissible Heuristics 
+
+Let J∗(X) denote the minimum remaining sum of loss from augmented state X. Recall that hchain sums, for each agent, the d+ distances from its current position through its remain-ing ordered goals, with completed agents contributing their distance back to the final goal. 
+
+Lemma 3 (Admissibility of hchain ). For every augmented state X, hchain (X) ≤ J∗(X).Proof. For an unfinished agent, any valid continuation must reach its active event and then visit every remaining goal in order. Each leg of this route takes at least its shortest-path distance in transitions, and at least one because an agent completes at most one event per transition. Collisions and precedence can only add delay, so each per-agent bound re-mains valid in the presence of the others, and the objective is additive across agents. 
+
+Theorem 2 (Admissibility of hSTN ). For every augmented state X, hSTN (X) ≤ J∗(X).Proof. Consider an arbitrary valid continuation from X, and let τ (e) be the number of future transitions until incomplete event e completes. Unit-time motion gives the active-event and consecutive-goal travel constraints, and strict precedence gives τ (v) ≥ τ (u) + 1 for every residual edge (u, v ). The actual completion-time vector is therefore feasible for the residual temporal network, so θX (e) ≤ τ (e) for every in-complete event. An unfinished agent incurs one unit of loss on every transi-tion through the completion of its final event, so its remaining contribution is at least τ (emi 
+
+> i
+
+). A completed agent away from its final goal incurs at least its static return distance. Sum-ming these inequalities gives hSTN (X) ≤ J(π) for every valid continuation π, and therefore hSTN (X) ≤ J∗(X).
+
+Theorem 3 (Dominance) . For every augmented state X,
+
+hchain (X) ≤ hSTN (X). Equality holds when no incomplete external precedence edge strengthens an event-completion bound. Proof. Consider the residual temporal network with the external-precedence constraints removed. It decomposes into one independent chain per unfinished agent, and unrolling the active-travel and goal-sequence constraints along agent 
+
+i’s remaining chain gives 
+
+θX (emi 
+
+> i
+
+) = d+(qi, ℓ ki+1  
+
+> i
+
+) + 
+
+> mi−1
+
+X
+
+> j=ki+1
+
+d+(ℓji , ℓ j+1  
+
+> i
+
+) = ri(X).
+
+Completed agents contribute d(qi, ℓ mi 
+
+> i
+
+) in both bounds. The reduced network therefore evaluates to hchain (X) ex-actly. Restoring the external-precedence constraints adds lower bounds to a system whose values are earliest feasi-ble times, which cannot decrease any θX (e), so hSTN (X) ≥
+
+hchain (X).(a) Independent chains    
+
+> A
+> 2
+> B
+> 1
+> C
+> 1
+> hchain = 2 + 1 + 1 = 4
+> (b) Residual temporal network
+> A
+> 2
+> B
+> 3
+> C
+> 4+1 +1
+> hSTN = 2 + 3 + 4 = 9
+
+Figure 7: Remaining-chain and residual-STN bounds on a three-agent example. The number inside each event is its earliest completion time under the corresponding relax-ation. Strict precedence propagates delay across agents and strengthens the lower bound on sum of loss. 
+
+Illustrative example. Figure 7 shows why precedence propagation strengthens the independent-chain bound. Three agents have spatial lower bounds 2, 1, and 1 to their final events, so without cross-agent propagation hchain = 4 . With strict precedences A → B → C, the earliest completion bounds become 2, 3, and 4, giving hSTN = 9 . The addi-tional five units are not double counted, because sum of loss charges each agent separately while its final event remains incomplete. 
+
+B.4 Eventual Optimality of LaCAM *-PC 
+
+LaCAM *-PC retains every discovered valid transition with its nonnegative cost. Whenever a new edge yields a lower cost to a state, that state’s parent and g-value are updated and the decrease is propagated through retained outgoing edges. 
+
+Lemma 4 (Shortest paths in the discovered graph) . After each completed relaxation cascade, every finite g(X) equals the shortest known root-to-X cost in the currently discovered graph, and the parent chain realizes that cost. Proof. The claim holds initially at the root. Edge inser-tion followed by repeated strict relaxations is ordinary non-negative shortest-path propagation over the retained graph. Propagation terminates when no edge can improve its child, which is the Bellman optimality condition on the discovered graph. 
+
+Theorem 4 (Eventual optimality) . Without time or memory limits, LaCAM *-PC returns an optimal sum-of-loss solution whenever one exists. Proof. Let X0, . . . , X T be the states of an optimal solu-tion with cost J∗ that first reaches the goal state at XT ,and let g∗(Xt) be the cost of its prefix ending at Xt. By Lemma 1, the remaining suffix is a valid continuation from 
+
+Xt, so J∗(Xt) ≤ J∗ − g∗(Xt). Suppose the search ends with incumbent cost Jinc > J ∗, where Jinc = ∞ without an incumbent. The incumbent cost never increases, so this inequality holds throughout the run. Let t be the largest index such that g(Xt) ≤ g∗(Xt) at some point, which exists be-cause g(X0) = 0 . If t = T , the unique goal state attains cost at most J∗ and is either the incumbent or still on the frontier, where it becomes the incumbent once it reaches the top, a contradiction. Otherwise, since g-values never increase, ad-missibility gives f (Xt) ≤ g∗(Xt) + J∗(Xt) ≤ J∗ < J inc 
+
+from then on. Hence Xt is reinserted if it was suspended and is never suspended again, so its constraint tree is even-tually exhausted. By Lemma 2, this discovers the edge to 
+
+Xt+1 , and Lemma 4 gives g(Xt+1 ) ≤ g∗(Xt+1 ), contra-dicting the choice of t. The search terminates because the augmented state space and constraint trees are finite and costs are nonnegative integers. 
+
+# C Benchmark Construction 
+
+The benchmark contains 5,200 fixed-assignment MAPF-PC instances over fourteen four-connected MovingAI maps (Stern et al. 2019). All instances are generated in-dependently of solver outcomes. 
+
+C.1 Maps and Common Generation 
+
+Table 4 lists the maps. Starts and final goals are sampled directly from the largest connected free-space component, while MovingAI scenario data supplies the target distribution of start-to-goal distances. Intermediate goals are sampled in the same component, with every consecutive single-agent segment required to be reachable. Start vertices are pairwise distinct, as are the final goal locations, and consecutive goals of one agent are distinct. Within-agent event order is fixed by the assigned goal se-quences. External precedence edges connect events of differ-ent agents and are added only in a direction consistent with a global topological order. The resulting combined event graph is therefore acyclic. The generation procedure is determinis-tic and does not filter instances according to solver success. 
+
+C.2 Standard-Scale Conditions 
+
+The controlled agent sweep uses random-32-32-20 and warehouse-10-20-10-2-1. It fixes 200 goal events and 120 external precedences while varying the number of agents in 
+
+{30 , 40 , 50 , 60 , 70 , 80 , 90 , 100 }. The controlled precedence sweep fixes 60 agents and 200 events while varying the num-ber of external precedences in {80 , 120 , 160 , 200 , 240 , 280 }.Each condition contains 50 instances. The two sweeps share the condition with 60 agents and 120 external precedences, giving 1,300 unique instances. The broader conditions contain 
+
+12 maps × 3 loads × 3 goal counts 
+
+× 3 precedence ratios × 10 seeds = 3 ,240 
+
+instances over the twelve standard-scale maps. Agents carry one, four or eight goals, and 
+
+ρ = |P ext |
+
+P 
+
+> i∈A
+
+mi
+
+∈ { 0, 0.25 , 1}.
+
+The ρ = 0 cases retain within-agent goal ordering but con-tain no external precedence. With one goal per agent, these cases are classical MAPF instances under the sum-of-loss and terminal conditions used in this paper. Table 5 lists the three agent loads per map, which scale with free space up to a cap of 1,000 agents. Table 4: Maps used in the benchmark, with size and the number of free vertices in the largest connected component. Map Size Free 
+
+Open 
+
+empty-32-32 32 × 32 1,024 
+
+empty-48-48 48 × 48 2,304 
+
+Random 
+
+random-32-32-20 32 × 32 819 
+
+random-64-64-20 64 × 64 3,270 
+
+Rooms 
+
+room-32-32-4 32 × 32 682 
+
+room-64-64-16 64 × 64 3,646 
+
+Mazes 
+
+maze-32-32-2 32 × 32 666 
+
+maze-128-128-10 128 × 128 14,818 
+
+Warehouse 
+
+warehouse-10-20-10-2-1 161 × 63 5,699 
+
+warehouse-20-40-10-2-2 340 × 164 38,756 
+
+Game 
+
+ost003d 194 × 194 13,214 
+
+orz900d 1491 × 656 96,603 
+
+brc202d 530 × 481 43,151 
+
+City 
+
+Berlin_1_256 256 × 256 46,880 
+
+C.3 Precedence-Structure Conditions 
+
+The structure study contains 480 instances over four maps, using medium and high agent loads, four or eight goals per agent, and five seeds. This gives 4 × 2 × 2 × 5 = 80 base conditions. The maps are random-64-64-20, room-64-64-16, maze-128-128-10, and warehouse-20-40-10-2-2. For each base condition, five variants share the same map, starts, event locations, goal sequences, and number of effec-Table 5: Low, medium, and high agent loads in the broader conditions benchmark. Map Low Medium High 
+
+empty-32-32 26 51 102 
+
+empty-48-48 58 115 230 
+
+random-32-32-20 20 41 82 
+
+random-64-64-20 82 164 327 
+
+room-32-32-4 17 34 68 
+
+room-64-64-16 91 182 365 
+
+maze-32-32-2 17 33 67 
+
+maze-128-128-10 250 500 1000 
+
+warehouse-10-20-10-2-1 142 285 570 
+
+warehouse-20-40-10-2-2 250 500 1000 
+
+ost003d 250 500 1000 
+
+Berlin_1_256 250 500 1000 Table 6: Controlled precedence structures. Each glyph shows the characteristic shape of the family’s dependency graph over goal events. Family Shape Coordination pattern Layered Parallel work within staged work-flows Serial Chain Sequential handoffs and long criti-cal paths Fork-join Parallel subtasks that later synchro-nize Barrier Wide synchronization fronts be-tween phases Hybrid Mixed depth, branching, and syn-chronization tive external precedences, differing only in how those prece-dences are organized. Effective edges are counted after re-moving transitively implied edges from the combined event graph, and every variant uses an effective ratio of ρ = 0 .5.This yields 80 × 5 = 400 instances, which Table 6 summa-rizes by pattern. The remaining 80 instances are spatially coupled. These modify both goal placement and precedence placement, in-cluding shared intermediate locations, terminal locations reused as another agent’s intermediate goal, and dependen-cies near bottlenecks. They are reported separately because both geometry and precedence structure change. Each family stresses a different aspect of precedence rea-soning. Layered graphs keep many events simultaneously enabled, so donation is spread across a broad frontier and the search must choose among many equally urgent agents. Serial chain does the opposite, concentrating all urgency on a single critical path, so performance depends on whether donation reaches the one agent whose progress unblocks the rest. Fork-join tests synchronization, since a join cannot com-plete until every branch does and a solver that neglects the slowest branch stalls the whole structure. Barriers make this global where a wide prerequisite set must clear before any successor becomes enabled, so coverage depends on com-pleting many events with no intermediate reward. Hybrid graphs combine these motifs and are closest to the mixed structure of the broader conditions. 
+
+C.4 Large-Scale Conditions 
+
+The large-scale population uses warehouse-20-40-10-2-2, orz900d, and brc202d, with 
+
+|A| ∈ { 2,000 , 4,000 , 6,000 },mi ∈ { 1, 2}, ρ ∈ { 0.25 , 1}
+
+and five seeds per condition. This gives 3×3×2×2×5 = 180 
+
+instances and up to 12,000 goal events. 
+
+# D Additional Experimental Results 
+
+The main paper reports the aggregate trends. This section provides numerical breakdowns and analyses that are not visible in the main figures. 
+
+D.1 Detailed Results Across Maps 
+
+Figure 9 reports success, first-solution time, and loss relative to the lower bound for every standard-scale map. The per-map view resolves three patterns that the family-level heatmap in the main paper aggregates away. On the two empty maps, all three of our methods solve at least 88% of the instances at every load. On random-32-32-20, random-64-64-20, both room maps, and maze-32-32-2, PIBT-PC degrades as load increases and solves be-tween 17% and 62% of the instances at the highest load, whereas LaCAM *-PC solves at least 78% at every load. LaCAM-PC trails LaCAM *-PC by up to 12 points on these maps. On warehouse-10-20-10-2-1, PIBT-PC solves 7% of the instances at the lowest load and none at higher loads, while the LaCAM variants solve between 67% and 99%. On maze-128-128-10, warehouse-20-40-10-2-2, ost003d, and Berlin_1_256, PIBT-PC solves the most instances at the low-est load, and the LaCAM variants match or exceed it at the highest load. First-solution time also grows most with agent count on these maps. At the highest load on maze-128-128-10, warehouse-20-40-10-2-2, and Berlin_1_256, PIBT-PC and LaCAM-PC take a median of 8.6 to 10.7 seconds, roughly a third of the 30 s search budget, while LaCAM *-PC takes 3.5 to 4.3 seconds. The median normalized loss of the LaCAM variants lies between 1.04 and 2.54 in every condition and is lowest on the larger maps. Where PBS-PC succeeds, it records lower normalized loss in every condition but one, as it is conditioned on the smaller and generally easier set of instances that it solves. 
+
+D.2 Large-Scale Performance Details 
+
+Table 7 separates checked coverage from the resource bound-ary. The failure modes differ by method. PBS-PC exhausts 0 25   
+
+> General Layered Serial chain Fork-join Barrier Hybrid Generated successors
+> 025
+> CT nodes
+> 0.00.5
+> Final loss Mean paired STN change (%)
+
+Figure 8: Topology-dependent effects of the residual-STN heuristic. Points show mean paired percentage changes from 
+
+hchain to hSTN . Filled markers indicate intervals that exclude zero. General shows instances from the broader conditions. Negative values favor the STN variant. Table 7: Large-scale outcomes and memory use over 180 runs per method.                                
+
+> Termination Memory (GiB) Method Solved Time Memory Steps Median Max PIBT-PC 51 117 012 0.98 4.63 LaCAM-PC 58 122 001.00 4.41 LaCAM *-PC 56 124 002.25 7.84 PBS-PC 0112 68 06.96 12.03
+
+the 12 GiB limit on 68 of its 180 runs and the time budget on the remaining 112, and its median footprint is roughly seven times that of LaCAM-PC and three times that of LaCAM *-PC. PIBT-PC is the only method to exhaust the step horizon. Both LaCAM variants fail only on time, indicating that the search remains within memory but does not reach a solution inside the budget. LaCAM *-PC uses roughly twice the me-dian memory of LaCAM-PC and nearly twice its peak, the cost of retaining the discovered graph. 
+
+D.3 Precedence-Donation Ablation Details 
+
+The ablation in Figure 5 of the main paper uses 100 instances from the precedence-structure suite (Appendix C.3). They comprise five base instances on each of its four maps, each in all five dependency families, with loads split evenly be-tween medium and high and goal counts split evenly between four and eight per agent. Beyond the coverage effect reported in the main paper, two further observations follow from the same ablation. On the 25% of instances that PIBT-PC fails in both settings, disabling donation reduces completed progress on every pair, with a median deficit of 894 events, so do-nation advances the dependency graph even where it does not change the final classification. For the LaCAM variants, which solve every instance either way, disabling donation yields lower final loss on 69% and 70% of the common suc-cesses. Precedence donation therefore changes the search tra-jectory rather than guaranteeing better bounded-time quality once systematic enumeration is available. A separate paired rerun on the same instances shows that donation also costs the LaCAM variants little search effort, as disabling it low-Table 8: Cumulative LaCAM *-PC matches to the CBS-PC optimum. Time Matches Fraction 30 s 37/130 28.46% 60 s 40/130 30.77% 120 s 41/130 31.54% 180 s 44/130 33.85% 300 s 44/130 33.85% ers their geometric-mean first-solution time, high-level ex-pansions, and constraint-tree nodes by only 3 to 5% on the instances both settings solve. 
+
+D.4 Convergence Toward Known Optima 
+
+CBS-PC returns an optimal sum-of-loss solution on the 130 standard-scale instances it solves, so the paired excess re-ported in the main paper is an excess over the true optimum on those instances. We rerun LaCAM *-PC for 300 seconds on the same 130 instances. LaCAM *-PC reaches the known optimum on 44 instances (Table 8), and its geometric-mean excess over the optimum falls from 1.1% at 30 seconds to 0.8% at 300 seconds. One run exhausts its search and certifies optimality after 21.14 seconds, while the other 129 terminate at the 300-second limit with checked incumbents. These results give empirical evidence of convergence toward the optimum. Beyond these 130 instances, the root value of the admissi-ble STN bound (Appendix B.3) bounds the optimum of every instance. Over the 4,603 standard instances that LaCAM *-PC solves within 30 seconds, its median solution lies 2.5% above this bound, ranging from 0.2% at ρ = 1 to 7% at 
+
+ρ = 0 on the broader conditions and reaching 15% on the precedence-structure suite. Sixty of its solutions match the bound and are therefore provably optimal. 
+
+D.5 Residual-STN Ablation 
+
+Coverage is effectively identical under the two bounds, and on common successes the final loss is unchanged on the large majority of instances, with the remainder split almost evenly between the two. The tighter bound therefore does not consistently improve bounded-time solution quality. It does change the search effort. Summed over all paired runs, generated successors and low-level nodes both fall by roughly a tenth, at an evaluation overhead of under three percent. The per-run mean is near zero, since the reduction is concentrated on the runs expanding the most nodes. Figure 8 separates these effects by precedence structure, averaging the paired change over instances within each fam-ily. Most families show changes whose confidence intervals include zero. The exceptions include serial critical chains, where the STN bound increases both generated successors and low-level nodes. A plausible explanation is that a chain propagates delay along its full length, so states deep in the chain receive large heuristic values and are pruned. Depth-first exploration prefers those descents, so pruning them forces backtracking into breadth that a LIFO scheduler would Table 9: Success rates (%) on the 550-instance sample by benchmark suite. Baselines at 30 and 300 seconds, our meth-ods at 30 seconds.                                            
+
+> Method Limit Sweeps Cross-map Structure All (130) (324) (96) (550) CBS-PC 30 s 0.0 4.3 0.0 2.5 CBS-PC 300 s 0.0 11.4 0.0 6.7 PBS-PC 30 s 10.8 35.5 0.0 23.5 PBS-PC 300 s 41.5 44.1 3.1 36.4 PIBT-PC 30 s 60.0 71.9 75.0 69.6 LaCAM-PC 30 s 100.0 84.6 89.6 89.1 LaCAM *-PC 30 s 100.0 87.3 95.8 91.8
+
+otherwise never visit. Hence, the bound is behaving correctly but the scheduler is not equipped to convert it into fewer ex-pansions on that structure. Pairing the bound with a scheduler that orders expansions by f rather than by depth is a potential direction for recovering the same reduction there. The residual network therefore provides cheaper incum-bent pruning at low evaluation cost across the benchmark, with the serial-chain case marking where the current LIFO frontier limits what a stronger bound can deliver. 
+
+D.6 Baselines at 300 Seconds 
+
+To test whether the 30-second limit disadvantages the base-lines, we rerun CBS-PC and PBS-PC with a 300-second limit, which is ten times our budget and the limit of the origi-nal MAPF-PC evaluation, on a stratified sample of the 5,020 standard instances that covers every benchmark setting and contains 550 instances, about 11% of the total. The reruns use the same binaries and the same 12 GiB memory limit on a second machine. Table 9 compares them with our methods at 30 seconds on the same sample. At 300 seconds, CBS-PC solves 37 instances and PBS-PC 200, against 505 for LaCAM *-PC at 30 seconds. CBS-PC ends 470 runs at the time limit and 42 at the memory limit, and one run crashes. PBS-PC ends 329 runs at the time limit and reports no solution on 21. Every instance that a baseline solves in the main 30-second campaign is also solved at 300 seconds. Both LaCAM variants solve, within 30 seconds, every instance that either baseline solves at 300 seconds, as well as all 21 on which PBS-PC reports no solution. On the instances that both solve, the sum of loss of LaCAM-PC and LaCAM *-PC lies within 1.4% and 1.2% of the CBS-PC optimum, and within 1.5% and 1.8% of PBS-PC. 
+
+# E Supplementary Artifacts 
+
+The code and benchmark are available at https://github. com/virajparimi/scalable-mapf-pc. The repository contains PIBT-PC, LaCAM-PC, and LaCAM *-PC, our sum-of-loss adaptations of CBS-PC and PBS-PC (Appendix A.3), and the 5,200 benchmark instances with their maps and an instance index, together with build instructions and scripts to run the benchmark. The project page at https://scalable-mapf-pc-mers.csail.mit.edu links the paper, the code, and a video of representative runs. empty 32-32 0.00.51.0Success rate                             
+
+> 015 30 Runtime (sec)
+> 26 51 102 124Loss / LB
+> empty 48-48
+> 58 115 230
+> random 32-32-20
+> 20 41 82
+> random 64-64-20
+> 82 164 327
+> room 32-32-4
+> 17 34 68
+> room 64-64-16
+> 91 182 365
+> maze 32-32-2 0.00.51.0Success rate
+> 015 30 Runtime (sec)
+> 17 33 67 124Loss / LB
+> maze 128-128-10
+> 250 500 1000
+> warehouse 10-20-10-2-1
+> 142 285 570
+> warehouse 20-40-10-2-2
+> 250 500 1000
+> ost003d
+> 250 500 1000
+> Berlin 1 256
+> 250 500 1000
+> Agents CBS-PC PBS-PC PIBT-PC LaCAM-PC LaCAM *-PC
+
+Figure 9: Broader conditions scaling on the standard-scale benchmark. Each column corresponds to one map, and the three points show its low, medium, and high agent loads. Each point aggregates 90 instances spanning three goal counts, three precedence ratios, and ten seeds. From top to bottom, rows show success rate, median time to the first solution, and median final sum of loss normalized by the admissible lower bound hchain (X0). Shaded regions show the interquartile range over successful runs. All methods use a 30 s search limit. Runtime and loss statistics are success-only and therefore disappear when a method solves no instances. The loss axis is logarithmic, and the clipped marker denotes a median above the displayed range.

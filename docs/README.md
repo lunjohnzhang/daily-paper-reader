@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-08</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-09</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 9 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>5</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-08 06:46:09 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-09 04:31:56 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选3篇机器人速读，聚焦多机器人持续作业与气体源定位。最值得关注的是《Genie Master-Harness》提出的持久多机器人执行框架（7.0分），以及《STAR》跨区域感知定位思路。建议普通读者优先浏览这两篇摘要，把握多机协作与环境感知的实用方向。</p>
+<p>今日共处理 9 篇论文，其中精读 4 篇、速读 5 篇，重点聚焦多智能体路径规划与协同机器人学习。最值得看的是《A Scalable Configuration-Search Framework for Multi-Agent Path Finding with Precedence Constraints》（9.0/10）以及多智能体强化学习中的 Ensemble World Models（8.0/10）这两个方向。建议先读这两篇高分论文的精读摘要，再按需查阅编队导航与 UAV 仓储巡检等速读内容。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">0 篇</strong>
+    <strong class="dpr-home-dashboard-count">4 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="A Scalable Configuration-Search Framework for Multi-Agent Path Finding with Precedence Constraints">A Scalable Configuration-Search Framework for Multi-Agent Path Finding with Precedence Constraints</span></li><li><span class="dpr-home-dashboard-paper-title" title="Ensemble World Models for Multi-Agent Reinforcement Learning in Cooperative Robotics">Ensemble World Models for Multi-Agent Reinforcement Learning in Cooperative Robotics</span></li><li><span class="dpr-home-dashboard-paper-title" title="An Open-Source Framework for Early-Stage Warehouse Planning of Mobile Robot Fleets">An Open-Source Framework for Early-Stage Warehouse Planning of Mobile Robot Fleets</span></li></ul>
   </div>
-
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">3 篇</strong>
+    <strong class="dpr-home-dashboard-count">5 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Genie Master-Harness: An Embodied Continual Harness for Persistent Multi-Robot Work">Genie Master-Harness: An Embodied Continual Harness for Persistent Multi-Robot Work</span></li><li><span class="dpr-home-dashboard-paper-title" title="STAR: Sensing Transport Across Regions for Robotic Gas Source Localization">STAR: Sensing Transport Across Regions for Robotic Gas Source Localization</span></li><li><span class="dpr-home-dashboard-paper-title" title="ExAbs-JEPA: Learning Execution-Aware Abstractions for Hierarchical World Models">ExAbs-JEPA: Learning Execution-Aware Abstractions for Hierarchical World Models</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Communication-Free Formation-Aware Safe Navigation for Leader-Follower Formations">Communication-Free Formation-Aware Safe Navigation for Leader-Follower Formations</span></li><li><span class="dpr-home-dashboard-paper-title" title="Stability-Guided Multi-Agent Deep Reinforcement Learning for Communication-Efficient and Safety-Constrained Consensus">Stability-Guided Multi-Agent Deep Reinforcement Learning for Communication-Efficient and Safety-Constrained Consensus</span></li><li><span class="dpr-home-dashboard-paper-title" title="Rack-to-Bin Hierarchical Localization and Visual Refinement for Autonomous UAV Warehouse Inspection">Rack-to-Bin Hierarchical Localization and Visual Refinement for Autonomous UAV Warehouse Inspection</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>5</strong></span></div>
 </section>
 </div>
 
