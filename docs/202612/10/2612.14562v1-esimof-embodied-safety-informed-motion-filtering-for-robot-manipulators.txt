@@ -1,0 +1,493 @@
+Title: ESIMoF: Embodied Safety-Informed Motion Filtering for Robot Manipulators
+
+URL Source: https://arxiv.org/pdf/2612.14562v1
+
+Published Time: Thu, 10 Dec 2026 02:34:17 GMT
+
+Number of Pages: 12
+
+Markdown Content:
+# ESIMoF: Embodied Safety-Informed Motion Filtering for Robot Manipulators 
+
+Ashok Kumar 1,* , Salamah Almazrouei 1, Hugo T. M. Kussaba 2,Fares J. Abu-Dakka 3, and Abdalla Swikir 1
+
+> 1
+
+Mohamed bin Zayed University of Artificial Intelligence (MBZUAI), Abu Dhabi, UAE 
+
+> 2
+
+University of Bras´ ılia (UnB), Bras´ ılia, Brazil 
+
+> 3
+
+New York University Abu Dhabi (NYU Abu Dhabi), Abu Dhabi, UAE 
+
+> *
+
+Corresponding author: ashok.kumar@mbzuai.ac.ae 
+
+Abstract —Candidate trajectories for redundant multi-robot manipulators may satisfy their intended Cartesian tasks while violating kinematic or collision constraints. We present ESIMoF, an offline full-body motion-filtering framework that locally modifies such trajectories before execution. Given a candidate pose and twist sequence, ESIMoF performs a forward numerical rollout in which the Cartesian twist and redundant nullspace motion of each manipulator are jointly optimized. Closest-point signed-distance queries yield locally linearized barrier constraints for robot–environment, self-collision, and inter-robot body pairs, while locally linearized workspace and orientation constraints, sampled Cartesian-motion limits, and joint limits are incorporated in the same per-sample optimization. Each fixed-data per-sample problem is convex, and completed rollouts undergo samplewise post-validation. Dual-FR3 evaluations show negligible changes to feasible trajectories, correction of modeled geometric and motion-limit violations at sampled states, and hardware execution of selected outputs. 
+
+Index Terms —Motion and Path Planning, Collision Avoidance, Multi-Robot Systems 
+
+I. I NTRODUCTION 
+
+Multi-robot manipulation can increase reach, dexterity, and throughput, but shared workspaces couple constraints that are often handled in isolation. A motion that increases clearance at one link can move another link toward self-collision; an admissible end-effector path can drive a joint toward a limit; and two trajectories that are feasible separately can conflict in a shared workspace. Redundancy makes this coupling both a challenge and an opportunity: many joint-space trajectories realize similar Cartesian motion, but their full-body clearances can differ substantially. This flexibility suggests separating nominal motion generation from constraint enforcement. Motion planning need not be posed as a single monolithic optimization. An upstream planner can first generate a candidate finite-horizon plan around known geometry [1]–[3]; a second planning stage can then test that candidate against additional workspace, motion, joint, self-collision, and inter-robot constraints and attempt to repair local violations while remaining close to the intended motion. Existing manipulator safety filters have demonstrated that control barrier functions (CBFs) can efficiently modify previously generated trajectories to satisfy collision constraints. However, extending this idea to redundant multi-manipulator systems introduces an additional difficulty: safety depends on the motion of the complete robot bodies, while preserving the intended Cartesian task may require exploiting redundant joint motion rather than modifying the end-effector path alone. In a shared workspace, robot–environment, self-collision, inter-robot, workspace, orientation, Cartesian-motion, and joint constraints may become simultaneously coupled through the robot configurations. ESIMoF addresses this problem as an offline plan-filtering stage for redundant multi-robot manipulation (Fig. 1). Rather than optimizing only a joint-space velocity reference or modifying only the Cartesian trajectory, ESIMoF jointly selects the Cartesian twist and redundant nullspace motion of each manipulator. This decomposition allows constraint-driven full-body corrections to be realized partly through robot-posture changes that have zero first-order effect on the end-effector twist at the current linearization. Locally linearized Robot–environment, self-collision, and inter-robot closest-point constraints are assembled together with workspace, orientation, sampled Cartesian-motion, and joint limits in a centralized per-sample convex optimization. The resulting filtered configuration sequence is numerically propagated and rechecked against the modeled constraints at every sample before it is accepted for subsequent execution. ESIMoF neither replaces the upstream global planner, introduces a new proximity-query algorithm, nor constitutes an online execution-level safety controller. Its contribution lies in how redundant multi-arm motion and heterogeneous geometric and motion constraints are coupled within the filtering optimization. Such a filter may also screen planner-, teleoperation-, or learning-generated motions against modeled constraints [4]. More precisely, the specific contributions are: 1) a centralized offline filtering formulation for redundant multi-manipulator trajectories that jointly optimizes Cartesian twists and nullspace joint motion; 2) a full-body constraint formulation that couples locally linearized robot–environment, self-collision, and inter-robot signed-distance constraints with workspace, orientation, sampled Cartesian-motion, and joint limits in a common per-sample optimization; arXiv:2612.14562v1 [cs.RO] 9 Dec 2026 Fig. 1. Illustration of candidate plan filtering in a shared workspace. Red curves denote candidate end-effector paths and blue curves denote filtered paths by ESIMoF. TABLE I SCOPE COMPARISON WITH REPRESENTATIVE MULTI -ROBOT PLANNING , REACTIVE -CONTROL , AND BARRIER -FILTERING METHODS .Method Multi-robot Env. collision Self-collision Inter-robot collision Geometric model Redundancy variable Task-space bounds Joint bounds Hardware validation Long et al. [1] ✓ ✓ – ✓ ✓ – – ✓ ✓                                                                                
+
+> Yang et al. [5] ✓✓–✓✓✓–◦✓
+> Wu et al. [6] ✓✓–✓✓✓––✓
+> Singletary et al. [7] –✓✓–✓–––✓
+> Yang et al. [8] –✓–––––◦–Kaypak et al. [9] ✓––✓✓––◦✓
+> Shen et al. [10] ––––––◦–✓
+> ESIMoF (ours) ✓✓✓✓✓✓✓✓✓
+> ✓: explicit capability; ◦: partial coverage; –: not established as part of the cited paper’s core formulation. Task-space bounds groups workspace, orientation, Cartesian speed, and Cartesian acceleration constraints. Joint bounds groups position, velocity, and acceleration constraints.
+
+3) a nullspace posture variable that contributes to full-body corrections with zero first-order end-effector-twist effect at the current linearization; and 4) experimental evaluation on dual 7-DoF Franka FR3 manipulators, including preservation of already feasible trajectories, correction of simultaneous modeled geometric and motion-limit violations at the evaluated samples, and physical execution of selected filtered trajectories. II. R ELATED WORK AND SCOPE 
+
+Multi-manipulator motion has been addressed with potential fields, sampling-based planning, game-theoretic coordination, hierarchical planning, and learned trajectory generation [1], [3], [11]–[13]. Such methods focus on generating or coordinating motion. ESIMoF instead assumes that a complete candidate plan already exists and performs local filtering followed by post-validation before execution. The proposed ESIMoF is summarized in Fig. 2. Reactive manipulator controllers use repulsive velocities, task priorities, and nullspace projection to avoid nearby bodies [5], [6], [14]. Robot and configuration-space distance fields offer differentiable geometric representations that are useful for control and planning [15]–[17]. ESIMoF instead accepts closest-point data from a generic proximity engine. GJK-type distance queries and EPA-type penetration queries are standard tools for convex-body proximity queries [18], [19]; the method is not tied to either algorithm. Because collision-free samples do not alone imply a collision-free interpolated path, swept-volume constraints or continuous collision checking can certify motion between samples [20]. CBF-QP filters modify nominal inputs through model-dependent barrier inequalities designed to establish forward invariance [21]; ESIMoF applies first-order, frozen-geometry approximations in an offline kinematic rollout. Manipulation applications include collision-free task execution [7], conic orientation constraints [10], and differentiable collision-geometry barriers [22]. Kaypak et al. study online centralized and decentralized high-order CBF filters for inter-arm collision avoidance [9]. The Fig. 2. Overview of the ESIMoF framework. A candidate multi-robot plan with constraint violations is processed by a CBF-based multi-body motion filter that modifies the nominal motion while enforcing coupled safety and input constraints subject to locally linearized barrier constraints and sampled input bounds, followed by validation and execution on a dual-arm platform. 
+
+method of Singletary et al. [7] is closest in pipeline role because it uses signed-distance CBF constraints to filter previously generated manipulator trajectories in complex collision environments and establishes a kinematics-to-dynamics safety result under velocity-tracking assumptions. Relative to this prior filter, ESIMoF addresses multiple redundant manipulators (Table I). The centralized offline filter jointly optimizes Cartesian twists and nullspace joint velocities. The purpose is not to improve the signed-distance construction itself, but to couple full-body collision, workspace, orientation, Cartesian-motion, and joint constraints within the same filtering stage. III. F ULL -B ODY SAFETY FILTERING 
+
+Consider M fixed-base manipulators. For each robot r ∈ { 1, . . . , M }, ESIMoF recursively generates an offline sequence of N configurations qr,k ∈ Rnr , with k = 1 , . . . , N , and N − 1 joint velocities νr,k ∈ Rnr and ur,k ∈ R6 twists, with 
+
+k = 1 , . . . , N − 1. If FK r is the forward kinematics map of the r-th robot, then 
+
+FK r (qr,k ) = [︃ Rr,k pr,k 
+
+01×3 1]︃ ∈ SE(3) 
+
+is its end-effector pose, where pr,k ∈ R3 and Rr,k ∈ SO(3) denote the end-effector position and orientation, respectively. Using a spatial-twist convention, the end-effector twist is given by 
+
+ur,k = ( vr,k , ω r,k ) = Jr,k νr,k ,
+
+where vr,k ∈ R3 and ωr,k ∈ R3 are the end-effector linear and angular velocities, respectively. ESIMoF assumes a generic upstream planner provides a nominal reference plan 
+
+Ynom  
+
+> r
+
+=(︂{︁ (pnom  
+
+> r,k
+
+, R nom  
+
+> r,k
+
+)}︁ Nk=1 ,{︁ unom 
+
+> r,k
+
+}︁ N −1
+
+> k=1
+
+)︂ (1) to be filtered subject to safety constraints. Starting from a specified initial configuration qr, 1, ESIMoF operates with a fixed sampling period ∆t and uses the discrete-time update 
+
+qr,k +1 = qr,k + ∆ t ν r,k , (2) to recursively construct {qr,k }Nk=1 and {ur,k , ν r,k }N −1 
+
+> k=1
+
+that remain close to the candidate plan, subject to enabled constraints on workspace and tool-orientation envelopes, Cartesian speed and acceleration boundaries, joint kinematic limits, and robot–environment, self-, and robot–robot clearances. 
+
+A. Reference signal and CBF construction 
+
+Let J† 
+
+> r,k
+
+be the Moore–Penrose pseudoinverse evaluated at the current rollout configuration. We parameterize the sampled joint-segment velocity as 
+
+νr,k = J†
+
+> r,k
+
+ur,k + zr,k , Jr,k zr,k = 0 , (3) where zr,k ∈ Rnr is the nullspace segment velocity. For a full-row-rank task Jacobian, Jr,k J† 
+
+> r,k
+
+= I, and therefore 
+
+Jr,k νr,k = ur,k . Equivalently, one may write zr,k = Nr,k ζr,k , with Nr,k = I − J†
+
+> r,k
+
+Jr,k .At a kinematic singularity, an arbitrary Cartesian twist may not be realizable. ESIMoF therefore either operates inside a rank-regular region or retains the affine sampled consistency constraint 
+
+Jr,k νr,k = ur,k (4) in addition to (3); the optimizer then selects a realizable twist. Replacing J† 
+
+> r,k
+
+by a damped inverse without retaining (4) generally destroys exact nullspace decoupling and is not assumed in the analysis. To keep the filtered motion close to the nominal task while correcting tracking errors, ESIMoF constructs reference signals at each offline sample by augmenting the nominal twist unom  
+
+> r,k
+
+and preferred velocity νpref  
+
+> r,k
+
+with pose- and posture-error corrections. The resulting reference twist uref  
+
+> r,k
+
+and joint-space velocity νref  
+
+> r,k
+
+are given by 
+
+uref  
+
+> r,k
+
+= unom  
+
+> r,k
+
++[︄ 
+
+Kp(pnom  
+
+> r,k
+
+− pr,k )
+
+KR(︂ Log (︂ Rnom  
+
+> r,k
+
+RT
+
+> r,k
+
+)︂)︂ 
+
+> ∨
+
+]︄ , (5) 
+
+νref  
+
+> r,k
+
+= νpref  
+
+> r,k
+
++ Kq (qpref  
+
+> r,k
+
+− qr,k ), (6) where qpref  
+
+> r,k
+
+and νpref  
+
+> r,k
+
+are respectively the preferred sampled posture and velocity, and Kp, KR, and Kq are appropriate feedback gains. Safety requirements will be encoded through the barrier functions hx,r , hR,r , and hℓ, corresponding to workspace position, orientation, and signed-distance constraints, respectively. Let h denote any one of these barrier functions and define the safe set C = {ξ | h(ξ) ≥ 0}. Let {ξk} be a sampled sequence. If h(ξ1) ≥ 0 and 
+
+h(ξk+1 ) − h(ξk) ≥ − (α∆t) h(ξk), (7) for all k and some α > 0 satisfying 0 < α ∆t < 1, then C is forward invariant [23]. 
+
+B. Task-space and motion constraints 
+
+For a spherical workspace centered at cr with radius Xm,r , define 
+
+hx,r (pr ) = X2 
+
+> m,r
+
+− ∥ pr − cr ∥2 . (8) Using the sampled displacement pr,k +1 − pr,k ≃ ∆t v r,k , the first-order one-step change of (8) and its discrete CBF constraint are hx,r (pr,k +1 ) − hx,r (pr,k ) ≃ − 2∆ t (pr,k − cr )Tvr,k ,
+
+−2∆ t (pr,k − cr )Tvr,k ≥ − αx,r ∆t h x,r (pr,k ). (9) More general differentiable workspace functions can replace (8) without changing the optimization structure. For tool orientation, let ar be a unit axis expressed in the tool frame and br a unit world-frame direction. Requiring the world axis Rr ar to remain within a cone of half-angle θm,r gives 
+
+hR,r (Rr ) = bT 
+
+> r
+
+Rr ar − cos θm,r . (10) With the spatial convention for twist, the sampled rotation dynamics satisfy (︁ 
+
+Log (︁ Rr,k +1 RT
+
+> r,k
+
+)︁)︁ ∨ ≃ ∆t ω r,k ,
+
+and the first-order orientation-barrier increment is 
+
+hR,r (Rr,k +1 ) − hR,r (Rr,k ) ≃ ∆t (Rr,k ar × br )Tωr,k . (11) Using (10)–(11) in (7) results in the sampled conic orientation constraint 
+
+∆t (Rr,k ar × br )Tωr,k ≥ − αR,r ∆t h R,r (Rr,k ). (12) Cartesian segment-velocity and sample-to-sample acceleration bounds are imposed directly: 
+
+∥vr,k ∥ ≤ Vm,r , ∥ωr,k ∥ ≤ Ωm,r ,
+
+∥vr,k − vr,k −1∥ ≤ Am,r ∆t, ∥ωr,k − ωr,k −1∥ ≤ Aω,m,r ∆t. (13) Joint motion is constrained elementwise by 
+
+qr, min ≤ qr,k + ∆ t ν r,k ≤ qr, max ,
+
+−νr, max ≤ νr,k ≤ νr, max ,
+
+−∆t A q,r, max ≤ νr,k − νr,k −1 ≤ ∆t A q,r, max .
+
+(14) Here Vm,r , Ωm,r , Am,r , and Aω,m,r denote the Cartesian linear-speed, angular-speed, linear-acceleration, and angular-acceleration limits, respectively, while νr, max and Aq,r, max denote the joint-velocity and joint-acceleration limits. C. Signed-distance multi-body constraints 
+
+Let P denote the set of monitored collision pairs. A pair ℓ ∈ P may correspond to a robot–environment pair, a self-collision pair, or an inter-robot pair. For each pair ℓ, let qℓ denote the stacked configuration of the robots involved in that pair. Define the signed-distance function associated with pair ℓ as dℓ(qℓ), and the corresponding barrier function 
+
+hℓ(qℓ) = dℓ(qℓ) − dsafe ,ℓ , (15) where dsafe ,ℓ is the required clearance. At sample k, let qℓ,k denote the current configuration associated with pair ℓ, and define dℓ,k := dℓ(qℓ,k ) and hℓ,k := dℓ,k − dsafe ,ℓ . A proximity query returns the signed distance dℓ,k , the closest points p(1) 
+
+> ℓ,k
+
+and p(2)  
+
+> ℓ,k
+
+, and a unit normal ˆnℓ,k oriented toward increasing separation. For any point p rigidly attached to robot r, let Jpr,k 
+
+denote its translational Jacobian evaluated at qr,k , so that ∆p ≈ ∆t J pr,k νr,k .Assuming that the active closest-feature pair remains unchanged over one sampling interval, the first-order signed-distance increment is approximated as 
+
+∆hℓ,k := hℓ,k +1 − hℓ,k ≈ ˆnT
+
+> ℓ,k
+
+(︂ ∆p(1)  
+
+> ℓ,k
+
+− ∆p(2) 
+
+> ℓ,k
+
+)︂ , (16) where ∆p(i) 
+
+> ℓ,k
+
+:= p(i) 
+
+> ℓ,k +1
+
+− p(i) 
+
+> ℓ,k
+
+for i ∈ { 1, 2}. The signed-distance increment may be written in the unified form 
+
+∆hℓ,k ≈ ∆t a T
+
+> ℓ,k
+
+νk, (17) where aℓ,k is the signed-distance sensitivity vector associated with pair ℓ and νk stacks the joint velocities of all robots. For a robot–environment pair involving robot r,
+
+aT
+
+> ℓ,k
+
+νk = ˆ nT
+
+> ℓ,k
+
+J p(1)  
+
+> ℓ,k
+> r,k
+
+νr,k , (18) assuming a static environment. For a self-collision pair involving robot r,
+
+aT
+
+> ℓ,k
+
+νk = ˆ nT
+
+> ℓ,k
+
+(︃ J p(1)  
+
+> ℓ,k
+> r,k
+
+− J p(2) 
+
+> ℓ,k
+> r,k
+
+)︃ νr,k , (19) while for an inter-robot pair involving robots r and s,
+
+aT
+
+> ℓ,k
+
+νk = ˆ nT
+
+> ℓ,k
+
+(︃ J p(1)  
+
+> ℓ,k
+> r,k
+
+νr,k − J p(2)  
+
+> ℓ,k
+> s,k
+
+νs,k )︃ . (20) Using (7), the active sampled collision constraint is 
+
+∆t a T
+
+> ℓ,k
+
+νk ≥ − αℓ∆t h ℓ,k + ∆ t ρ ℓ,k , (21) where ρℓ,k ≥ 0 is a tunable signed-distance-rate offset whose contribution over one segment is ∆t ρ ℓ,k . The active pair set at sample k is 
+
+Pk = {ℓ ∈ P | dℓ,k ≤ dact ,ℓ } . (22) Self-collision pairs that are permanently adjacent in the kinematic tree are excluded before this test. Pair activation reduces offline computation, but dact ,ℓ must be chosen from sample-to-sample motion bounds rather than computational convenience alone. Inactive pairs still require conservative screening. Let ¯vclose ,ℓ upper-bound the pair closing rate over one sampling interval, and let δℓ account for proximity-query and local-linearization errors. A sufficient one-step condition is 
+
+dact ,ℓ − dsafe ,ℓ ≥ ¯vclose ,ℓ ∆t + δℓ. (23) Under these bounds, a pair located at the activation threshold cannot violate the required clearance before geometry is queried again at the next rollout sample. 
+
+D. Per-sample convex program 
+
+At sample k, the current rollout configurations, Jacobians, pseudoinverses, closest points, normals, and active-pair indices are fixed data. Let Wu,r ≻ 0, Wz,r ⪰ 0, and Wq,r ⪰ 0 be matrices that define the weighting norm ∥x∥2 
+
+> W
+
+= xTW x , and let 
+
+uk, zk, and νk denote the corresponding stacked robot quantities. ESIMoF solves 
+
+min   
+
+> uk,z k,s k
+
+12
+
+> M
+
+∑︂ 
+
+> r=1
+
+[︂⃦⃦ 
+
+ur,k − uref 
+
+> r,k
+
+⃦⃦ 2
+
+> Wu,r
+
++ ∥zr,k ∥2
+
+> Wz,r
+
++ ϵz ∥zr,k − zr,k −1∥22 + ϵq⃦⃦ νr,k − νref 
+
+> r,k
+
+⃦⃦ 2
+
+> Wq,r
+
+]︂ + λsoft 1Tsk,
+
+(24) subject to redundancy and consistency constraints (3)–(4) ,
+
+workspace and orientation constraints (9) , (12) ,
+
+Cartesian and joint motion bounds (13)–(14) ,
+
+collision constraints (21) for all ℓ ∈ P k,Asoft ,k [uk zk]⊤ + sk ≥ bsoft ,k , sk ≥ 0,
+
+(25) where ϵz , ϵq , λsoft ≥ 0 are regularization and slack-penalty weights, and Asoft ,k and bsoft ,k collect the soft constraints selected at sample k. Examples are a preferred workspace envelope or tracking tube. Collision clearance, motion limits, and specified workspace boundaries remain hard constraints. The sum in (24) is over robots at the current sample, not over the complete candidate plan. Subsequent samples are processed sequentially after the fixed configuration has been propagated by (2). By (3), νk is affine in the optimization variables (uk, z k) and is not an additional decision variable. Slack variables are used only in diagnostic re-solves following infeasibility and do not generate trajectories accepted as feasible. The following result shows that the per-sample formulation is a convex optimization problem. 
+
+Proposition 1. For fixed sample-k rollout and geometric data, (24) –(25) is a convex optimization problem. Proof. The constraints are affine or convex norm inequalities, and the objective is convex quadratic because the weighting matrices are positive semidefinite. 
+
+E. Offline Rollout and Validation 
+
+Convexity characterizes the exact per-sample problem, but solver status alone is insufficient for accepting its numerical solution. Before propagating the rollout, ESIMoF checks finite values, equality residuals, and the maximum hard-constraint violation, including motion bounds, against prescribed tolerances. At each new sample, geometry-dependent coefficients are recomputed from the current virtual configuration. More precisely, ESIMoF performs a forward sweep over all samples. At each sample, it first loops over the robots to evaluate forward kinematics, Jr,k , J†
+
+> r,k
+
+, and the task and posture references at the current rollout state. It then queries robot–environment, self-collision, and robot–robot geometry, including distances, closest points, normals, and point Jacobians, and forms Pk using (22) and (23). These per-robot and pairwise data are assembled into one centralized multi-robot instance of (24)–(25). If the hard problem fails feasibility, residual, motion-bound, or finite-value checks, the partial rollout is rejected, with an optional slackened re-solve used only to diagnose the conflict. Otherwise, for every robot, ESIMoF recovers ν⋆r,k = J†
+
+> r,k
+
+u⋆r,k + z⋆r,k , propagates qr,k +1 using (2), stores the segment diagnostics, and proceeds to the next sample. After the sweep, ESIMoF tests the complete plan again at its samples and, when available, with denser or continuous collision checking. Warm starts can reduce planning time but are not required to meet a control deadline. If several feature pairs have nearly equal distances, each relevant constraint should be retained rather than selecting one unstable feature. The robot–robot rows in (20) couple all arms in one centralized offline problem. A distributed plan-filtering formulation would require an allocation or consensus mechanism and is not developed here. IV. E XPERIMENTAL EVALUATION TABLE II FIXED FILTER PARAMETERS USED IN ALL EXPERIMENTS .                                    
+
+> Parameter Value Parameter Value Sampling interval ∆t1 ms Collision constraints Hard Required clearance dsafe 8 mm Workspace constraints Hard Nullspace regularization weight 10 −2Orientation constraints Hard Maximum linear speed 0.35 m s −1Cartesian speed constraints Hard Maximum angular speed 0.5 rad s −1Slack penalties 10 4(diagnostic re-solves only) Maximum linear acceleration 10 m s −2Joint-position limits FR3 model limits Maximum angular acceleration 20 rad s −2Joint-velocity limits FR3 model limits Maximum joint acceleration 20 rad s −2Collision-distance backend FCL Workspace radius 0.75 m Collision-pair retention All active pairs Orientation-cone half-angle 1.5 rad Convex solver MOSEK, warm started
+
+We evaluate whether ESIMoF preserves feasible trajectories and repairs simultaneous geometric and motion-limit violations. The setup comprises two fixed-base 7-DoF Franka FR3 manipulators in a common world frame. Pinocchio provides forward kinematics and Jacobians, while FCL computes signed distances, closest points, and contact normals using simplified robot collision models and the SRDF disabled-pair list. Nominal Cartesian pose sequences are converted to sampled joint-configuration sequences through sequential inverse kinematics. The trajectory sampling and rollout interval is fixed to 
+
+∆t = 1 ms in all experiments. Table II lists the fixed parameters. Active environment, self-, and inter-robot pairs are included according to (22); slackened re-solves are used only to diagnose hard-problem infeasibility. For independent validation, nominal and filtered trajectories are replayed through FCL at every sampled spacing, including the final configuration. We report minimum signed distances, task-space deviations, constraint utilization, nullspace motion, and solver status; interpolated curves are visual aids rather than continuous-collision certificates. 
+
+A. Feasible-Trajectory Preservation Experiment 
+
+This experiment evaluates whether the proposed filter preserves nominal trajectories that already satisfy all enabled constraints. Five feasible trajectories are processed using the same workspace, orientation, motion, joint, and collision constraints employed in the violation-filtering experiments. T1 T2 T3 T4 T5 0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40                              
+
+> Maximum position deviation [mm]
+> 0.049 0.029 0.014 0.029 0.342 0.050 0.014 0.011 0.015 0.055
+> (a)
+> Robot 1 Robot 2 T1 T2 T3 T4 T5 02468
+> Maximum orientation deviation [mdeg]
+> 7.53 5.23 6.57 1.61 8.33 5.75 2.98 8.21 2.04 6.34
+> (b)
+> T1 T2 T3 T4 T5 10 1
+> 10 2
+> Minimum signed distance [mm]
+> (c)
+> Robot 1 env., nominal Robot 1 env., filtered Robot 2 env., nominal Robot 2 env., filtered Inter-robot, nominal Inter-robot, filtered
+> dsafe
+> Workspace Orientation Linear speed Angular speed T1 T2 T3 T4 T5
+> 87.2% 56.4% 14.4% 26.3% 80.5% 56.4% 8.4% 18.2% 75.6% 62.1% 4.1% 28.6% 77.0% 57.1% 8.2% 7.1% 82.1% 56.4% 15.8% 29.1%
+> (d) Worst nominal/filtered constraint utilization
+> 020 40 60 80 100
+> Utilization [%]
+
+Fig. 3. Feasible-trajectory preservation results: (a) maximum position deviation, (b) maximum orientation deviation, (c) minimum signed distances before and after filtering, and (d) worst constraint utilization. 
+
+As shown in Fig. 3, the filter introduces negligible changes when the nominal motion is already feasible. The maximum position deviation remains below 0.35 mm , while the maximum orientation deviation remains below 9 mdeg . The nominal and filtered signed distances nearly overlap and remain above the required clearance dsafe = 8 mm .The constraint utilization in Fig. 3(d) indicates how closely each trajectory approaches its configured workspace, orientation, linear-speed, and angular-speed limits. A value below 100% means that the corresponding constraint is satisfied, while a value above 100% indicates a violation. The reported value represents the worst case over both robots and over both nominal and filtered trajectories. All five trajectories remain below 100% , with the largest utilization being 87 .2% . These results show that the proposed filter behaves as a near-identity mapping when the nominal trajectory is already feasible. 
+
+B. Constraint-Violation Filtering Experiments 
+
+We next evaluate the filter on ten nominal trajectories containing different combinations of geometric and motion-limit violations. Different payload geometries and scene configurations are considered across the experiments. Each nominal trajectory is first evaluated without filtering and is subsequently processed under the corresponding safety and motion constraints. Fig. 4. Minimum signed distance before and after filtering for (a) Robot 1–environment, (b) Robot 2–environment, and (c) inter-robot pairs. The dotted line denotes the required clearance dsafe = 8 mm .
+
+Fig. 4 summarizes the geometric fix performance. Several nominal trajectories fall below the required clearance for robot–environment or inter-robot pairs. After filtering, all reported minimum distances satisfy the required 8 mm clearance. In contrast, trajectories that are already geometrically feasible remain nearly unchanged.  
+
+> Fig. 5. Maximum utilization of workspace, orientation, linear-speed, angular-speed, and joint-speed constraints before and after filtering.
+
+Fig. 5 provides a complementary view of the motion constraints. Each percentage indicates how closely the trajectory approaches the corresponding configured limit. Values below 100% remain within the admissible region, while values above 
+
+100% represent violations. Several nominal trajectories exceed the workspace, orientation, linear-speed, or angular-speed limits. After filtering, all reported utilizations are reduced to 100% or below. Joint-speed limits remain satisfied in both the nominal and filtered trajectories. C. Detailed Multi-Constraint Filtering Case 
+
+To examine the filtering process in greater detail, we consider a representative trajectory containing simultaneous workspace, orientation, Cartesian-speed, environmental-collision, and inter-robot-clearance violations. The nominal and filtered motions are compared over the complete trajectory. 
+
+Fig. 6. Workspace and orientation evolution for the representative trajectory: (a)–(b) workspace radius and (c)–(d) orientation-cone angle for Robots 1 and 2. Dashed curves denote nominal motion, solid curves denote filtered motion, and dotted lines indicate the configured limits. 
+
+Fig. 7. Cartesian speed evolution for the representative trajectory: (a)–(b) linear speed and (c)–(d) angular speed for Robots 1 and 2. Dotted lines indicate the configured limits. Fig. 6 shows that the nominal motion exceeds the configured workspace and orientation limits during portions of the trajectory. The filtered motion closely follows the nominal reference away from these boundaries, while corrective deviations appear when the corresponding constraints become active. The filtered quantities remain at or below their configured limits. A similar behavior is observed for the Cartesian motion limits in Fig. 7. The nominal linear and angular velocities exceed their configured limits at several intervals. The filtered profiles suppress these violating peaks while preserving the overall temporal structure of the nominal motion.     
+
+> Fig. 8. Minimum signed distances for the representative trajectory before and after filtering. Negative values indicate penetration, while the dotted line denotes the required clearance dsafe = 8 mm .
+> Fig. 9. Applied sampled nullspace joint velocity over the complete trajectory.
+
+Fig. 8 quantifies the corresponding collision filter. Before filtering, the minimum Robot 1–environment and Robot 2– environment signed distances are −79 .98 mm and −125 .41 mm , respectively, indicating penetration. The nominal inter-robot clearance is 2.76 mm , which is also below the required safety distance. After filtering, the corresponding minimum distances increase to 30 .78 mm , 8.08 mm , and 25 .02 mm , respectively. The representative case therefore demonstrates simultaneous correction of workspace, orientation, motion-limit, environmental-collision, and inter-robot-clearance violations within a single trajectory. Finally, Fig. 9 presents ∥zr,k ∥ = ∥Nr,k ζr,k ∥, the norm of the applied sampled nullspace joint-velocity component, over the complete trajectory. The nonzero values demonstrate that the filter exploits the manipulators’ kinematic redundancy to modify their joint configurations while preserving the commanded task-space motion. The maximum contributions are 0.078 rad s −1
+
+for Robot 1 and 0.148 rad s −1 for Robot 2. The larger contribution for Robot 2 indicates greater use of redundant joint motion to accommodate safety constraints, joint-space tracking, and posture correction.  
+
+> Fig. 10. Qualitative comparison of nominal and filtered states for the representative multi-constraint filter case. The upper row shows nominal states at selected violations and the lower row shows the corresponding filtered states at matched time instants. From left to right: environment collision, workspace-bound violation, inter-robot-clearance violation, and Cartesian-speed violation. Red curves denote nominal trajectories and blue curves denote filtered trajectories.
+
+Fig. 10 provides a geometric interpretation of the quantitative results. The upper row shows representative states in which the nominal trajectory violates different constraints, while the lower row shows the corresponding filtered states at the same stage of the motion. For the environment and inter-robot cases, the filtering action produces a visible geometric separation between the conflicting bodies. For the workspace and Cartesian-speed cases, the correction primarily reshapes the local trajectory while preserving the overall motion. 
+
+D. Hardware Execution 
+
+Finally, the filtered trajectories are executed on the physical dual-Franka platform to verify that the generated motions remain executable on the real robotic system. Representative configurations are shown in Fig. 11, including close-proximity configurations in which both manipulators operate within a shared workspace. The filtered trajectories were successfully 
+
+Fig. 11. Representative real-world execution of the filtered trajectories on the dual-Franka platform. The manipulators perform close-proximity coordinated motion after offline trajectory filtering. 
+
+executed in the demonstrated hardware trials without visible robot–robot contact or workspace conflict. V. D ISCUSSION AND LIMITATIONS 
+
+ESIMoF is a local trajectory filter, not a globally complete planner. It sequentially modifies a candidate trajectory around active constraints without guaranteeing global reachability, preservation of task progress, or the existence of a feasible deformation. In tightly constrained scenes, the local optimization may become infeasible or fail to maintain progress; the candidate must then be rejected and revised by the upstream planner. Moreover, collision constraints use locally linearized signed distances with fixed closest features and Jacobians. Feature switching can invalidate this first-order approximation, so short time steps, repeated geometry evaluation, and post-filtering collision checks reduce numerical error but do not provide an exact continuous-collision certificate. The current formulation assumes a known static environment and operates at the kinematic level. It therefore does not account for unexpected obstacle motion, manipulator dynamics, torque and contact-force limits, sensing uncertainty, execution error, or emergency braking. Validation establishes satisfaction of the modeled geometric and motion constraints, not formal physical-execution safety. VI. C ONCLUSION 
+
+ESIMoF demonstrates that redundant full-body motion can be used to repair locally infeasible multi-robot trajectories while preserving already feasible motion and limiting distortion of the intended Cartesian task. The dual-arm Franka experiments support its role as a practical offline stage between candidate generation and execution. Future work will extend this approach to dynamic environments, continuous collision validation, and distributed filtering, while explicitly accounting for robot dynamics and execution uncertainty. REFERENCES [1] H. Long, G. Li, F. Zhou, and T. Chen, “Cooperative dynamic motion planning for dual manipulator arms based on RRT*smart-AD algorithm,” Sensors ,vol. 23, no. 18, p. 7759, 2023. [2] D. Mateu-Gomez, F. J. Martinez-Peral, and C. Perez-Vidal, “Multi-arm trajectory planning for optimal collision-free pick-and-place operations,” 
+
+Technologies , vol. 12, no. 1, p. 12, 2024. [3] J. Yu, Z. Jin, C. Hu, J. Yan, Z. Wang, and Y. Zhu, “Hierarchical real-time motion planning for safe multi-robot manipulation in dynamic environments,” in Proc. IEEE Int. Conf. Adv. Robot. Mechatronics (ICARM) , 2024. [4] C. Ming, Z. Wang, B. Zhang, Z. Cao, X. Duan, and J. He, “Stochastic trajectory optimization for robotic skill acquisition from a suboptimal demonstration,” IEEE Robot. Autom. Lett. , vol. 10, no. 6, pp. 6127–6134, 2025. [5] Z. Yang, H. Lu, P. Wang, and S. Guo, “Coordinating obstacle avoidance of a redundant dual-arm nursing-care robot,” Bioengineering , vol. 11, no. 6, p. 550, 2024. [6] Y. Wu, X. Jia, T. Li, and J. Liu, “A real-time collision avoidance method for redundant dual-arm robots in an open operational environment,” Robot. Comput.-Integr. Manuf. , vol. 92, p. 102894, 2025. [7] A. Singletary, W. Guffey, T. G. Molnar, R. Sinnet, and A. D. Ames, “Safety-critical manipulation for collision-free food preparation,” IEEE Robot. Autom. Lett. , vol. 7, no. 4, pp. 10 954–10 961, 2022. [8] A. Yang, L. Gao, and Z. Li, “Safety-critical trajectory tracking for robotic systems under multiple constraints,” Appl. Math. Model. , vol. 157, p. 116854, 2026. [9] A. U. Kaypak, S. Wei, P. Krishnamurthy, and F. Khorrami, “Safe multi-robotic arm interaction via 3D convex shapes,” Robot. Auton. Syst. , vol. 196, p. 105263, 2026. [10] Z. Shen, M. Saveriano, F. J. Abu-Dakka, and S. Haddadin, “Safe execution of learned orientation skills with conic control barrier functions,” in Proc. IEEE Int. Conf. Robot. Autom. (ICRA) . IEEE, 2024, pp. 13 376–13 382. [11] P. Song and V. Kumar, “A potential field based approach to multi-robot manipulation,” in Proc. IEEE Int. Conf. Robot. Autom. (ICRA) , 2002. [12] N. Gafur, G. Kanagalingam, A. Wagner, and M. Ruskowski, “Dynamic collision and deadlock avoidance for multiple robotic manipulators,” IEEE Access , vol. 10, pp. 55 766–55 781, 2022. [13] A. Dastider, H. Fang, and M. Lin, “APEX: Ambidextrous dual-arm robotic manipulation using collision-free generative diffusion models,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) , 2024. [14] M. Lei, T. Wang, C. Yao, H. Liu, Z. Wang, and Y. Deng, “Real-time kinematics-based self-collision avoidance algorithm for dual-arm robots,” Appl. Sci. , vol. 10, no. 17, p. 5893, 2020. [15] Y. Li, Y. Zhang, A. Razmjoo, and S. Calinon, “Representing robot geometry as distance fields: Applications to whole-body manipulation,” in Proc. IEEE Int. Conf. Robot. Autom. (ICRA) , 2024, pp. 15 351–15 357. [16] Y. Li, X. Chi, A. Razmjoo, and S. Calinon, “Configuration space distance fields for manipulation planning,” in Proc. Robot.: Sci. Syst. (RSS) , 2024. [17] A. Govoni, M. Cavuoto, Y. Li, S. Calinon, and G. Palli, “Real-time collision avoidance with robot distance fields in a task-priority framework,” Robot. Auton. Syst. , vol. 200, p. 105394, 2026. [18] E. G. Gilbert, D. W. Johnson, and S. S. Keerthi, “A fast procedure for computing the distance between complex objects in three-dimensional space,” 
+
+IEEE J. Robot. Autom. , vol. 4, no. 2, pp. 193–203, 1988. [19] G. van den Bergen, “Proximity queries and penetration depth computation on 3d game objects,” in Proc. Game Developers Conf. , 2001. [20] J. Guthrie, “A differentiable signed distance representation for continuous collision avoidance in optimization-based motion planning,” in Proc. 61st IEEE Conf. Decis. Control (CDC) , 2022, pp. 7214–7221. [21] A. D. Ames, X. Xu, J. W. Grizzle, and P. Tabuada, “Control barrier function based quadratic programs for safety critical systems,” IEEE Trans. Autom. Control , vol. 62, no. 8, pp. 3861–3876, 2017. [22] B. Dai, R. Khorrambakht, P. Krishnamurthy, V. Gonc ¸alves, A. Tzes, and F. Khorrami, “Safe navigation and obstacle avoidance using differentiable optimization based control barrier functions,” IEEE Robot. Autom. Lett. , vol. 8, no. 9, pp. 5376–5383, 2023. [23] A. Agrawal and K. Sreenath, “Discrete control barrier functions for safety-critical control of discrete systems with application to bipedal robot navigation.” in Robot.: Sci. Syst. , vol. 13. Cambridge, MA, USA, 2017, pp. 1–10.

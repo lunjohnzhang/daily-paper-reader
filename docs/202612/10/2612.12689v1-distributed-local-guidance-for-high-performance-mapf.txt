@@ -1,0 +1,311 @@
+Title: Distributed Local Guidance for High-Performance MAPF
+
+URL Source: https://arxiv.org/pdf/2612.12689v1
+
+Published Time: Wed, 09 Dec 2026 02:33:19 GMT
+
+Number of Pages: 17
+
+Markdown Content:
+> PREPRINT
+
+# Distributed Local Guidance for High-Performance MAPF 
+
+Haruki Watanabe 1,2 , Keisuke Okumura 2
+
+> 1
+
+Institute of Science Tokyo, Japan 2National Institute of Advanced Industrial Science and Technology (AIST), Japan watanabe.haruki@aist.go.jp, okumura.k@aist.go.jp 
+
+ABSTRACT 
+
+In both one-shot and lifelong multi-agent pathfinding (MAPF), leading methods for finding highly efficient solutions in densely populated environments include configuration-based algorithms derived from PIBT and enhanced with congestion-mitigation guidance. Among various forms of guidance, one particularly effective approach is Local Guidance (LG) , which provides informative spatiotemporal cues around each agent at each timestep. While LG substantially improves solution quality, its construction is relatively computationally expensive, thereby compromising the ultra-lightweight planning capability of the underlying algorithms. To accelerate this process, this study introduces Distributed Local Guidance (DLG) , which geometrically partitions the entire agent team into subgroups and constructs LG independently for each subgroup, thereby enabling concurrent computation. Our results show that an appropriate distribution scheme significantly reduces runtime in populated settings thanks to the parallelisation, while maintaining solution quality comparable to that of the original LG, highlighting its practical utility for high-performance MAPF systems. Project page: https://github.com/tiffanyandcom/dlg 
+
+Keywords: Parallelisation, LaCAM, Real-time planning 
+
+# 1 Introduction 
+
+In multi-agent pathfinding (MAPF), finding near-optimal solutions quickly at scale remains a long-standing challenge. Over the past decade, researchers have developed powerful algorithmic approaches towards this goal. Notable examples include PIBT [1] and LaCAM [2], both of which are configuration-based MAPF planners, where a configuration represents the positions of all agents at a given timestep. These planners offer scalable and reliable planning; however, the solutions they produce can be highly suboptimal [3]. Consequently, numerous techniques have been proposed to improve the solution quality of configuration-based MAPF planners (e.g., [4]), while retaining their computationally lightweight nature. Among them, guidance has emerged as a particularly promising direction [5]. Although its exact form varies across studies, the core idea is to provide planners with informative signals that help mitigate congestion ,where many agents compete for limited space, particularly around bottlenecks, causing mutual interference and delays. Early approaches construct guidance globally (i.e., Global Guidance; GG ), taking into account all agents and the entire environment [6–8], but without explicitly capturing temporal interactions. More recent studies have introduced Local Guidance (LG) [9, 10], which is constructed around each agent at each configuration and provides more informative spatiotemporal cues for planning. Indeed, LaCAM enhanced with LG establishes a new Pareto frontier between solution quality and computational efficiency in both one-shot and lifelong MAPF settings. Despite its strong improvements in solution quality, LG is relatively expensive to construct, compromising the ultra-fast planning capability of PIBT and LaCAM. Recent studies have extended LaCAM to increasingly complex settings, including realistic logistics scenarios [11–13] and kinodynamic multi-robot planning [14, 15], where the computational overhead of LG is expected to become even more pronounced. Moreover, this overhead may hinder the use of LG in PIBT/LaCAM-based real-time control [16] and feedback-based refinement schemes [17, 18]. As configuration-based planning continues to play an increasingly central role in high-performance MAPF, accelerating LG construction is therefore critical to further advancing 1arXiv:2612.12689v1 [cs.MA] 8 Dec 2026 Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+Figure 1: Concept of Distributed Local Guidance (DLG), which geometrically partitions the workspace, computes informative spatiotemporal guidance for each group in parallel using windowed prioritised planning with soft collision penalties to mitigate congestion, and integrates the results. Note that DLG does not aim to produce collision-free paths at this stage; collision avoidance is handled by the subsequent search process (i.e., PIBT and LaCAM). high-performance MAPF planning. In this study, we aim to address this challenge by developing a distributed approach to accelerate LG construction. Here, distribution is exploited in two complementary senses: (i) exploiting the geometric locality 
+
+of LG (i.e., its spatially distributed nature), based on the intuition that spatially distant agents are unlikely to interact over a short time horizon; and (ii) leveraging this spatial decomposition to distribute LG computation across multiple CPU cores through parallelisation , taking advantage of the multi-core architectures readily available on modern computing platforms. We empirically show that the resulting Distributed LG (DLG) (Fig. 1), using relatively simple spatial decompositions of MAPF configurations, achieves significant speedups on larger instances in both one-shot and lifelong MAPF, with negligible loss in solution quality. For example, on a consumer-grade desktop computer equipped with 20 CPU cores, DLG reduces the runtime by 67% on a one-shot warehouse instance with 10,000 agents compared with the original LG (i.e., ×3.0 speedup), with only an approximately 1.7% increase in solution cost. Similarly, in the lifelong setting with 5,000 agents, DLG reduces the per-step planning time by 87.7% (i.e., ×8.1 speedup), without any decrease in throughput compared with the original LG. These results collectively suggest that guidance is particularly amenable to distribution, as, unlike direct solution construction, it does not itself need to resolve all collisions among agents. On smaller instances, the gains from distribution can be outweighed by parallelisation overheads, such as workload distribution and thread synchronisation. However, the original LG already provides sufficiently fast planning on such instances, whereas the benefits of DLG become increasingly pronounced as the number of agents and map size grow. We therefore view DLG as a complementary paradigm for extending high-performance MAPF towards larger-scale instances. The remainder of this paper begins with the problem formulation and an overview of LG, followed by our distribution strategy and empirical evaluation. A discussion of related work is provided towards the end of the paper. 2Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+# 2 Preliminaries 
+
+2.1 Problem Definition 
+
+We consider both one-shot and lifelong versions with a classical MAPF fashion. The system consists of a set of agents A = {1, 2, . . . , n } and a graph G = ( V, E ). All agents act synchronously according to a discrete wall-clock time. At each timestep, each agent can stay at its current vertex or move to a neighbouring vertex. Vertex and edge conflicts are prohibited, i.e., two agents cannot occupy the same vertex simultaneously, and two agents cannot swap their occupied vertices within one timestep move. Then, a one-shot MAPF problem 
+
+aims to find a finite action sequence for each agent i ∈ A to its assigned goal gi ∈ V from a given start 
+
+si ∈ V . The solution quality is assessed by Sum-of-Costs (SoC) , which sums the travel time of each agent until it stops at the target location and no longer moves. In a lifelong MAPF problem , once an agent has reached its goal, a new goal is immediately assigned by an external, black-box task assigner, so planners need to operate the agents continuously. The solution quality is assessed by throughput , the number of task completions normalised by the operation period. In the following, a configuration Q ∈ V n represents a collision-free joint placement of all agents. We use 
+
+dist (u, v ) to denote the shortest-path distance between vertices u, v ∈ V on G.
+
+2.2 Local Guidance for Configuration-based MAPF Planners 
+
+As discussed earlier, modern scalable MAPF planners are often built upon PIBT [1] and LaCAM [2]. In a nutshell, PIBT serves as a one-step configuration generator, taking as input an agent-wise preference ϕi, i.e. an ordered list of candidate locations for agent i at the next timestep. LaCAM then searches over the joint configuration space, using PIBT for successor generation to solve long-horizon coordination such as livelock resolution. As its preference, the original PIBT uses 
+
+⟨dist (v, g i), ϵ ⟩, (1) in lexicographically ascending order, where v denotes a candidate location for the next timestep and ϵ is a random tie-breaker. This preference construction naturally guides each agent towards its respective goal, but such myopic navigation often causes congestion. For example, on an empty map in either one-shot or lifelong settings, agents tend to concentrate around the central region due to random tie-breaking, as empirically observed in prior studies [6, 7]. Congestion significantly increases solution cost, as it naturally forces many agents to frequently stay at their current locations, and has therefore been a critical challenge in MAPF research. To mitigate this issue, numerous approaches have been proposed to improve the preference construction in Eq. (1), ranging from simple tie-breaking strategies [4] to advanced hybridisation with machine learning [19, 20]. Among them, one prominent paradigm is Local Guidance (LG) [9, 10], which is the focus of this study. For each PIBT call, LG constructs windowed guidance paths Φ ∈ V |A|× (w+1) for all agents, starting from the current configuration Q. As detailed below, Φ is constructed to mitigate congestion through round-robin windowed prioritised planning (PP) with a soft collision penalty that allows the guidance paths to contain collisions. We then use Φ to guide PIBT through the following preference: 
+
+⟨Ind [Φ[ i][1] ̸ = v], dist (v, g i), ϵ ⟩. (2) Here, Ind denotes an indicator function that returns one if the condition is true and zero otherwise. Thus, each agent prioritises following its respective guidance path on a best-effort basis. Due to its windowed nature, the resulting guidance is naturally local in both space and time. The construction of the guidance paths Φ is illustrated in Alg. 1. After initialisation, Φ is repeatedly updated using per-agent space–time A ∗ [21]. For each agent i, this single-agent pathfinding computes a 3Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+Algorithm 1: Local guidance construction 
+
+input : configuration Q, goal gi ∈ V for each agent i ∈ A
+
+output : guidance paths Φ ∈ V |A|× (w+1) 
+
+params: window w, round r ∈ N+, collision penalty α 
+
+> 1:
+
+initialise Φ 
+
+> 2:
+
+for 1, . . . , r do  
+
+> 3:
+
+for i ∈ A do  
+
+> 4:
+
+Φ[ i] ← getSingleAgentPath (Q[i], g i, w, α, Φ)  
+
+> 5:
+
+return Φ
+
+windowed path from its current location Q[i] towards its goal gi. During path computation, spatio-temporal collisions with the guidance paths of other agents are penalised by an additional cost α, resulting in a transition cost of 1 + α, where α is a hyperparameter typically set to two or three. This sweep over all agents is repeated for r rounds to progressively refine the guidance paths. Typically, Φ is initialised by time-shifting the guidance paths constructed for the previous configuration, thereby warm-starting the construction. With this construction, LG enables high-performance MAPF planning. Indeed, in the one-shot setting, the resulting LG-LaCAM [9] outperforms other leading suboptimal planners, such as LNS2 [22], in terms of both solution quality and planning speed. In the lifelong setting, LLLG (Lifelong LaCAM with Local Guidance) [10] establishes a new Pareto frontier, achieving higher throughput with modest computation time even in densely populated scenarios. Meanwhile, the sequential calls to single-agent pathfinding required to construct Φ introduce non-negligible computational overhead over the original PIBT/LaCAM framework. Consequently, LG-based planners lose the computational lightweightness of the original framework, making them less suitable for real-time planning on significantly larger instances, e.g., those involving thousands of agents. However, the local nature of LG naturally suggests partitioning the construction workload geometrically, allowing guidance paths for different subgroups to be constructed concurrently and thereby reducing the wall-clock planning time. This observation motivates our Distributed Local Guidance (DLG) , described in the next section. 
+
+# 3 Distributed Local Guidance 
+
+We propose DLG, a distributed variant of LG applicable to both one-shot and lifelong MAPF. The core idea is intuitive, as visually illustrated in Fig. 1. Given a configuration for which LG is to be constructed, DLG partitions the agents into multiple groups based on their spatial distribution and constructs LG independently and concurrently for each group. LG construction is parallelised across groups using multi-threading, while the original sequential update procedure is preserved within each group. 
+
+3.1 Construction 
+
+We detail the above procedure in Alg. 2. Assume that, at Alg. 2, the entire agent set A is partitioned into m mutually exclusive groups A1, . . . , A m,i.e., 
+
+A =
+
+> m
+
+[
+
+> k=1
+
+Ak, Ak ∩ Al = ∅ ∀k̸ = l. (3) We discuss the grouping method in the next subsection. LG is then constructed over multiple refinement rounds, with guidance synchronised across groups after each round. Within each round, LG is refined independently for each group (Line 5–9), leveraging multi-threaded execution. Specifically, the original LG construction procedure in Alg. 1 is applied without modification, except that each group updates the guidance only for the agents assigned to that group (i.e., the WRITE 
+
+4Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+Algorithm 2: Distributed Local Guidance Construction 
+
+input and output: Same as Alg. 1  
+
+> 1:
+
+initialise Φ 
+
+> 2:
+
+Partition agents A into spatial groups {A1, A 2, . . . , A m} 
+
+> 3:
+
+for 1, . . . , r do  
+
+> 4:
+
+Φ1,...,m ← copy (Φ)  
+
+> 5:
+
+Launch asynchronous tasks for Ak∈{ 1,...,m } 
+
+> 6:
+
+for all Ak∈{ 1,...,m } in parallel do  
+
+> 7:
+
+for i ∈ Ak do  
+
+> 8:
+
+Φk[i] ← getSingleAgentPath (· · · ; Φ k) 
+
+> 9:
+
+Wait until all tasks finish  
+
+> 10:
+
+Φ ← merge (Φ 1, . . . , Φm) 
+
+> 11:
+
+return Φ
+
+operations). For this purpose, before the in-group refinement, a separate copy of the guidance Φ is prepared for each group at Line 4. After all asynchronous workloads are completed, DLG merges the resulting guidance at Line 10. Warm-starting the guidance with that from the previous construction at Line 1 allows each group to account for the guidance of other groups even before the first refinement round. Then, subsequent refinement rounds progressively incorporate updated guidance across groups, yielding guidance that better mitigates congestion. At the same time, by restricting concurrent coordination to agents within the same group and parallelising construction across groups, DLG substantially reduces the wall-clock time required for LG construction while preserving the original construction mechanism and maintaining solution quality comparable to that of LG. Through this construction, guidance-path updates are immediately visible to other agents within the same group, while becoming visible to other groups only after round-level synchronisation. As a result, LG paths computed in different groups may not fully account for interactions across groups. This inconsistency can lead to a slight degradation in solution quality compared with the original LG. Nevertheless, synchronisation between refinement rounds mitigates this issue, limiting its practical impact. As each group maintains its own planning context during in-group planning, data races between groups are prevented, ensuring thread safety during parallel execution. In the meantime, parallelisation introduces synchronisation overhead for copying and merging the guidance Φ, and each refinement round must wait for the slowest group to complete. This creates a practical trade-off in choosing the number of groups, which should account for both the number of available CPU cores and the synchronisation overhead. Increasing the number of groups reduces the workload within each group and can therefore reduce wall-clock time. However, once the number of groups exceeds the number of worker threads, the additional groups cannot be processed concurrently, potentially introducing scheduling overhead without further increasing the available parallelism. Moreover, finer partitioning increases the relative cost of synchronisation and may degrade guidance quality, as fewer agents are coordinated jointly within each group. We empirically examine these trade-offs in Sec. 4. 
+
+3.2 Agent Grouping 
+
+An important design choice is how to partition the entire team into subgroups satisfying Eq. (3). The grouping procedure itself must also be computationally efficient, as LG construction is performed for every configuration generated during planning. A natural guideline comes from the “local” nature of LG construction: interactions between spatially distant agents are less relevant to one another. This motivates us to partition agents geometrically based on their locations in G, such that spatially nearby agents are preferentially assigned to the same group. More concretely, we consider partitioning the workspace graph G = ( V, E ) into m mutually exclusive 5Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+Voronoi decomposition (16) Grid decomposition ( 4×4)
+
+Figure 2: Decomposition examples for random-32-32-20 . Agents and their goals are represented by circles and small squares, respectively. Agents with the same colour belong to the same group. Lines indicate the guidance paths Φ for individual agents. For the Voronoi decomposition, diamond markers indicate the centres of the regions. spatial regions V1, . . . , V m, each corresponding to one of the m agent groups, i.e., 
+
+V =
+
+> m
+
+[
+
+> k=1
+
+Vk, Vk ∩ Vl = ∅ ∀k̸ = l. (4) Then, given the current configuration Q, we assign each agent i ∈ A to group Ak if its current location Q[i]
+
+belongs to the corresponding spatial region Vk. This assignment trivially preserves the agent-partitioning condition in Eq. (3). Formally, 
+
+Ak = {i ∈ A | Q[i] ∈ Vk}. (5) The graph partition can be either static, determined prior to MAPF planning, or dynamic, adapting to each configuration. However, our empirical observations in the appendix suggest that a static partition is sufficient in practice. Moreover, the performance gains of DLG are robust to the choice of partitioning strategy, as long as a reasonable geometric decomposition is employed. Specifically, we consider the following two strategies: 
+
+• Voronoi decomposition : A principled approach to workspace decomposition is to employ a Voronoi diagram, assigning each vertex to its nearest seed location among a set of m seeds while accounting for obstacles in the workspace. For this purpose, we randomly select m agents and use their initial locations as the seeds. We then apply Lloyd’s algorithm [23, 24] to iteratively refine the seeds, yielding a more spatially regular and balanced Voronoi partition while reducing sensitivity to the initial seed selection. 
+
+• Grid decomposition : When G is a four-connected grid graph, as commonly assumed in the MAPF literature [25], a much simpler approach is to divide the workspace along its horizontal and vertical axes, e.g., into a 2 × 2 grid. Despite its simplicity and obstacle-agnostic nature, our experiments show that this decomposition also provides consistently strong performance. Their visualisation is available in Fig. 2. 6Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+random-64-64-20 0 1 2Runtime [s] 1.0 1.5 2.0 2.5 SoC / LB maze-128-128-10 0.0 2.5 5.0 7.5 Runtime [s] 1.0 1.2 1.4 1.6 SoC / LB Paris_1_256 0 2 4Runtime [s] 1.0 1.1 1.2 SoC / LB warehouse-20-40-10-2-1 0 1 2Runtime [s] 1.2 1.4 1.6 SoC / LB 
+
+#agents: × 200 • 400 ▲ 600 ■ 800 ⋆ 1,000 vanilla LG DLG Figure 3: One-shot MAPF performance, assessed by sum-of-costs (SoC) and runtime, varying the number of agents from 200 to 1,000. SoC is normalised by its trivial lower bound P 
+
+> i∈A
+
+dist (si, g i).We note that more sophisticated grouping strategies are also possible. For example, rather than assigning an agent i to a spatial region based on its current location Q[i], one can use its predicted future location along the guidance path, e.g., the h-step-ahead location Φ[ i][ h]. We empirically examine this variant in Sec. 4. We also preliminarily explored several other grouping strategies, but found that the simpler current-location-based strategy is sufficient in practice, providing strong performance without introducing additional complexity. 
+
+# 4 Evaluation 
+
+This section evaluates DLG in both one-shot and lifelong MAPF settings with two main objectives: (i) to assess how effectively it exploits the spatial locality of MAPF through parallel computation, and (ii) to investigate effective agent grouping strategies. All experiments are conducted on a Mac Studio equipped with an Apple M1 Ultra chip (20 CPU cores) and 64 GB of RAM. All algorithms are implemented in C++. We use maps from the MAPF benchmark [25]. For one-shot MAPF, we report results aggregated over 25 scenarios for each map and agent count, with time limit set to 30 s . As planning failures are rare across the evaluated instances, we omit reporting success rates. For lifelong MAPF, we evaluate five runs with different random seeds, each simulated for 500 timesteps to capture sustained performance while mitigating short-term fluctuations. 
+
+Baselines For one-shot MAPF, we compare DLG against vanilla LaCAM [26] without LG and its extension with LG [9]. Similarly, for lifelong MAPF, we use LLLG [10], a lifelong version of LaCAM, as the underlying implementation and compare three variants: without LG (vanilla), with LG, and with DLG. All methods employ lightweight hindrance tie-breaking [4] in PIBT. Unless otherwise noted, we set the LG window size to w=20 , the number of refinement rounds to r=2 ,and the collision penalty to α=3 . For lifelong MAPF, we additionally set the planning horizon to 10 timesteps. Both settings use a Voronoi decomposition into 64 regions by default, accounting for the obstacle geometry. The number of worker threads matches the number of groups. 
+
+4.1 One-shot MAPF 
+
+We begin with one-shot MAPF. Figure 3 summarises the runtime and Sum-of-Costs (SoC) as the number of agents increases. First, we observe a clear trade-off between vanilla LaCAM and LG: the former finds solutions quickly, whereas the latter takes longer but achieves substantially better solution quality. As demonstrated in [9], this quality gap is difficult to close even with post-refinement techniques such as LNS [27], highlighting the value 7Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+of LG. Our proposed DLG retains the solution-quality advantage of LG while significantly reducing planning time through parallel LG construction. This benefit becomes increasingly pronounced as the number of agents grows. Overall, DLG offers a practical means of overcoming the speed–quality trade-off in MAPF planning. 0 20 40 60 Runtime [s] 1.00 1.20 1.40 1.60 1.80 2.00 SoC / LB 
+
+×3.0 speedup vanilla LG DLG 
+
+> ×
+
+•
+
+▲
+
+> ■⋆
+> 2,000 4,000 6,000 8,000 10,000 agents
+
+Figure 4: Scability test for one-shot MAPF on warehouse-20-40-10-2-2 .
+
+Scalability Figure 4 extends the evaluation to much larger instances with up to 10,000 agents on the warehouse map, under an extended planning time limit of 300 s . Given the problem scale, we reduce the number of (D)LG refinement rounds to r=1 . Consistent with the previous results, DLG maintains solution quality close to that of LG while achieving substantially shorter planning times, with a speedup of more than three times at 10,000 agents. These results demonstrate the effectiveness of DLG for large-scale MAPF. 
+
+Runtime Profiling Focusing on a representative scenario, Fig. 5 breaks down the computation time of LG and DLG into their main components. For both planners, the dominant computational cost arises from the underlying space-time A ∗ search used to construct individual guidance paths, corresponding to Line 2–4 in Alg. 1 and Line 5–9 in Alg. 2. DLG effectively reduces this cost through parallel execution. Meanwhile, the overhead of updating guidance paths becomes more prominent in DLG due to the synchronisation required among workers. The computational overhead of PIBT and LaCAM remains negligible in comparison. 
+
+4.2 Lifelong MAPF 
+
+Figure 6 summarises the performance of the planners in lifelong MAPF in terms of throughput and per-step computation time. The overall trend is consistent with that observed in one-shot MAPF: LG achieves higher throughput than vanilla LaCAM but incurs substantial computational overhead, whereas DLG maintains throughput comparable to that of LG while significantly reducing per-step computation time. Together with the one-shot results, these findings demonstrate that DLG effectively exploits the spatial locality of MAPF through parallel computation .8Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura LG DLG 0123Execution time (s)  2.763 s 1.029 s 
+
+(D)LG, init: 3.6% (D)LG, space-time A ∗: 74.0% (D)LG, guidance update: 16.0% PIBT: 3.6% others: 2.8% space-time A ∗
+
+97.4% 
+
+Figure 5: Time profiling over one-shot MAPF instances on random-64-64-20 with 1,000 agents. 
+
+random-64-64-20 200 400 600 800 1000 Agents 0510 15 Throughput 200 400 600 800 1000 Agents 0200 400 600 Time / timestep (ms) maze-32-32-4 100 200 300 400 Agents 0123Throughput 100 200 300 400 Agents 0250 500 750 1000 Time / timestep (ms) den312d 200 400 600 800 1000 Agents 01234Throughput 200 400 600 800 1000 Agents 01000 2000 3000 Time / timestep (ms) warehouse-10-20-10-2-2 1000 2000 3000 4000 5000 Agents 010 20 30 Throughput 1000 2000 3000 4000 5000 Agents 02000 4000 6000 Time / timestep (ms) Vanilla LG DLG 
+
+Figure 6: Lifelong MAPF performance, assessed by throughput (top) and per-step runtime (bottom). 
+
+4.3 Agent Grouping Strategies 
+
+Thus far, we have demonstrated that a simple spatial decomposition based on 64 Voronoi regions effectively reduces planning time across different MAPF settings. Focusing on one-shot MAPF settings, we next investigate the impact of different decomposition strategies on DLG performance. 
+
+4.3.1 Spatial Partitioning Strategies 
+
+Figure 7 compares three workspace partitioning strategies: Voronoi, Grid, and Random. The last strategy assigns each vertex to a group uniformly at random, disregarding spatial locality. The results show that Random generally yields higher SoC than the spatially informed strategies, although it still maintains reasonable solution quality thanks to the refinement rounds. This gap is less pronounced in sparser scenarios, such as 9Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura random-64-64-20 maze-128-128-10 Paris 1_256 warehouse-20-40-10-2-1 Map 0.0 0.6 1.2 1.8 SoC / LB 
+
+Grid Voronoi Random 
+
+Figure 7: Effect of the graph partitioning strategies in one-shot MAPF with 1,000 agents. 
+
+random-64-64-20 200 400 600 800 1000 Agents 1.0 1.2 1.4 1.6 1.8 SoC / LB 200 400 600 800 1000 Agents 0.0 0.5 1.0 1.5 Runtime [s] maze-128-128-10 200 400 600 800 1000 Agents 1.02 1.04 1.06 1.08 1.10 SoC / LB 200 400 600 800 1000 Agents 0246Runtime [s] Paris_1_256 200 400 600 800 1000 Agents 1.002 1.004 1.006 1.008 1.010 SoC / LB 200 400 600 800 1000 Agents 0123Runtime [s] warehouse-20-40-10-2-1 200 400 600 800 1000 Agents 1.10 1.15 1.20 1.25 SoC / LB 200 400 600 800 1000 Agents 0.0 0.5 1.0 1.5 2.0 2.5 Runtime [s] # groups ( m): 4 8 16 32 64 
+
+Figure 8: Effect of the number of Voronoi regions on SoC and runtime in one-shot MAPF. 
+
+Paris_1_256 (256 ×256 ). In contrast, in denser scenarios such as random-64-64-20 (64 ×64 ), Random may assign frequently interacting agents to different groups, weakening coordination during guidance construction and thereby degrading solution quality. We also observe negligible performance differences between Grid and Voronoi, even though Grid does not account for obstacle locations. These findings suggest that preserving spatial locality matters more than the particular choice of partitioning strategy, supporting the effectiveness of simple spatial decomposition in DLG. 10 Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+empty-16-16 30 60 90 120 Agents 1.0 1.2 1.4 1.6 SoC / LB random-64-64-20 200 400 600 800 1000 Agents 1.0 1.2 1.4 1.6 1.8 SoC / LB  
+
+> 1 (best lookahead) 13255355
+
+lookahead ( h): 0 (default) best Figure 9: Effect of lookahead-based Voronoi decomposition using guidance paths. The best-performing lookahead values are annotated. 
+
+4.3.2 Partition Granularity 
+
+Another key design choice in DLG is the partition granularity. In principle, increasing m, the number of groups, allows more workers to construct guidance concurrently, potentially reducing the overall computation time. However, finer decomposition also reduces the number of agents considered within each group, potentially weakening coordination during guidance construction and degrading solution quality. We investigate this trade-off in Fig. 8 using Voronoi decomposition with m ∈ { 4, 8, 16 , 32 , 64 }.As expected, the results show that SoC tends to increase as the number of partitions grows, although the extent of this degradation varies across maps. Meanwhile, increasing the number of partitions generally reduces runtime, with the benefit becoming more pronounced as the number of agents increases. However, this speedup eventually diminishes as the degree of parallelism approaches or exceeds the available computational resources (20 CPU cores in our setup). Overall, these results highlight a trade-off between computational efficiency and solution quality, whose balance depends on both the environment and the computing hardware. In practice, the partition granularity should therefore be selected empirically for the target environment and hardware configuration. 
+
+4.3.3 Lookahead-Based Grouping 
+
+Thus far, agent grouping has been based on each agent’s current location. However, since LG aims to mitigate near-future congestion, grouping agents according to their predicted future locations may offer additional benefits. We investigate this possibility by leveraging the guidance paths. Specifically, following the strategy outlined in Sec. 3.2, we assign each agent i to a group based on its h-step-ahead location Φ[ i][ h], rather than its current location Q[i]. Here, Φ denotes the guidance paths constructed at the previous timestep and shifted forward by one step, regardless of whether an agent followed its guidance at the previous timestep. The original current-location-based strategy corresponds to the special case of h=0 .We sweep h, and Fig. 9 reports the best-performing setting in terms of SoC for each scenario. Considering future locations yields some improvements, although the gains are marginal. Moreover, the optimal h varies across scenarios. We initially hypothesised that the appropriate lookahead horizon would depend on agent density, determined by the number of agents and map size, with denser scenarios favouring shorter horizons. However, our empirical results reveal no consistent trend supporting this hypothesis. Given these limited and inconsistent gains, we retain the simpler current-location-based grouping strategy as the default. 11 Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+maze-128-128-10 200 400 600 800 1000 Agents 0246810 Runtime [s] warehouse-20-40-10-2-1 200 400 600 800 1000 Agents 01234Runtime [s] LG #workers: 1 2 4 8 16 32 
+
+Figure 10: Effect of the number of workers on runtime in one-shot MAPF. DLG uses a Voronoi decomposition into 32 regions. Note that the number of workers does not affect the resulting solution and DLG maintained nearly the same SoC as LG. 200 400 600 800 1000 Agents 1234SoC / LB 200 400 600 800 1000 Agents 0510 15 Runtime [s] vanilla LG DLG DLG (no sync) 
+
+Figure 11: Effect of round synchronisation on performance ( r=2 ) in one-shot MAPF on random-64-64-20 .
+
+4.4 Worker Parallelism 
+
+As discussed, the performance of DLG depends not only on the number of spatial partitions but also on the number of worker threads available for parallel guidance construction. When the number of groups exceeds the number of workers, each worker processes multiple groups, taking on a new group as it becomes available. Figure 10 investigates this effect in one-shot MAPF by varying the number of worker threads while fixing the number of groups at 32. We also include the performance of centralised LG for reference. As expected, increasing the number of workers reduces planning time until it approaches the number of available CPU cores. Beyond this point, the speedup diminishes as additional parallelism offers limited benefits and concurrency overhead becomes increasingly significant. Notably, single-threaded DLG, which decomposes guidance construction into groups but processes them sequentially, is slower than the original LG. This suggests that the speedup achieved by DLG stems primarily from parallel execution rather than decomposition itself, which incurs additional overhead in maintaining and merging per-group guidance. In practice, we recommend using a worker count close to the number of available CPU cores, while tuning the number of spatial partitions according to the computational budget. 12 Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+4.5 Effect of Round Synchronisation 
+
+Another design choice in DLG is whether to synchronise guidance across groups after each refinement round or only at the end of guidance construction. The latter could further accelerate DLG by eliminating the need for workers to wait for one another between rounds. We investigate this variant with r=2 refinement rounds, as summarised in Fig. 11. Contrary to this expectation, omitting intermediate synchronisation results in longer overall planning times than the synchronised approach. This is likely because omitting intermediate synchronisation weakens coordination across groups, producing less informative guidance that can mislead the subsequent search. The higher SoC further supports this interpretation, indicating that intermediate synchronisation plays an important role in maintaining the effectiveness of DLG. 
+
+# 5 Conclusion and Discussion 
+
+We proposed Distributed Local Guidance (DLG) for configuration-based MAPF planners, motivated by the substantial computational overhead of constructing LG despite its benefits in solution quality. By combining spatial decomposition with parallel computation, DLG significantly reduces planning time while largely preserving the solution quality achieved by the original LG. Although the benefits are limited for small-scale instances, they become increasingly pronounced as the number of agents grows. Through extensive empirical analysis, we identified effective partitioning strategies and practical operating points for DLG. These findings establish DLG as a practical approach to large-scale MAPF that preserves high solution quality. In the following, we position DLG within the broader literature. 
+
+Parallelisation Although still relatively underexplored, several studies have investigated parallel computation to accelerate existing MAPF planners. For example, [28] introduced parallelisation into optimal conflict-based search (CBS) [29], while parallel variants of large neighbourhood search (LNS) [27] have also been explored [30, 31]. An engineered version of LaCAM [32] also exploits parallel execution of PIBT with Monte Carlo sampling. Similarly, our work seeks to exploit modern multicore architectures, but focuses specifically on parallelising LG construction through spatial decomposition. 
+
+Spatial Decomposition Exploiting the geometric locality of MAPF has also been explored in prior work. For example, [33] uses Voronoi diagrams over the workspace to model complex interactions between agents. More closely related to our work are [34, 35], which decompose MAPF problems into smaller subproblems based on spatial partitions. A key distinction, however, is that these approaches directly solve the resulting subproblems, whereas DLG decomposes only the construction of guidance, which is subsequently used by PIBT within configuration-based MAPF planners. By leaving the LaCAM search mechanism unchanged, DLG preserves its theoretical completeness, in contrast to decomposition-based approaches that do not provide such guarantees. In this sense, DLG offers a different perspective on spatial decomposition, tailored to recent advances in configuration-based MAPF planning. 
+
+Decentralised Approaches to MAPF Spatial locality is also widely exploited in decentralised MAPF, particularly through neural policies [36], where agents select actions based on local observations and interactions with nearby agents. While such approaches are inherently distributed, DLG retains a centralised 
+
+planning framework, aiming to achieve fast, high-quality solutions for large-scale MAPF instances beyond the practical reach of existing near-optimal search-based planners. 13 Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+# Acknowledgments 
+
+This research was supported by a gift from Murata Machinery, Ltd. 
+
+# References 
+
+[1] Keisuke Okumura, Manao Machida, Xavier Défago, and Yasumasa Tamura. Priority inheritance with backtracking for iterative multi-agent path finding. Artificial Intelligence (AIJ) , 2022. [2] Keisuke Okumura. Lacam: Search-based algorithm for quick multi-agent pathfinding. In Proceedings of AAAI Conference on Artificial Intelligence (AAAI) , 2023. [3] Bojie Shen, Zhe Chen, Muhammad Aamir Cheema, Daniel D Harabor, and Peter J Stuckey. Tracking progress in multi-agent path finding. In Proceedings of International Conference on Automated Planning and Scheduling (ICAPS) , 2023. [4] Keisuke Okumura and Hiroki Nagai. Lightweight and effective preference construction in pibt for large-scale multi-agent pathfinding. In Proceedings of Annual Symposium on Combinatorial Search (SoCS) , 2025. [5] Yulun Zhang, He Jiang, Varun Bhatt, Stefanos Nikolaidis, and Jiaoyang Li. Guidance graph optimization for lifelong multi-agent path finding. In Proceedings of International Joint Conference on Artificial Intelligence (IJCAI) , 2024. [6] Shuai D Han and Jingjin Yu. Optimizing space utilization for more effective multi-robot path planning. In Proceedings of IEEE International Conference on Robotics and Automation (ICRA) , 2022. [7] Zhe Chen, Daniel Harabor, Jiaoyang Li, and Peter J Stuckey. Traffic flow optimisation for lifelong multi-agent path finding. In Proceedings of AAAI Conference on Artificial Intelligence (AAAI) , 2024. [8] Takuro Kato, Keisuke Okumura, Yoko Sasaki, and Naoya Yokomachi. Congestion mitigation path planning for large-scale multi-agent navigation in dense environments. IEEE Robotics and Automation Letters (RA-L) , 2025. [9] Tomoki Arita and Keisuke Okumura. Local guidance for configuration-based multi-agent pathfinding. In Proceedings of AAAI Conference on Artificial Intelligence (AAAI) , 2026. [10] Tomoki Arita and Keisuke Okumura. Lifelong lacam with local guidance for lifelong mapf. 2026. Proceedings of Annual Symposium on Combinatorial Search (SoCS). [11] Shao-Hung Chan, Zhe Chen, Teng Guo, Han Zhang, Yue Zhang, Daniel Harabor, Sven Koenig, Cathy Wu, and Jingjin Yu. The league of robot runners competition: Goals, designs, and implementation. In 
+
+Proceedings of International Conference on Automated Planning and Scheduling (ICAPS) , 2024. [12] Omer Onn, Ariel Felner, and Roni Stern. Maximizing throughput in lifelong multi-agent path finding with unassigned agents. In Proceedings of Annual Symposium on Combinatorial Search (SoCS) , 2026. [13] Hiroki Nagai and Keisuke Okumura. From gridworlds to warehouses: Adapting lightweight one-shot multi-agent pathfinding for agvs. 2026. Proceedings of International Joint Conference on Artificial Intelligence (IJCAI). [14] Akmaral Moldagalieva, Keisuke Okumura, Amanda Prorok, and Wolfgang Hönig. db-lacam: Fast and scalable multi-robot kinodynamic motion planning with discontinuity-bounded search and lightweight mapf. In Proceedings of International Conference on Automated Planning and Scheduling (ICAPS) ,2026. 14 Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+[15] Keisuke Okumura, Guang Yang, Zhan Gao, Heedo Woo, and Amanda Prorok. Concrete multi-agent path planning enabling kinodynamically aggressive maneuvers. npj Robotics , 2026. [16] Ajay Shankar, Keisuke Okumura, and Amanda Prorok. Lf: Online multi-robot path planning meets optimal trajectory control. arXiv preprint , 2025. [17] Bojie Shen, Yue Zhang, Zhe Chen, and Daniel Harabor. A lightweight traffic map for efficient anytime lacam. In Proceedings of International Joint Conference on Artificial Intelligence (IJCAI) , 2026. [18] Yu Kumagai and Keisuke Okumura. Alternating target–path planning for scalable multi-agent coordina-tion. In Proceedings of Annual Symposium on Combinatorial Search (SoCS) , 2026. [19] Rishi Veerapaneni, Qian Wang, Kevin Ren, Arthur Jakobsson, Jiaoyang Li, and Maxim Likhachev. Improving learnt local mapf policies with heuristic search. In Proceedings of International Conference on Automated Planning and Scheduling (ICAPS) , 2024. [20] Rishabh Jain, Keisuke Okumura, Michael Amir, and Amanda Prorok. Graph attention-guided search for dense multi-agent pathfinding. In Proceedings of AAAI Conference on Artificial Intelligence (AAAI) ,2026. [21] David Silver. Cooperative pathfinding. In Proceedings of AAAI Conference on Artificial Intelligence and Interactive Digital Entertainment (AIIDE) , 2005. [22] Jiaoyang Li, Zhe Chen, Daniel Harabor, Peter J Stuckey, and Sven Koenig. Mapf-lns2: Fast repairing for multi-agent path finding via large neighborhood search. In Proceedings of AAAI Conference on Artificial Intelligence (AAAI) , 2022. [23] Stuart Lloyd. Least squares quantization in pcm. IEEE transactions on information theory , 1982. [24] Tareq Zaman, Nicolas Nytko, Ali Taghibakhshi, Scott MacLachlan, Luke Olson, and Matthew West. Generalizing lloyd’s algorithm for graph clustering. SIAM Journal on Scientific Computing , 2024. [25] Roni Stern, Nathan Sturtevant, Ariel Felner, Sven Koenig, Hang Ma, Thayne Walker, Jiaoyang Li, Dor Atzmon, Liron Cohen, Thirunarayanapuram Krishnamachari Kumar, et al. Multi-agent pathfinding: Definitions, variants, and benchmarks. In Proceedings of Annual Symposium on Combinatorial Search (SoCS) , 2019. [26] Keisuke Okumura. Improving lacam for scalable eventually optimal multi-agent pathfinding. In 
+
+Proceedings of International Joint Conference on Artificial Intelligence (IJCAI) , 2023. [27] Jiaoyang Li, Zhe Chen, Daniel Harabor, P Stuckey, and Sven Koenig. Anytime multi-agent path finding via large neighborhood search. In Proceedings of International Joint Conference on Artificial Intelligence (IJCAI) , 2021. [28] Hannah Lee, James Motes, Marco Morales, and Nancy M Amato. Parallel hierarchical composition conflict-based search for optimal multi-agent pathfinding. IEEE Robotics and Automation Letters (RA-L) ,2021. [29] Guni Sharon, Roni Stern, Ariel Felner, and Nathan R Sturtevant. Conflict-based search for optimal multi-agent pathfinding. Artificial Intelligence (AIJ) , 2015. 15 Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+[30] Shao-Hung Chan, Zhe Chen, Dian-Lun Lin, Yue Zhang, Daniel Harabor, Tsung-Wei Huang, Sven Koenig, and Thomy Phan. Anytime multi-agent path finding using operation parallelism in large neighborhood search. In Proceedings of International Symposium on Multi-Robot and Multi-Agent Systems (MRS) , 2025. [31] Kai Chen, Qingjun Qu, Feng Zhu, Zhengming Yi, and Wenjie Tang. Cplns: Cooperative parallel large neighborhood search for large-scale multi-agent path finding. IEEE Transactions on Parallel and Distributed Systems , 2024. [32] Keisuke Okumura. Engineering lacam ∗: Towards real-time, large-scale, and near-optimal multi-agent pathfinding. In Proceedings of International Conference on Autonomous Agents & Multiagent Systems (AAMAS) , 2024. [33] Rishabh Jain, Keisuke Okumura, Michael Amir, Pietro Lio, and Amanda Prorok. Pairwise is not enough: Hypergraph neural networks for multi-agent pathfinding. In Proceedings of the International Conference on Learning Representation (ICLR) , 2026. [34] Han Zhang, Mingze Yao, Ziang Liu, Jiaoyang Li, Lucas Terr, Shao-Hung Chan, TK Satish Kumar, and Sven Koenig. A hierarchical approach to multi-agent path finding. In Proceedings of Annual Symposium on Combinatorial Search (SoCS) , 2021. [35] Christopher Leet, Jiaoyang Li, and Sven Koenig. Shard systems: Scalable, robust and persistent multi-agent path finding with performance guarantees. In Proceedings of AAAI Conference on Artificial Intelligence (AAAI) , 2022. [36] Jean-Marc Alkazzi and Keisuke Okumura. A comprehensive review on leveraging machine learning for multi-agent path finding. IEEE Access , 2024. 
+
+# Appendix A Dynamic Voronoi decomposition in every timestep 
+
+In previous experiments, the map decomposition was computed once at initialization and then reused throughout the execution. In contrast, this part investigates a dynamic grouping strategy that recomputes the decomposition at each timestep according to the configuration. This experiment evaluates whether adaptive grouping that considers the configuration improves solution quality. However, as shown in Fig. 12, while dynamic grouping introduces additional cumulative overhead for Voronoi decomposition with Lloyd’s algorithm, it provides only marginal improvements in solution quality. 16 Distributed Local Guidance for High-Performance MAPF Haruki Watanabe, Keisuke Okumura 
+
+maze-128-128-10 0 2 4 6Runtime [s] 1.0 1.2 1.4 1.6 SoC / LB warehouse-20-40-10-2-1 0.0 0.5 1.0 1.5 2.0 2.5 Runtime [s] 1.2 1.4 1.6 SoC / LB 
+
+#agents: × 200 • 400 ▲ 600 ■ 800 ⋆ 1,000 vanilla LG DLG DLG (dynamic Voronoi) Figure 12: Effect of dynamic Voronoi decomposition in every timestep. 17

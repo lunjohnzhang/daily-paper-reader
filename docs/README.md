@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-09</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-10</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 9 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 11 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>6</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>5</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-09 04:31:56 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-10 08:42:01 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日共处理 9 篇论文，其中精读 4 篇、速读 5 篇，重点聚焦多智能体路径规划与协同机器人学习。最值得看的是《A Scalable Configuration-Search Framework for Multi-Agent Path Finding with Precedence Constraints》（9.0/10）以及多智能体强化学习中的 Ensemble World Models（8.0/10）这两个方向。建议先读这两篇高分论文的精读摘要，再按需查阅编队导航与 UAV 仓储巡检等速读内容。</p>
+<p>今日精选11篇机器人/多智能体论文，精读6篇、速读5篇，重点聚焦MAPF与多机器人冲突消解。</p>
+<p>最值得看的是《Distributed Local Guidance for High-Performance MAPF》（10.0/10）和《MARCO: Mission-Aware Runtime Conflict Resolution for Task-Dependent Multi-Robot Systems》（9.0/10）。</p>
+<p>普通读者可先读这两篇精读要点，再按兴趣扫读群体控制与任务分配方向的速读条目。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +80,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">4 篇</strong>
+    <strong class="dpr-home-dashboard-count">6 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="A Scalable Configuration-Search Framework for Multi-Agent Path Finding with Precedence Constraints">A Scalable Configuration-Search Framework for Multi-Agent Path Finding with Precedence Constraints</span></li><li><span class="dpr-home-dashboard-paper-title" title="Ensemble World Models for Multi-Agent Reinforcement Learning in Cooperative Robotics">Ensemble World Models for Multi-Agent Reinforcement Learning in Cooperative Robotics</span></li><li><span class="dpr-home-dashboard-paper-title" title="An Open-Source Framework for Early-Stage Warehouse Planning of Mobile Robot Fleets">An Open-Source Framework for Early-Stage Warehouse Planning of Mobile Robot Fleets</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Distributed Local Guidance for High-Performance MAPF">Distributed Local Guidance for High-Performance MAPF</span></li><li><span class="dpr-home-dashboard-paper-title" title="MARCO: Mission-Aware Runtime Conflict Resolution for Task-Dependent Multi-Robot Systems">MARCO: Mission-Aware Runtime Conflict Resolution for Task-Dependent Multi-Robot Systems</span></li><li><span class="dpr-home-dashboard-paper-title" title="Distributed Control Barrier Functions with Feasibility-Preserving Adaptive Allocation">Distributed Control Barrier Functions with Feasibility-Preserving Adaptive Allocation</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>6</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -94,7 +96,7 @@
     <strong class="dpr-home-dashboard-count">5 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Communication-Free Formation-Aware Safe Navigation for Leader-Follower Formations">Communication-Free Formation-Aware Safe Navigation for Leader-Follower Formations</span></li><li><span class="dpr-home-dashboard-paper-title" title="Stability-Guided Multi-Agent Deep Reinforcement Learning for Communication-Efficient and Safety-Constrained Consensus">Stability-Guided Multi-Agent Deep Reinforcement Learning for Communication-Efficient and Safety-Constrained Consensus</span></li><li><span class="dpr-home-dashboard-paper-title" title="Rack-to-Bin Hierarchical Localization and Visual Refinement for Autonomous UAV Warehouse Inspection">Rack-to-Bin Hierarchical Localization and Visual Refinement for Autonomous UAV Warehouse Inspection</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="A Differentiable Algebraic Connectivity-Aware Ergodic Swarm Control">A Differentiable Algebraic Connectivity-Aware Ergodic Swarm Control</span></li><li><span class="dpr-home-dashboard-paper-title" title="Agent Capability as a Resource: Feasibility-Oriented Neural Auction for Capability-aware Task Allocation in the Internet of Agents">Agent Capability as a Resource: Feasibility-Oriented Neural Auction for Capability-aware Task Allocation in the Internet of Agents</span></li><li><span class="dpr-home-dashboard-paper-title" title="ESIMoF: Embodied Safety-Informed Motion Filtering for Robot Manipulators">ESIMoF: Embodied Safety-Informed Motion Filtering for Robot Manipulators</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>5</strong></span></div>
 </section>

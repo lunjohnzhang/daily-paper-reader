@@ -1,0 +1,991 @@
+Title: Lifelong Geometric Optimization of Roadmap Networks Accounting for Multi-Robot Motion Interference and Varying OD Demand
+
+URL Source: https://arxiv.org/pdf/2612.13398v1
+
+Published Time: Wed, 09 Dec 2026 03:43:16 GMT
+
+Number of Pages: 11
+
+Markdown Content:
+> 1
+
+# Lifelong Geometric Optimization of Roadmap Networks Accounting for Multi-Robot Motion Interference and Varying OD Demand 
+
+Zhe Liu, Bo Cao, Hesheng Wang 
+
+Abstract —Multi-robot systems are widely deployed across real-world automation applications, where efficient fleet coordination relies on predefined graph-structured roadmap networks. How-ever, existing roadmap design methods largely depend on expert heuristics or graph-theoretic connectivity, with limited consider-ation of inter-robot motion interactions that induce congestion and constrain planning performance. Moreover, in lifelong fleet operation, neglecting spatiotemporally varying origin–destination (OD) demand misaligns static road capacity with shifting traffic flows, intensifying bottlenecks in busy regions. To address these challenges, we formulate a geometric optimization framework that models potential motion conflicts over motion primitives via an interference graph and embeds OD demand to prioritize high-load corridors. Under strict topology and kinematic constraints, we develop two complementary solvers that refine route geom-etry iteratively, targeting computational efficiency and solution quality, respectively. Industrial warehouse deployments confirm substantial reductions in motion conflicts and significant gains in system throughput. 
+
+Note to Practitioners —In multi-robot systems, congestion is usually handled via path planning on a fixed, manually designed roadmap. However, coordination algorithms cannot fully com-pensate for roadmaps that induce frequent motion conflicts or fail to match uneven task workloads across the facility. This work provides a topology-preserving method that iteratively refines an existing roadmap given robot kinematics and OD demand, identifying conflict-prone interactions and adjusting waypoint locations and route geometry. Two complementary solvers target fast engineering iteration and higher roadmap quality, respectively, and can be re-invoked as task distributions shift across operational periods. The refined roadmap integrates directly into existing planning and scheduling systems. Industrial warehouse validations confirm reduced motion conflicts and improved system throughput. 
+
+Index Terms —Collaborative Automation, Multi-Robot, Scheduling and Planning, Mobile Robot Navigation. 
+
+I. I NTRODUCTION 
+
+# LARGE fleets of robots are increasingly deployed in automated factories and warehouses [1], [2]. Sustained task releases bring robots into frequent motion interactions within shared workspaces, where the resulting congestion de-grades system throughput. Multi-robot path planning typically relies on roadmap graphs to provide traversable routes for robots. Although the facility layout determines the available free space, the roadmap governs how robots access and utilize it: connectivity provides route alternatives, whereas route geometry affects travel distance, separation, and motion interactions. Planning and scheduling can resolve conflicts temporally but cannot provide spatial alternatives absent from 
+
+Fig. 1: A typical manually designed roadmap network in industrial multi-robot systems (top). Bottom-left: poorly designed geometry that overlooks robot footprints and motion constraints induces avoidable conflicts despite available free space. Bottom-right: mismatch between roadmap traffic capacity and uneven origin–destination (OD) task demand induces severe congestion. 
+
+the graph. Fig. 1 illustrates two pervasive limitations of manual roadmap networks: suboptimal geometry that induces avoidable motion conflicts despite available free space, and a mismatch between static traffic capacity and uneven task demand. Studies of warehouse layouts and guidance graphs have shown that spatial and traffic organization directly affects congestion, throughput, and fleet scalability [3], [4]. Structural roadmap optimization can also reduce inter-robot interactions that require further coordination during operation [5]. Roadmap design and optimization still rely heavily on domain experts to reconcile facility layouts with operating experience [5]–[7]. When roadmap design precedes multi-robot coordination planning, their interdependence is typically addressed through repeated local adjustments. Such manual modifications, including moving roadmap vertices or altering their connections, may relieve local congestion but can also change route costs and robot separation in neighboring re-gions, potentially shifting congestion elsewhere and leading to inconsistent system efficiency. Therefore, an explicit cri-terion relating roadmap geometry to multi-robot coordination requirements is needed to evaluate the effects of roadmap ad-justments across the entire roadmap network. In lifelong multi-robot systems, roadmap quality also depends on where tasks originate, where they terminate, and how frequently they occur. In real warehouses, such OD demand is spatiotemporally varying, concentrating heavy flows onto specific corridors that shift across operational periods. Even a connected roadmap with broad free-space coverage may expose these high-demand arXiv:2612.13398v1 [cs.RO] 8 Dec 2026 2
+
+flows to severe motion interference when static traffic capacity is misaligned with workload distribution. Existing studies in-corporate task demand into roadmap design [6], [8], but remain largely confined to connectivity adjustments on simple regular topologies. In this work, OD demand is embedded directly into interference modeling to weight local route importance, steering ongoing geometric adaptation toward heavily utilized regions. We propose a geometric optimization framework for multi-robot roadmap networks that refines route geometry while preserving topology and kinematic feasibility. Specifically, we construct an interference graph GI over motion primitives to model potential inter-robot conflicts via signed distance fields (SDFs) [9], and embed OD demand into GI to couple uneven task workloads with spatial motion interactions. Through two complementary solvers, the roadmap is refined step by step as global interference energy decreases. The contributions of this work are summarized as follows:  
+
+> •
+
+To the best of our knowledge, we are the first to formulate a geometric optimization framework that jointly models inter-robot motion interference and varying OD demand to refine roadmap networks.  
+
+> •
+
+We develop Joint Action Optimization with Topology-Preserving Projection (JAO-TP) for efficient explicit optimization, and a multi-agent reinforcement learning (MARL) solver, Primitive-Level Roadmap Optimization with MAPPO (PRO-MAPPO), for persistent exploration of the feasible space.  
+
+> •
+
+We validate our methods across multiple real-world in-dustrial warehouse scenarios, demonstrating substantial reductions in inter-robot motion conflicts and improved system throughput. The remainder of this paper is organized as follows. Sec-tion II reviews related work, and Section III formulates the problem. Section IV develops JAO-TP, and Section V presents PRO-MAPPO. Section VI reports the experimental results, Section VII presents real-world warehouse deployments, and Section VIII concludes the paper. II. R ELATED WORK 
+
+A. Roadmap Design and Optimization 
+
+Existing roadmap construction methods include redundant-route generation based on simple geometric criteria [10], [11], Voronoi graph construction with imaginary obstacles [12], and reaction–diffusion-based sampling [13], aiming to achieve broad workspace coverage and high graph connectivity. Al-though such designs provide additional routing alternatives, they give limited consideration to robot motion constraints and inter-robot interactions. Several studies have further in-corporated operational requirements of multi-robot systems into roadmap optimization. ARMO [8] optimizes lane con-figurations subject to network-capacity constraints, while the method in [6] heuristically updates roadmaps from fleet-level simulations. ODRM [14] adjusts vertex positions and edge directions according to sampled path costs to reduce average travel distance, whereas the approach in [5] uses artificial potential fields to repel vertices and mitigate robot congestion. However, these approaches either optimize abstract traffic flows primarily from the perspective of graph connectivity or characterize robot interactions only indirectly or qualitatively. Consequently, existing approaches cannot explicitly couple continuous inter-robot motion conflicts with varying OD work-loads for topology-preserving geometric refinement. Learning-based methods further incorporate motion-related information. For example, cooperative timed roadmaps (CTRMs) provide agent-specific, time-indexed routes [15], whereas avoidance-critical probabilistic roadmaps (ACPRM) [16] construct lo-cally sparse roadmaps by identifying avoidance-critical re-gions. These methods, however, mainly build local roadmaps for specific planning objectives. In contrast, large robot fleets require roadmaps supporting repeated multi-query planning, limiting their applicability at scale. 
+
+B. Multi-Agent Reinforcement Learning 
+
+Centralized training with decentralized execution enables multiple agents to learn cooperatively from joint informa-tion while retaining decentralized decision making. Multi-agent deep deterministic policy gradient (MADDPG) employs centralized critics [17], while multi-agent proximal policy optimization (MAPPO) provides an on-policy actor–critic framework that supports parameter sharing among agents [18]. Graph convolutional reinforcement learning represents agents as graph nodes and aggregates neighboring features through attention-based graph convolutions to capture inter-agent re-lationships [19]. These techniques motivate the design of PRO-MAPPO, in which motion primitives represented in the interference graph share a common policy. Roadmap and interaction features are jointly used to generate primitive-level actions, while a centralized critic evaluates the global roadmap state and guides policy-gradient updates. III. P ROBLEM FORMULATION 
+
+Let G = ( V, E ) be a directed roadmap graph, where V is the vertex set, E = Es ∪ Ec is the edge set, and xv ∈ R2
+
+denotes the position of v ∈ V . For an edge e = ( v, v ′) ∈ E,let γe : [0 , 1] → R2 denote the directed route from xv to xv′ ,parameterized by u ∈ [0 , 1] . Straight edges belong to Es, while a curved edge e ∈ Ec is represented by a rational quadratic B´ ezier curve 
+
+γe(u) = 
+
+P2 
+
+> k=0
+
+B2 
+
+> k
+
+(u)wk,e Pk,e 
+
+P2 
+
+> k=0
+
+B2 
+
+> k
+
+(u)wk,e 
+
+, e ∈ Ec, (1) where B2 
+
+> k
+
+(u) =  2
+
+> k
+
+(1 − u)2−kuk, k ∈ {0, 1, 2}, are the quadratic Bernstein basis functions, Pk,e ∈ R2 are control points satisfying P0,e = xv and P2,e = xv′ , and wk,e > 0
+
+are dimensionless curve weights. Let F ⊆ R2 denote the robot footprint in its body frame. For the supporting edge 
+
+ei ∈ E of primitive i, i = 1 , . . . , N p, let Fi(u) denote the footprint placed along γei (u) with the admissible heading. The corresponding motion primitive is defined by its swept region pi = z ∈ R2 : ∃u ∈ [0 , 1] , z ∈ F i(u) , where Np
+
+is the number of primitives and z is expressed in roadmap coordinates. Let O, D ⊆ V denote the origin and destination sets, and let Λ = [ λod ] ∈ R|O|×|D| ≥0 denote the OD demand 3
+
+> Fig. 2: Overview of the proposed lifelong roadmap optimization framework. From left to right: maintenance and iterative updates of the roadmap structure and motion-primitive library; interference graph construction and energy analysis from inter-robot interactions and the OD matrix; and closed-loop incremental joint action optimization with topology-preserving projection.
+
+distribution across the network, where λod is the demand weight from o ∈ O to d ∈ D . Over lifelong multi-robot opera-tion, Λ is spatially nonuniform and evolves dynamically with changing task patterns, guiding roadmap refinement through the pairwise interference weights. Let EI be the fixed set of unordered primitive pairs {i, j },
+
+1 ≤ i < j ≤ Np, whose supporting edges ei and ej share no vertex. The resulting interference graph is GI = ( VI , EI ),with VI = {1, . . . , N p}. Pairs whose supporting edges share a vertex are excluded to avoid treating the common-vertex geometry as an independent interference relation; their poten-tially inconsistent endpoint proposals are instead reconciled during roadmap refinement. Every interference relation in GI
+
+therefore joins two primitives without a shared vertex, and all interference energies and overlap counts in this paper are evaluated over EI . For each {i, j } ∈ E I , let I(pi, p j ) ≥ 0
+
+denote the symmetric pairwise motion-interference energy constructed from the two directed interactions i → j and 
+
+j → i. Its OD-dependent weight ωij ≥ 1 is computed from G0 and the current Λ, remaining fixed within a single refinement run while updating seamlessly as Λ evolves. The global interference energy of a roadmap is then given by 
+
+E (G; Λ) = X
+
+> {i,j }∈E I
+
+ωij I(pi, p j ). (2) We construct I(pi, p j ) from SDF-based directed interference severities and derive ωij from OD-dependent route utilization in Sec. IV. Each primitive is associated with a unified action 
+
+qi = [ tx,i , t y,i , θ i, c i]T ∈ R4, where (tx,i , t y,i ) specifies planar translation, θi specifies rotation about the prescribed primitive reference, and ci is a dimensionless shape coordinate for a curved route. For ei ∈ Ec, we define this coordinate from the updated middle rational B´ ezier weight as w+1,e i =
+
+w1,e i exp( ci), or equivalently ci = log  w+1,e i /w 1,e i
+
+. For 
+
+ei ∈ Es, the shape coordinate ci is structurally inactive and fixed at ci = 0 . Q = {qi}Np 
+
+> i=1
+
+collects the primitive actions. Let 
+
+T (G0) denote the kinematically feasible set, i.e., the roadmaps that retain the vertex and edge identities and incidence of the initial roadmap G0 and jointly satisfy the prescribed route-order, edge-geometry, curvature, and shared-vertex transition bounds for their endpoints and curve parameters. These bounds are fixed with respect to G0 rather than the current iterate; they encode the robot kinematics and keep the optimized roadmap close to the original layout. We refer to them collectively as the kinematic constraints. Because interference energy is nonconvex and coupled with geometric constraints, large one-shot deformations readily violate feasibility; we therefore refine the roadmap iteratively through bounded updates. For each vertex, a closed local displacement set Bv (Gt) ⊆ R2
+
+limits per-step endpoint motion, while Πtop (Gt, Q) aggregates endpoint proposals, projects displacements onto Bv (Gt), and reconstructs the edges, with full kinematic feasibility veri-fied via membership in T (G0). Given finite componentwise bounds qi, q i ∈ R4, the step-t subproblem is 
+
+Q⋆ ∈ arg min 
+
+> Q
+
+E (Π top (Gt, Q); Λ)s.t. Πtop (Gt, Q) ∈ T (G0),qi ≤ qi ≤ qi, i = 1 , . . . , N p.
+
+(3) The updated roadmap is Gt+1 = Π top (Gt, Q⋆).IV. I TERATIVE TWO -S TAGE ROADMAP OPTIMIZATION 
+
+This section presents JAO-TP, which performs explicit two-stage iterative refinement to reduce global interference en-ergy under the OD demand distribution. Fig. 2 illustrates the proposed framework for lifelong roadmap optimization, which constructs an interference graph from a dynamically maintained motion primitive library to enable iterative ge-ometric refinement. As summarized in Algorithm 1, each iteration comprises two stages: (I) SDF-based interference modeling with OD demand embedding and joint action op-timization, and (II) topology-preserving action projection for kinematically feasible roadmap updates. It is worth noting that PRO-MAPPO, presented in Sec. V, also builds upon this interference model to characterize inter-agent interactions. 4
+
+Algorithm 1: One Round of Roadmap Optimization                                            
+
+> Input: Feasible roadmap Gt; OD demand Λ; kinematically feasible set T(G0)
+> Output: Roadmap Gt+1 .
+> Stage I: Multi-robot interference modeling and joint primitive-action computation
+> 1Evaluate interference energy E(Gt;Λ)via SDF modeling
+> 2Q⋆←actions from local energy minimization (17)
+> Stage II: Action aggregation onto the roadmap network
+> 3Gt+1 ←Πtop (Gt,Q⋆)
+> 4if Gt+1 /∈ T (G0)then
+> 5Gt+1 ←Gt
+> 6return Gt+1
+> 7if E(Gt+1 ;Λ)≥E(Gt;Λ)then
+> 8Gt+1 ←Gt
+> 9return Gt+1
+
+A. SDF-Based Pairwise Interference Estimation 
+
+For the target swept region pj , its SDF ϕpj : R2 → R
+
+assigns each point x its shortest distance to the boundary ∂p j ,with a negative sign inside pj , zero on ∂p j , and a positive sign outside pj . Thus, ϕpj (x) defines a length-valued signed clearance: negative values quantify penetration depth, whereas positive values quantify spatial separation. Following SDF-based motion-cost formulations [9], we evaluate this field over samples distributed across another primitive. Since a swept region contains no traversal-time information, the resulting measure characterizes potential spatial interference rather than the temporal occurrence of collisions. The signed clearance function is defined as 
+
+ϕpj (x) = 
+
+
+
+− dist( x, ∂p j ), x ∈ int( pj ),
+
+0, x ∈ ∂p j ,
+
+dist( x, ∂p j ), x / ∈ pj .
+
+(4) At a locally smooth point with a unique closest boundary point, ∇ϕpj is the outward unit normal. For a directed primitive interaction i → j, we select Ki
+
+sample points Xi,k ∈ pi, k = 1 , . . . , K i, and evaluate ϕpj
+
+at these locations. A guard distance τg > 0 is introduced to quantify the interference of near-contact configurations before the two swept regions overlap. The response function ψ : R →
+
+R≥0 maps the signed clearance to an interference response: 
+
+ψ(ϕ) = 
+
+
+
+0, ϕ ≥ τg ,
+
+pλg sg
+
+ ϕτg
+
+
+
+, 0 ≤ ϕ < τ g ,
+
+pλg + √λo so
+
+
+
+− ϕτg
+
+
+
+, ϕ < 0.
+
+(5) The three branches respectively describe zero response beyond the guard distance, interference under near-contact configu-rations, and interference under penetration. The parameters 
+
+λg , λ o > 0 determine the response amplitudes and thereby control the relative emphasis placed on near-contact and penetration states. Here, sg (u) = (1 − u)2(1 + 2 u) for 
+
+u ∈ [0 , 1] and so(u) = u2/(1 + u2) for u ∈ R≥0 are smooth shaping functions for the normalized guard-band clearance and penetration depth. Across the guard band, sg decreases smoothly from sg (0) = 1 to sg (1) = 0, whereas under penetration, so increases from so(0) = 0 and asymptotically approaches unity. Both profiles are continuously differentiable and satisfy s′ 
+
+> g
+
+(0) = s′ 
+
+> g
+
+(1) = s′
+
+> o
+
+(0) = 0 . These endpoint conditions match both the response values and their first derivatives across adjacent branches, making ψ continuously differentiable at contact ϕ = 0 and at the guard boundary 
+
+ϕ = τg . Samples beyond the guard distance contribute neither interference energy nor local sensitivity. Within the guard band, the response varies continuously with clearance. This sample-based measure approximates the interaction between swept regions, with each directed evaluation accounting for both the spatial distribution of the source primitive and the clearance of its samples relative to the target primitive. For a fixed roadmap, let zi→j and zj→i denote the two directional interference severities between motion primitives 
+
+pi and pj , and let zij denote their symmetric pairwise severity. The two directional evaluations are combined as 
+
+zi→j = 12KiKiX
+
+> k=1
+
+ψ ϕpj (Xi,k )2 ,zij = zi→j + zj→i.
+
+(6) The factor 1/K i averages over the source samples, preventing the interference severity from scaling directly with the number of samples. Its numerical value nevertheless remains depen-dent on the sampling distribution and resolution. Directly summing the resulting interference severities does not adequately capture the relationship between primitive overlap and the achievable reduction in interference energy. In particular, a small number of severe overlaps may dominate the overall objective, even though such primitive pairs may have limited room for elimination under feasible roadmap de-formations. To mitigate this imbalance, we define the marginal influence function as χ(z) = χmin + ( χmax − χmin )σ/ (σ + z),where 0 < χ min < χ max and σ > 0. Integrating this influence function yields the robust pairwise interference energy 
+
+ρ(z) = 
+
+Z z
+
+> 0
+
+χ(ζ) d ζ
+
+= χmin z + ( χmax − χmin )σ log 
+
+
+
+1 + zσ
+
+
+
+.
+
+(7) Because χ decreases with z, an equal reduction in interference severity receives greater marginal value when the interaction is relatively mild. The scale parameter σ controls the strength of this preference, while χmin > 0 preserves sensitivity to severe overlaps. The practically attainable reduction also depends on the geometric sensitivity of the primitive pair and the feasibility of the corresponding roadmap deformation. Since χ
+
+is positive and monotonically decreasing, ρ is monotonically increasing and concave. Consequently, its tangent provides a global upper bound, a property used later to hold the pairwise influence fixed during residual differentiation. 
+
+B. Varying OD-Demand Embedding on the Roadmap 
+
+In lifelong multi-robot operation, the OD distribution Λ
+
+is unevenly concentrated across the facility and evolves dy-namically over time, shifting traffic intensity across corridors. 5
+
+Rather than redesigning the roadmap structure whenever de-mand changes, we embed Λ into path-statistical edge weights that continuously steer the optimization focus: analogous to edge betweenness centrality [20], we accumulate contributions from multiple short candidate paths per OD pair. We exploit the suboptimal candidate set generated by Focal A ∗ [21] to propagate the influence of OD demand to nearby alternative routes. This is particularly relevant to multi-robot coordinated planning, where robots compete for route resources and there-fore cannot always follow their individually shortest paths. Specifically, for each pair (o, d ) with λod > 0, Focal A ∗
+
+search is employed with a suboptimality factor εA to obtain demand-relevant candidate paths. For a search node ν, let 
+
+g(ν) denote the accumulated route length, h(ν) an admissible estimate of the remaining route length, and f (ν) = g(ν) + 
+
+h(ν). Expansion candidates are selected from FOCAL od =
+
+{ν ∈ OPEN od : f (ν) ≤ εAfmin ,od }, where fmin ,od is the min-imum f -value in the current open list, and εA ≥ 1 controls the admissible suboptimality range of the search. For each pair, at most K distinct returned paths are retained and denoted by 
+
+Kod = {π(r) 
+
+> od
+
+}Kod  
+
+> r=1
+
+, where Kod ≤ K. Let ℓ(r) 
+
+> od
+
+denote the length of path π(r) 
+
+> od
+
+. When Kod > 0, the returned paths are ordered such that ℓ(1)  
+
+> od
+
+≤ · · · ≤ ℓ(Kod ) 
+
+> od
+
+. The Focal search bound alone does not guarantee an exact enumeration of the K shortest paths. Nevertheless, the resulting suboptimal path set captures multiple plausible route choices and thereby projects the OD demand matrix onto the roadmap graph as a representative robot traffic flow pattern. Each returned path contributes to the edge loads through a factor that decays with its excess length over the shortest returned path, κ(r) 
+
+> od
+
+= exp 
+
+h
+
+−
+
+
+
+ℓ(r) 
+
+> od
+
+− ℓ(1) 
+
+> od
+
+
+
+/τ ℓ
+
+i
+
+, where τℓ >
+
+0 is a length-scale temperature. A small τℓ concentrates the contribution on the shortest returned path, whereas a large τℓ
+
+spreads it more evenly over the alternatives. Since ℓ(r) 
+
+> od
+
+≥ ℓ(1)  
+
+> od
+
+,we have κ(r) 
+
+> od
+
+∈ (0 , 1] . Accumulating these contributions over all OD pairs gives the edge-load score 
+
+be = X
+
+> o∈O
+
+X
+
+> d∈D
+
+λod Kod X
+
+> r=1
+
+κ(r) 
+
+> od
+
+1
+
+h
+
+e ∈ π(r)
+
+> od
+
+i
+
+, (8) where the indicator 1[·] selects the returned paths that contain edge e. The score be thus measures how strongly edge e
+
+participates in the demand-relevant candidate routes. Edges not traversed by any returned path are assigned the mini-mum positive load among the traversed edges, i.e., be ←
+
+min e′∈E: be′ >0 be′ for any e with be = 0. The loads are then normalized as Ue = be/ max e′∈E be′ . Because λod ≥ 0
+
+and κ(r) 
+
+> od
+
+> 0, every load is positive after this assignment, so Ue ∈ (0 , 1] , with Ue = 1 attained by the most heavily loaded edge. For a primitive pair in the interference graph 
+
+GI , the pair utilization is Uij = max( Uei , U ej ) ∈ (0 , 1] . The corresponding symmetric OD-demand weight is defined as 
+
+ωij = 1 + λF [Uij − Fmin ]+, (9) where [x]+ = max(0 , x ), Fmin ∈ [0 , 1) is the utilization threshold, and λF ≥ 0 is the demand-emphasis gain. Pairs with 
+
+Uij ≤ Fmin keep the unit weight, and above the threshold the weight grows linearly with Uij . The strict bound Fmin < 1
+
+ensures that, for λF > 0, interactions on the most heavily loaded edge always receive a weight larger than one. Through the maximum operator, a pair is emphasized whenever either of its primitives lies on a highly utilized edge, while the unit baseline keeps interactions on lightly used routes represented in the global energy model. Within each optimization run, the OD embedding is evalu-ated on G0 under the current Λ and held fixed to keep the objective smooth and free of routing discontinuities; fixed 
+
+ωij then scales the pairwise gradient coefficients, biasing geometric updates toward heavily loaded corridors while re-taining baseline conflict protection elsewhere. As Λ evolves over lifelong operation, only the demand embedding ( be, Ue,and ωij ) needs to be refreshed—while the interference graph 
+
+GI , geometric parameterization, and G0-anchored feasible set 
+
+T (G0) remain invariant—allowing the same iterative pipeline to continuously realign roadmap geometry with changing traffic flows without cumulative geometric drift or topological disruption (Sec. VII). Based on this embedding and the interference severities defined in (6), the global optimization objective for a given roadmap can be written explicitly as 
+
+E (G; Λ) = X
+
+> {i,j }∈E I
+
+ωij ρ 12KiKiX
+
+> k=1
+
+ψ ϕpj (Xi,k )2
+
++ 12KjKj
+
+X
+
+> ℓ=1
+
+ψ(ϕpi (Xj,ℓ )) 2
+
+!
+
+.
+
+(10) The terms inside ρ quantify the geometric interference between the motion primitives, while the OD-demand weight ωij deter-mines the contribution of each primitive pair to the aggregate interference energy. In Sec. IV-C, the joint optimization explic-itly establishes the dependence of this energy on the candidate primitive actions and derives their joint update through local approximations. 
+
+C. Interference-Sensitivity Joint Action Optimization 
+
+Each primitive action qi contains translation, rotation, and, when applicable, a shape coordinate. The shape coordinate of a straight primitive is fixed at zero and is therefore excluded from the optimization variables. This eliminates substantial redundant computation in road networks composed predom-inantly of straight edges. The remaining active coordinates form qci ∈ Rni , where ni = 4 for a curved primitive and 
+
+ni = 3 for a straight primitive. Concatenating these blocks in order gives the stacked variable qr ∈ RN , with N = P 
+
+> i
+
+ni.The indexed collection Q = {qi} retains primitive identities for aggregation, whereas qr provides the single variable re-quired by the residual model. The fixed primitive ordering identifies each stacked active action qr with its collection Q by restoring the inactive zero coordinates. Let bzij (qr ) denote the pair severity on the 6
+
+reconstructed roadmap Πtop (Gt, Q). The problem is 
+
+min 
+
+> qr
+
+X
+
+> {i,j }∈E I
+
+ωij ρ(bzij (qr )) s.t. Πtop (Gt, Q) ∈ T (G0),
+
+qci ≤ qci ≤ qci , i = 1 , . . . , N p.
+
+(11) The first constraint imposes the kinematic constraints on the reconstructed roadmap; the second bounds the primitive actions to keep their effects within the range permitted by 
+
+T (G0) at each iteration. Let pi(qci ; Gt) denote the swept region generated by prim-itive i and let Xi,k (qci ; Gt) be its k-th sample on the current roadmap state Gt. The zero action recovers the current prim-itive, so pi(0; Gt) = pi(Gt) and Xi,k (0; Gt) = Xi,k . For the directed interaction i → j, the target geometry is held at its current value while the source samples move with the action, yielding ϕi→j,k := ϕpj (Gt)(Xi,k (qci ; Gt)) . Then the corresponding directed and symmetric severities are 
+
+zi→j (qci ) = 12KiKiX
+
+> k=1
+
+ψ(ϕi→j,k )2 ,zij (qci , qcj ) = zi→j (qci ) + zj→i(qcj ).
+
+(12) Thus, each directed term depends on the action of its source primitive, while the pair severity combines both directions. The local interference energy is then 
+
+E loc  
+
+> t
+
+(qr ) = X
+
+> {i,j }∈E I
+
+ωij ρ zij (qci , qcj ) , (13) where E loc  
+
+> t
+
+(0) = E (Gt; Λ). The local Jacobian gradient defines the pre-projection action model used to compute the joint primitive actions, whereas the reconstructed candidate roadmap is evaluated using the global objective in (11). Since 
+
+ρ′(z) = χ(z), let ¯μij,t = ωij χ(zij ) and define the weighted directed residual ri→j,k (qci ) = p¯μij,t /K i ψ(ϕi→j,k ). The pair then satisfies 
+
+12
+
+
+
+> Ki
+
+X
+
+> k=1
+
+r2 
+
+> i→j,k
+
++
+
+> Kj
+
+X
+
+> ℓ=1
+
+r2
+
+> j→i,ℓ
+
+ = ¯ μij,t zij (qci , qcj ), (14) converting the local model into a weighted residual objective while preserving both sampling directions. The residual sensitivity follows the action-to-clearance chain, propagating gradients from the primitive action to the energy residual. On a locally smooth SDF branch with a unique closest boundary point, the residual Jacobian is given by 
+
+Ji→j,k (qci ) := ∂r i→j,k (qci )
+
+∂qci
+
+= ∂r i→j,k 
+
+∂ψ ∂ψ ∂ϕ ∂ϕ ∂X ∂X i,k 
+
+∂qci
+
+=
+
+r ¯μij,t 
+
+Ki
+
+ψ′(ϕi→j,k ) ∂ϕ (Xi,k (qci ; Gt)) 
+
+∂X ∂X i,k 
+
+∂qci
+
+,
+
+(15) where the local point Jacobian with respect to the primitive action is 
+
+Ji,k = ∂X i,k 
+
+∂q i 0
+
+=
+
+"1 0 −(yi,k − hy,i ) dcx,i,k 
+
+0 1 xi,k − hx,i dcy,i,k 
+
+#
+
+. (16) Here hi is the rotation reference, i.e., the geometric center of motion primitive i, and dci,k is the sample displacement induced by the shape coordinate. The shape column is inac-tive for a straight primitive. After retaining only the active columns, the primitive Jacobian blocks are embedded into the stacked action space and assembled into the residual Jacobian, excluding the inactive coordinates. Stacking all directed residuals into r(qr ) and setting rt =
+
+r(0) with stacked Jacobian Jt, the first-order approximation 
+
+r(qr ) ≃ rt + Jtqr yields a local quadratic model of E loc  
+
+> t
+
+:
+
+mt(qr ) = Ct + 12 ∥rt + Jtqr ∥22 , Ct = E loc  
+
+> t
+
+(0) − 12 ∥rt∥22.
+
+To make the action coordinates numerically comparable, introduce a positive diagonal scaling matrix S and write 
+
+qr = Sξ . The scaled bounded subproblem is 
+
+ξ⋆t ∈ arg min 
+
+> ξ≤ξ≤ξ
+
+ 12 ∥rt + JtSξ ∥22 + λm
+
+2 ∥ξ∥22
+
+
+
+, (17) where λm ≥ 0 weights the action regularization. For λm > 0,the Hessian is positive definite since every nonzero ξ ∈ RN
+
+satisfies 
+
+ξT STJT 
+
+> t
+
+JtS + λmI ξ
+
+= ∥JtSξ ∥22 + λm∥ξ∥22 ≥ λm∥ξ∥22 > 0.
+
+The objective in (17) is therefore strongly convex with modu-lus at least λm. On a nonempty action box with finite bounds, continuity guarantees the existence of a minimizer, and strong convexity guarantees its uniqueness. The regularizer penalizes action directions that the linearized residual cannot distinguish, determining a unique joint proposal even when JtS is rank deficient. The resulting proposal qr,⋆ t = Sξ ⋆t is mapped back to the indexed collection Q⋆ and passed to the topology-preserving projection. For the roadmap problem in (11), this solution supplies a joint action proposal. 
+
+D. Topology-Preserving Action-to-Roadmap Projection 
+
+For a joint action collection Q over all motion primitives on the current roadmap Gt, shared vertices may receive conflict-ing position proposals from different primitives. We use the projection operator Πtop (Gt, Q) to coordinate these proposals and update the roadmap while satisfying its structural and robot kinematic constraints. Let ∂e i denote the endpoint set of the supporting edge ei.Define the incident-primitive index set by 
+
+Mv = {i ∈ { 1, . . . , N p} : v ∈ ∂e i}.
+
+Primitive i ∈ M v proposes the vertex position update bx(i) 
+
+> v
+
+=
+
+Ti(xv ; qci ), where 
+
+Ti(xv ; qci ) = hi + R(θi)( xv − hi)+ [ tx,i , t y,i ]T.7
+
+Here, R(θi) is the planar rotation matrix, and tx,i and ty,i 
+
+are the translation components of qi. The corresponding point sensitivity is given by (16). For primitives incident to the same vertex, we use a demand-prioritized leader–follower scheme: ranking Mv by descend-ing utilization Uei , we select the highest-demand primitive as leader iL 
+
+> v
+
+so high-load corridors dominate shared-vertex arbi-tration while follower proposals fine-tune the target position. With αL > α F > 0, the target position is aggregated as 
+
+exv =
+
+αL bx(iL  
+
+> v)
+> v
+
++ αF
+
+X  
+
+> i∈M v\{ iL
+> v}
+
+bx(i)
+
+> v
+
+αL + αF(|M v | − 1) . (18) For each curved edge e ∈ Ec, the shape coordinates ci of primitives supported on e are aggregated into an edge shape proposal ¯ce, which updates the middle B´ ezier weight after all vertex positions are fixed. During action aggregation, the roadmap must remain in 
+
+TC (G0) ≡ T (G0), the feasible roadmap set specified by the prescribed constraint collection C relative to G0. To preserve the initial roadmap’s strong connectivity for robot motion, this work imposes edge-curvature bounds and approximate collinearity constraints on vertex chains. After each vertex-position or curve-curvature update, all affected edges and vertex chains must remain traversable. 1 Let κ+ 
+
+> e
+
+(u) denote the curvature of edge e at u ∈ [0 , 1] , and let Ccol ⊆ V 3 denote the set of prescribed ordered triples of consecutive vertices. Superscript + denotes the updated geometry. The curvature bounds satisfy 0 ≤ κmin < κmax , and the angular tolerance is 0 ≤ θcol < π/ 2. The following two conditions define the roadmap structural constraints in this work:  
+
+> •
+
+Curvature constraint: for every curved edge e ∈ Ec,
+
+κmin ≤ max  
+
+> u∈[0 ,1]
+
+κ+ 
+
+> e
+
+(u) ≤ κmax . 
+
+> •
+
+Vertex-chain transition constraint: for every prescribed triple (v1, v 2, v 3) ∈ C col ,
+
+0 ≤ ∠ x+ 
+
+> v2
+
+− x+ 
+
+> v1
+
+, x+ 
+
+> v3
+
+− x+
+
+> v2
+
+ ≤ θcol .
+
+Starting from a feasible roadmap Gt, we first update the vertex positions and then the curve weights, processing both sets of variables in a fixed input order. The updates under topological projection are 
+
+x+ 
+
+> v
+
+= xv + ϖv (exv − xv ),w+1,e = w1,e exp( ϖe ¯ce),
+
+where ϖv , ϖ e ∈ [0 , 1] are the maximum feasible execu-tion fractions that keep the entire update in TC (G0). Vertex displacements must also remain within Bv (Gt). For each trial update, we reconstruct the affected edges and check all affected constraints using the already updated neighboring vertices. If the candidate update remains feasible throughout, we execute it in full; otherwise, the update stops at the first constraint boundary. Numerical searches therefore approach  
+
+> 1Other roadmap-geometry or robot-motion constraints may be included in C
+> when their feasibility can be checked along an update. The same rule truncates motion at the first feasibility boundary. All bounds are closed, with positive lower limits on edge lengths and curve-tangent magnitudes.
+> Fig. 3: Primitive-level MAPPO method for persistent roadmap optimization. Observation construction encodes heterogeneous interference relations, decen-tralized execution with a shared primitive policy produces the joint actions, and action aggregation with an internal feasibility mask yields the next feasible roadmap. Interference evaluation and the centralized critic provide the reward and policy-update signals for the next iteration.
+
+the boundary from the feasible side. All incident edges use the same projected endpoint, so vertex and edge identities remain unchanged. The projection thus preserves the roadmap topology and its geometric feasibility. V. F EASIBILITY -A WARE PRIMITIVE -L EVEL MAPPO FOR 
+
+ROADMAP OPTIMIZATION 
+
+To overcome the saturation of local linearization and achieve deeper geometric refinement, this section develops the MARL-based PRO-MAPPO solver. As shown in Fig. 3, it maps primitive-level action learning directly to multi-step feasible roadmap transitions. Specifically, each motion primitive is modeled as an agent whose local observation is constructed from the relational structure of the interference graph. The agents learn a shared action policy, and their joint actions are aggregated through a learnable aggregator to update the roadmap. The actor policy and critic parameters are optimized using MAPPO. The exposition follows the same loop as Fig. 3: observation construction and decentralized shared-policy exe-cution produce the joint primitive actions; action aggregation generates the feasible roadmap transition, supplying signals for policy updates; and interference evaluation provides the reward and feedback state for the next iteration. 
+
+A. Relational Local Observations and Shared Primitive Policy 
+
+At iteration t, each motion primitive observes its geometry and nearby interference on the realized roadmap Gt. For primitive i, let βi ∈ { F, B, T} denote forward, backward, or turning motion, and define its interference neighborhood as Ni(Gt) = {j : {i, j } ∈ EI , dij (Gt) ≤ τg }, where 
+
+dij (Gt) is the swept-region separation. Its node feature fi,t 
+
+concatenates the current primitive geometry, motion type, normalized utilization Uei , and previous bounded action. For 
+
+j ∈ Ni(Gt), the edge feature eij,t = [zi→j , z j→i, ω ij ]T8
+
+contains the two directional interference responses and the OD influence weight. The encoder first projects fi,t into h(0)  
+
+> i,t
+
+. At each layer 
+
+ℓ = 0 , . . . , L − 1, a relation-aware attention gate scores the pair (i, j ) from h(ℓ) 
+
+> i,t
+
+, h(ℓ) 
+
+> j,t
+
+, and eij,t , normalizes the scores over 
+
+Ni(Gt), and weights a motion-type-pair-specific transform of the neighbor state. The aggregated message is combined with the self state and passed through a type-conditioned nonlinear transform with a residual connection, giving h(ℓ+1)  
+
+> i,t
+
+. Thus, the final embedding h(L) 
+
+> i,t
+
+encodes both the primitive state and its local interference relations. Given oi,t = [ f T
+
+> i,t
+
+, (h(L) 
+
+> i,t
+
+)T]T, the actor uses a shared multilayer perceptron (MLP) trunk with a motion-type-conditioned head, and πθ (· | oi,t ) outputs the active proposal qci,t ∈ Rni ; a componentwise logistic map enforces the JAO-TP bounds. Zero-padding inactive entries gives qi,t ∈ R4 (with ci,t = 0 for straight primitives). Stacking all padded outputs forms the joint proposal qt =(qT
+
+> 1,t
+
+, . . . , q T
+
+> Np,t
+
+)T ∈ R4Np (distinct from the active-only vector 
+
+qr ∈ RN in Sec. IV-C), passed to the aggregator. 
+
+B. Joint Feasibility-Aware Action Aggregation 
+
+We design a learnable aggregator module to produce a roadmap transition from qt. Using the incidence set Mv
+
+defined above, let Me = Mv ∪ M v′ for a curved edge 
+
+e = ( v, v ′) ∈ Ec. This set contains primitives on e and on edges sharing either endpoint, including straight, curved, and zero-action primitives. Set gv,t = xv,t , ge,t = mid( e; Gt), and 
+
+Mr = Mv for r = v or Me for r = e. A shared two-layer scoring MLP computes 
+
+ℓir,t = MLP η
+
+h 
+
+h(L) 
+
+> i,t
+
+; qi,t ; emb( βi); Uei ; gr,t 
+
+i 
+
+.
+
+Here i ∈ M r , and emb( βi) is a learned motion-type em-bedding. Scores are normalized within each incidence set as 
+
+αir,t = exp( ℓir,t )/ P 
+
+> j∈M r
+
+exp( ℓjr,t ). Each vertex proposal is bx(i) 
+
+> v,t
+
+= Ti(xv,t ; qci,t ); ci,t is the active shape entry of qi,t 
+
+and is zero for straight primitives. The weighted targets are 
+
+exv,t +1 = X
+
+> i∈M v
+
+αiv,t bx(i)
+
+> v,t
+
+,
+
+¯ce,t = X
+
+> i∈M e
+
+αie,t ci,t . (19) Although ci,t = 0 for a straight primitive, its translation, rotation, type, utilization, and embedding still affect αie,t ;hence the edge-shape target uses the full endpoint neigh-borhood, while the common vertex target resolves shared-vertex conflicts. The feasibility mask is evaluated during this weighted accumulation. Let Gt(s) denote the roadmap reconstructed from the currently accumulated targets at exe-cution fraction s. At each accumulation step, the aggregator admits a contribution only when MC (Gt(s)) = 1 , i.e., when 
+
+Gt(s) ∈ TC (G0) and the involved displacements remain in Bv (Gt) while all affected curvature, vertex-chain, edge-length, tangent, and shared-endpoint constraints hold. Other-wise, the current contribution is truncated at the first feasibility boundary. Thus λt = max {s ∈ [0 , 1] : MC (Gt(s)) = 1 }
+
+is generated within aggregation, and the feasible transition is Gt+1 = Aη, C (Gt, qt, {h(L) 
+
+> i,t
+
+}Np
+
+> i=1
+
+), where Aη, C performs weight normalization, in-loop masking, truncation, and recon-struction in one forward pass. For the auxiliary aggregation loss, the targets in (19) are retained before in-loop truncation and compared with the realized transition: 
+
+Dv,t = S−1 
+
+> v
+
+(exv,t +1 − xv,t +1 ) 22 ,De,t =
+
+" ¯ce,t − c+
+
+> e,t
+
+se
+
+#2
+
+. (20) Here c+ 
+
+> e,t
+
+is the realized shape change, Sv and se are the translation and shape normalization scales extracted from S
+
+over Mv and Me, respectively, and Dv,t , D e,t measure the normalized truncation discrepancies. Their mean is 
+
+Dt =
+
+X
+
+> v
+
+Dv,t + X
+
+> e
+
+De,t 
+
+max {1, N upd } , (21) where Nupd counts all vertices and curved edges receiving proposals. Over a T -step rollout, minimizing Lagg (η) =
+
+T −1 PT −1 
+
+> t=0
+
+Dt encourages proposals requiring less truncation without differentiating through the boundary search. 
+
+C. Roadmap Reward and Joint MAPPO Training 
+
+This subsection completes the action-aggregation and policy-update block in Fig. 3. The returned roadmap Gt+1 
+
+is compared with Gt by the interference evaluator, and the resulting transition reward is used together with the centralized critic to update the shared policy. Let Et = E (Gt; Λ), and let Nov (G) count the interference relations with a negative sampled clearance in either direction: 
+
+Nov (G) = X
+
+> {i,j }∈E I
+
+1
+
+h
+
+min  
+
+> k
+
+ϕpj (Xi,k ) < 0
+
+∨ min  
+
+> ℓ
+
+ϕpi (Xj,ℓ ) < 0
+
+i
+
+.
+
+(22) The immediate terms are REt = (Et − Et+1 )/(εE + Et)
+
+and ROt = [ Nov (Gt)−Nov (Gt+1 )] / max {1, N ov (Gt)}, where 
+
+εE > 0 prevents division by zero. With best archived energy 
+
+E⋆t before the transition, the archive term is RBt = ( E⋆t −
+
+Et+1 )/(εE + E⋆t ). The total reward is 
+
+Rt = λE REt + λO ROt + λB RBt − λMDt, (23) where λE , λ O , λ B , λ M > 0 are reward weights and the last term penalizes strongly truncated targets. Rewards and next observations use Gt+1 , after which E⋆t+1 = min {E⋆t , E t+1 }.Each transition maps Gt to local observations, shared-policy actions, the aggregated feasible roadmap Gt+1 , and its reward and error Dt. The centralized critic Vφ(st) uses the global state 
+
+st = ( Gt, GI , Λ, E ⋆t ), whereas the actor uses local observa-tions. From the same rollout, MAPPO updates θ and φ while 
+
+η minimizes Lagg , coupling all three parameter sets through the same feasible transition. This end-to-end loop learns from relational observations and primitive actions to conflict-aware aggregation and roadmap improvement, returning the lowest-energy archived roadmap. 9              
+
+> TABLE I. R OADMAP -LEVEL INTERFERENCE METRICS ON THE INITIAL ROADMAP G0AND THE OPTIMIZED ROADMAPS .
+> Map Metrics Initial Roadmap Method
+> G0ODRM [14] IMRO [5] CBLS [22] DSTS [23] JAO-TP PRO-MAPPO
+
+map 0 E /E0↓ 1.0000 1.0972 0.9440 0.9683 0.9377 0.8907 0.7259                 
+
+> Nov ↓96,263 106,148 94,314 98,182 94,973 89,419 84,368
+> ¯nov ↓20.51 21.08 20.43 20.48 20.23 20.04 19.83
+
+map 1 E /E0 1.0000 N/A N/A N/A N/A 0.9318 0.8832               
+
+> Nov 125 N/A N/A N/A N/A 119 114
+> ¯nov 2.84 N/A N/A N/A N/A 2.73 2.63
+
+map 2 E /E0 1.0000 N/A N/A N/A N/A 0.7651 0.6778               
+
+> Nov 7,898 N/A N/A N/A N/A 6,422 6,014
+> ¯nov 8.08 N/A N/A N/A N/A 6.61 6.36
+
+map 3 E /E0 1.0000 N/A N/A N/A N/A 0.7709 0.5868               
+
+> Nov 106,856 N/A N/A N/A N/A 104,050 99,453
+> ¯nov 6.71 N/A N/A N/A N/A 6.51 6.27
+> N/A indicates that the optimized roadmap fails to satisfy the robot kinematic constraints.
+
+VI. E XPERIMENTAL RESULTS 
+
+Section VI-A benchmarks JAO-TP and PRO-MAPPO against four baselines: ODRM [14] (sampled path-cost min-imization), IMRO [5] (potential-field repulsion with manual post-processing), CBLS [22] (dynamic multicommodity guide-path design), and DSTS [23] (overhead flow-path optimiza-tion). Section VI-B analyzes the quality–efficiency trade-off, while Sec. VII reports real-world warehouse deployments. Map 0 is generated using the method in [13] and is incompat-ible with non-omnidirectional motion constraints, so it serves solely for static metric benchmarking. Maps 1–3 are engineer-tuned industrial warehouse roadmaps deploying 4, 10, and 100 robots in lifelong experiments, respectively (Table II). Opti-mization excludes station and charger segments on all maps. All robots have a 2.4 m × 1.1 m footprint, 1.1 m /s forward speed, 0.88 m /s reverse speed, 0.3 m minimum turning radius, and 0.55 m /s turning speed. Across maps 1–3, the same C++ coordination and scheduling engine runs on initial and optimized roadmaps with persistent deadlock detection and replanning. Both Python optimizers execute offline on an Intel Core i9-14900KF CPU, 32 GB RAM, and an NVIDIA RTX 5070 Ti GPU. Table I reports three static metrics: normalized interference energy E /E0 (E0 = E (G0; Λ) in (2)), overlap count Nov in (22), and mean overlap degree ¯nov (average overlaps per primitive). Table IV reports lifelong scheduling metrics: average task travel distance ¯Ltask (m), deadlock rate 
+
+Ndl (deadlocks/h), and throughput Ntask (tasks/h).                     
+
+> TABLE II. S TATISTICS OF THE FOUR TESTED ROADMAPS .
+> Map Vertices Edges Stations Chargers map 0 18,614 57,818 4,756 100
+> map 1 96 222 39 5
+> map 2 1,480 4,162 424 15
+> map 3 24,857 63,757 4,806 100
+
+A. Comparison of Quantitative Roadmap Metrics 
+
+Table I highlights the clear advantages of explicit interfer-ence modeling and feasibility-aware optimization. On map 0, ODRM worsens interference energy by 9.7% and overlap count by 10.3% because its shortest-path objective ignores spatial robot interactions; IMRO, CBLS, and DSTS yield only marginal energy reductions (3.2%–6.2%), with CBLS even slightly increasing Nov , due to indirect or flow-only conflict handling. By contrast, JAO-TP and PRO-MAPPO simultaneously improve all three metrics, cutting interference energy by 10.9% and 27.4% and overlap count by 7.1% and 12.4%, respectively. On the industrial roadmaps (maps 1– 3), every baseline violates the non-omnidirectional kinematic constraints ( N/A ), underscoring their limited applicability to real fleets, whereas both proposed solvers strictly guarantee kinematic feasibility up to 63,757 edges. Even over these already engineer-tuned roadmaps, PRO-MAPPO cuts interfer-ence energy by 11.7%–41.3% (peaking on the largest map 3), consistently surpassing JAO-TP (6.8%–23.5%), while reducing overlap count by up to 23.9% and mean overlap degree by up to 21.3% (on map 2). 
+
+B. Solution Quality and Computational Efficiency 
+
+Fig. 4 and Table III demonstrate the complementary strengths of our two solvers. JAO-TP achieves steady, mono-tonic reductions in both E /E0 and Nov across all action bounds, converging within five iterations without oscilla-tion. It also scales favorably: as edge count grows 287 ×
+
+from map 1 to map 3, runtime increases only 36 × (0.8 to 29.1 min), suiting fast iterative engineering refinement. Con-versely, since local linearization saturates earlier in tightly cou-pled large roadmaps, PRO-MAPPO invests more offline com-pute (12.3 min–8.6 h over 40–80 updates) for sustained graph-relational exploration, achieving an extra 4.9, 8.7, and 18.4 percentage-point drop in E /E0 over JAO-TP on maps 1–3, respectively. Together, both solvers span a practical efficiency– quality spectrum for diverse operational budgets.      
+
+> Fig. 4: Iterative optimization progress of JAO-TP on maps 1–3 over itera-tions 0–5. Curves show E/E0and bars show Nov as percentages of initial values, with shaded bands and error bars indicating variability across different action-bound settings.
+
+VII. R EAL -W ORLD DEPLOYMENT IN WAREHOUSES 
+
+We deploy the PRO-MAPPO-optimized roadmaps in life-long scheduling exceeding 72 h across three industrial ware-house scenarios (maps 1–3 in Sec. VI). Fig. 5 depicts high-10 
+
+TABLE III. O PTIMIZATION ITERATIONS OR POLICY UPDATES ON MAPS 
+
+1–3. R UNTIMES ARE REPORTED IN MINUTES .
+
+Map JAO-TP iterations (Runtime, min) PRO-MAPPO policy updates (Runtime, min) map 1 5 (0.8) 40 (12.3) 
+
+map 2 5 (6.1) 40 (61.0) 
+
+map 3 5 (29.1) 80 (517.7) 
+
+density operations where autonomous industrial forklifts ex-ecute cooperative material transport and stacking. The fleet is centrally dispatched by our industrial scheduling system (Fig. 6): the warehouse management system issues orders via VDA5050, while high-frequency fleet–scheduler exchange runs through a ROS2 bridge (ROS2 Msg Wrapper). Crucially, our optimizer integrates as an SDK module inside the robot control system (RCS), supporting rolling geometric refinement under evolving workloads without altering roadmap topology or existing planners. To isolate OD weighting, we compare w/ OD and w/o OD across two real-world task sets (task patterns 1 and 2) collected from distinct operational periods with different demand distributions Λ. As shown in Table IV, even over engineer-tuned G0, both variants deliver substantial throughput gains across both task patterns, reaching up to 88.2%, 91.5%, and 66.0% on maps 1–3, respectively. On the 100-robot warehouse (map 3), task travel distance and deadlock rate also drop by up to 45.3% and 23.7%, re-spectively, primarily because alleviating motion interference curtails congestion-induced detours and deadlock replanning. Compared with w/o OD on map 3, OD weighting yields an extra 8.7% and 7.7% reduction in travel distance and 2.7% and 11.6% throughput gain under task patterns 1 and 2, respectively, with only marginal deadlock-rate increases (1.3% and 0.7%). Thus, embedding OD demand aligns roadmap capacity with concentrated traffic corridors, maximizing fleet efficiency despite slightly higher local contention. VIII. C ONCLUSION 
+
+This work presents a geometric optimization framework that jointly models inter-robot motion interference and varying OD demand for multi-robot roadmap networks. Two complemen-tary offline solvers iteratively refine route geometry under strict topology and kinematic constraints, aligning roadmap capacity with concentrated traffic corridors to facilitate fleet coordina-tion. Industrial warehouse deployments exceeding 72 h con-firm substantial throughput gains and conflict reductions across distinct operational demand patterns. Future work will extend these constraint-preserving principles to automated roadmap generation for rapid multi-robot network design. 
+
+Fig. 5: Typical real-world warehouse scenario where a high-density fleet of forklifts performs material transport and stacking over a predesigned roadmap. 
+
+Fig. 6: Overview of the centralized multi-robot scheduling architecture. TABLE IV. M ULTI -ROBOT SCHEDULING PERFORMANCE BEFORE AND AFTER ROADMAP OPTIMIZATION .
+
+Map Metrics Task pattern 1 Task pattern 2 Initial G0 w/ OD w/o OD Initial G0 w/ OD w/o OD map 1 
+
+¯Ltask ↓ 54.9 25.1 27.4 27.2 20.9 21.8 
+
+Ndl ↓ 54.4 41.9 36.2 18.4 14.2 15.0 
+
+Ntask ↑ 60.4 113.7 108.2 180.4 253.9 252.1 
+
+map 2 
+
+¯Ltask 99.1 67.2 70.5 62.2 52.9 58.3 
+
+Ndl 180.4 121.1 114.2 96.4 71.3 74.2 
+
+Ntask 108.2 207.2 192.2 228.4 336.7 312.8 
+
+map 3 
+
+¯Ltask 270.7 148.0 162.1 147.3 92.8 100.5 
+
+Ndl 1,950.3 1,506.8 1,487.5 1,235.1 1,053.4 1,045.8 
+
+Ntask 420.0 697.2 678.7 762.7 1,092.5 978.8 
+
+REFERENCES 
+
+[1] F. Pratissoli, R. Brugioni, N. Battilani, and L. Sabattini, “Hierarchical traffic management of multi-AGV systems with deadlock prevention applied to industrial environments,” IEEE Trans. Autom. Sci. Eng. , vol. 21, no. 3, pp. 3155–3169, 2024. [2] X. Han, Z. Liu, J. Xu, Y. Tan, and H. Wang, “Effective and scalable path planning and motion coordination for four-way shuttle vehicles in storage/retrieval systems,” 
+
+IEEE Trans. Autom. Sci. Eng. , vol. 23, pp. 306–316, 2026. [3] Y. Zhang, M. C. Fontaine, V. Bhatt, S. Nikolaidis, and J. Li, “Multi-robot coordination and layout design for automated warehousing,” in Proc. 32nd Int. Joint Conf. Artif. Intell. (IJCAI) , 2023, pp. 5503–5511. [4] Y. Zhang, H. Jiang, V. Bhatt, S. Nikolaidis, and J. Li, “Guidance graph optimization for lifelong multi-agent path finding,” in Proc. 33rd Int. Joint Conf. Artif. Intell. (IJCAI) , 2024, pp. 311–320. [5] S. Weindel, J. Wilch, C. K¨ ogel, K. Xiao, and B. Vogel-Heuser, “Interaction-minimizing roadmap optimization for high-density multi-agent path finding,” in 
+
+Proc. IEEE Int. Conf. Autom. Sci. Eng. (CASE) , 2025, pp. 16–23. [6] T. ˇ Zuˇ zek, R. Vrabiˇ c, A. Zdeˇ sar, G. ˇ Skulj, I. Banfi, M. Boˇ snak, V. Zaletelj, and G. Klanˇ car, “Simulation-based approach for automatic roadmap design in multi-AGV systems,” IEEE Trans. Autom. Sci. Eng. , vol. 21, no. 4, pp. 6190–6201, 2024. [7] M. R¨ udt, C. Enke, and K. Furmans, “Continuous-space roadmap generation for mobile robot fleets with distance constraints and geometry-aware discretization,” arXiv:2511.07175v2, 2026, accepted for publication at the 31st IEEE Int. Conf. Emerging Technol. Factory Autom. (ETFA). [8] A. Kleiner, D. Sun, and D. Meyer-Delius, “ARMO: Adaptive road map optimization for large robot teams,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) ,2011, pp. 3276–3282. [9] N. Ratliff, M. Zucker, J. A. Bagnell, and S. Srinivasa, “CHOMP: Gradient optimization techniques for efficient motion planning,” in Proc. IEEE Int. Conf. Robot. Autom. (ICRA) , 2009, pp. 489–494. [10] V. Digani, L. Sabattini, C. Secchi, and C. Fantuzzi, “An automatic approach for the generation of the roadmap for multi-AGV systems in an industrial environment,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) , 2014, pp. 1736–1741. [11] J. Stenzel, D. L¨ unsch, and L. Schmitz, “Automated topology creation for global path planning of large AGV fleets,” in Proc. IEEE Intell. Transp. Syst. Conf. (ITSC) ,2021, pp. 3373–3380. [12] H. A. Aryadi, R. Bezerra, K. Ohno, K. Gunji, S. Kojima, M. Kuwahara, Y. Okada, M. Konyo, and S. Tadokoro, “Redundant voronoi roadmap graph using imaginary obstacles for multi-robot path planning,” in Proc. IEEE Int. Conf. Syst. Man, Cybern. (SMC) , 2023, pp. 1772–1779. [13] C. Henkel, M. Toussaint, and W. H¨ onig, “GSRM: Building roadmaps for query-efficient and near-optimal path planning using a reaction diffusion system,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) , 2024, pp. 10 694–10 701. [14] C. Henkel and M. Toussaint, “Optimized directed roadmap graph for multi-agent path finding using stochastic gradient descent,” in Proc. 35th ACM/SIGAPP Symp. Applied Computing (SAC) , 2020, pp. 776–783. [15] K. Okumura, R. Yonetani, M. Nishimura, and A. Kanezaki, “CTRMs: Learning to construct cooperative timed roadmaps for multi-agent path planning in continuous 11 spaces,” in Proc. Int. Conf. Autonomous Agents and Multiagent Systems (AAMAS) ,2022, pp. 972–981. [16] F. F. Arias, B. Ichter, A. Faust, and N. M. Amato, “Avoidance critical probabilistic roadmaps for motion planning in dynamic environments,” in Proc. IEEE Int. Conf. Robot. Autom. (ICRA) , 2021, pp. 10 264–10 270. [17] R. Lowe, Y. Wu, A. Tamar, J. Harb, P. Abbeel, and I. Mordatch, “Multi-agent actor-critic for mixed cooperative-competitive environments,” in Advances in Neural Information Processing Systems , vol. 30, 2017, pp. 6379–6390. [18] C. Yu, A. Velu, E. Vinitsky, J. Gao, Y. Wang, A. Bayen, and Y. Wu, “The surprising effectiveness of PPO in cooperative multi-agent games,” in Advances in Neural Information Processing Systems , vol. 35, 2022, pp. 24 611–24 624. [19] J. Jiang, C. Dun, T. Huang, and Z. Lu, “Graph convolutional reinforcement learning,” in Proc. Int. Conf. Learn. Represent. (ICLR) , 2020. [20] U. Brandes, “On variants of shortest-path betweenness centrality and their generic computation,” Social Networks , vol. 30, no. 2, pp. 136–145, 2008. [21] J. Pearl and J. H. Kim, “Studies in semi-admissible heuristics,” IEEE Trans. Pattern Anal. Mach. Intell. , vol. 4, no. 4, pp. 392–399, 1982. [22] T. Nishi, S. Akiyama, T. Higashi, and K. Kumagai, “Cell-based local search heuristics for guide path design of automated guided vehicle systems with dynamic multicommodity flow,” IEEE Trans. Autom. Sci. Eng. , vol. 17, no. 2, pp. 966–980, 2020. [23] N. H. L. Khuu, T. D. Truong, Q. D. Le, T. T. C. Vu, H. B. Tran, and T. Q. Vo, “A study on optimizing the double-spine type flow path design for the overhead transportation system using tabu search algorithm,” Intelligent Automation & Soft Computing , vol. 39, no. 2, pp. 255–279, 2024.
