@@ -1,0 +1,605 @@
+Title: DARL-Pack: Dual-Attention Reinforcement Learning for Online 3D Bin Packing in Robotic Palletizing
+
+URL Source: https://arxiv.org/pdf/2612.10919v1
+
+Published Time: Tue, 08 Dec 2026 05:57:48 GMT
+
+Number of Pages: 6
+
+Markdown Content:
+# DARL-Pack: Dual-Attention Reinforcement Learning for Online 3D Bin Packing in Robotic Palletizing 
+
+Beomjoon Lee 1, Wook Ko 2, Changjoo Nam 1
+
+> 1
+
+Department of Electronic Engineering, Sogang University 
+
+> 2
+
+Department of Mechanical Engineering, Sogang University b.lee@sogang.ac.kr, nasakw@sogang.ac.kr, cjnam@sogang.ac.kr 
+
+Abstract —The three-dimensional bin packing problem (3D-BPP) seeks to pack boxes into a container to maximize volume utilization. The 3D-BPP is NP-hard even if all boxes are known in advance, and robotic palletizing compounds this difficulty with irrevocable placements and unknown later boxes. Each placement must keep the stack in static equilibrium and be executable by the robot arm without collision. Many methods approximate these conditions, checking stability with local rules and the robot after deciding the placement. Their stacks can then collapse or block the arm for later boxes. To address this, we propose Dual-Attention Reinforcement Learning for Packing (DARL-Pack), a framework that learns online packing decisions over admissible placements that the robot can execute and that keep the stack in static equilibrium. The policy ranks admissible placements with two attention channels, one over the packed boxes and the other over the free space. The contacts between the box at each placement and the stack are also encoded and combined with the outputs of both attention channels. DARL-Pack checks static equilibrium and robot motion feasibility. Both checks build on the conditions themselves rather than local rules and are specialized to palletizing. DARL-Pack achieves the highest volume utilization on average over one synthetic and three industrial datasets, and its placements cause no collapse or motion failure in simulation. 
+
+I. I NTRODUCTION 
+
+The three-dimensional bin packing problem (3D-BPP) seeks to pack boxes into a container to maximize volume utilization. The problem is NP-hard even when all boxes are known in ad-vance [1]. In many logistics operations, however, boxes arrive one at a time in an uncontrolled sequence, for example on a conveyor, and each box must be placed without knowledge of the boxes that follow. This setting is known as the online 3D-BPP [2]. In robotic palletizing, a placement is feasible only if the stack stays stable and the robot can reach the target pose and place the box without collision. Many methods approximate the stability condition by a minimum support ratio [2, 3], by a check of the current box alone [4] or by a simplified estimate of how the load passes to the boxes below [3, 5, 6], which can admit stacks that later collapse [7, 8]. A policy trained under such rules may prefer placements that the stack cannot hold. Which placements the robot can execute depends on the stack the policy has built. A policy that ignores robot kine-matics may choose non-executable placements or build a tall column that blocks access to the space behind. Heuristic methods exclude placements that the robot cannot execute only at the current step and cannot account for the loss at later steps [9]. Others check only the gripper and the box [10]. Learning-based packing policies can capture how a placement affects later ones [5], but they usually leave robot kinematics to execution rather than training [2, 3, 4, 5]. Some methods add heuristic rewards that keep space free for later arm motion [6, 11, 12]. Such rewards compete with the utilization objective [12], and the policy can still choose a placement that the robot cannot execute. The method of [13] checks only gripper and box paths in training, and that of [14] does not describe the check method. Beyond robot constraints, choosing a placement depends on how the policy represents the scene. A placement relates to the packed boxes and the free space. The placed box rests on or touches packed boxes, and its shape must fit the free space. A height map [2] or a set of empty maximal spaces [4] represents the free space, and the packing configuration tree (PCT) [5] represents the packed boxes. None of them relates the current box at a placement to both the individual packed boxes and the free space. The policy thus judges each placement from partial information, which can limit the volume utilization. We hypothesize that the volume utilization rises when the policy relates each placement to the packed boxes, the free space and its contacts, and when the robot check acts during training rather than only at evaluation. To test this hypothe-sis, we propose Dual-Attention Reinforcement Learning for Packing (DARL-Pack). During training and evaluation, the policy chooses only placements that keep the stack in static equilibrium and whose motion is executable. DARL-Pack achieves the highest volume utilization on average over four datasets, and its placements cause no collapse or motion failure in simulation. We present three technical components:  
+
+> •
+
+Dual cross-attention for using both the packed boxes and the free space: Each placement candidate is repre-sented as the current box in the candidate pose. One token of the candidate attends to the packed boxes, and another token attends to the boundary points of the free space. The policy thus judges each candidate in the context of all packed boxes and the whole free space.  
+
+> •
+
+Contact encoding for a closer look at the geometry around each candidate: Each face of a candidate is paired with the faces that touch or lie below that face, arXiv:2612.10919v1 [cs.RO] 7 Dec 2026 and their corner pairs are encoded. The contact area and the empty volume below the candidate are computed from the same corner pairs, so the encoding can capture both.  
+
+> •
+
+Palletizing-specific solution of the stability and robot conditions: The stability check evaluates the static equi-librium and tilt stability of the boxes connected to the current box, and the robot check solves the inverse kinematics in a closed form specific to palletizing. II. P ROBLEM FORMULATION 
+
+A. Packing Problem 
+
+The container is the axis-aligned region [0 , L ] × [0 , W ] ×
+
+[0 , H ]. Boxes arrive as a sequence σ = (1 , 2, . . . ); box i is a cuboid with dimensions (li, w i, h i) ∈ R3 
+
+> >0
+
+and mass mi > 0.Each box is placed in an orientation o from the set O of allowed axis-aligned orientations. Its extents along the x, y
+
+and z axes are then (˜li, ˜wi, ˜hi). The packed set It contains the boxes placed before step t. Box i ∈ I t has orientation 
+
+oi and minimum corner (xi, y i, z i), and occupies the region 
+
+Ωi = [ xi, x i+˜li] × [yi, y i+ ˜ wi] × [zi, z i+˜hi]. Each packed box lies inside the container, Ωi ⊆ [0 , L ] × [0 , W ] × [0 , H ], and no two packed boxes overlap, int Ω i ∩ int Ω j = ∅ for i̸ = j. The final volume utilization is 
+
+U (τ ) = 1
+
+LW H 
+
+X
+
+> i∈I tend
+
+liwihi, (1) where tend is the terminal step of trajectory τ .
+
+B. Sequential Decision Formulation 
+
+We cast online packing as a Markov decision process. The state st = (It, i t) consists of the packed set It and the current box it with its dimensions and mass. The action set At
+
+contains the actions at = ( o, x, y ) that place the current box inside the container, in orientation o with its minimum corner at the horizontal position (x, y ) and at the height z(at) of the stack below its footprint. The transition reveals only the next box, so the problem is strictly online. The episode ends when the box sequence σ ends or no placement can be chosen. The reward is the packed volume fraction scaled by λ,
+
+rt = λ lit wit hit
+
+LW H . (2) We seek a policy π that maximizes the expected return 
+
+J(π) = Eσ,π 
+
+h tend −1X
+
+> t=0
+
+rt
+
+i
+
+= λ E[U (τ )] , (3) which is the expected final volume utilization up to λ.
+
+C. Constraints 
+
+An action at ∈ A t is admissible if the action satisfies the constraints below. All constraints are hard, so only admissible actions can be chosen. The condition (C1) applies when stabil-ity is checked, and (C2) applies when the robot is considered. 
+
+(C1) Global static equilibrium. We use the contact-force formulation [15] for rigid boxes of uniform density. Each support contact is the rectangle where a box rests on a lower 
+
+Algorithm 1 One decision step of DARL-Pack 
+
+Require: packed set It, current box it, policy πθ 
+
+> 1:
+
+compute the anchor set Kt of the stack  
+
+> 2:
+
+candidates Ct ← ∅  
+
+> 3:
+
+for o ∈ O , κ ∈ K t, b ∈ B o do  
+
+> 4:
+
+a ← (o, x, y ) such that b lies over κ 
+
+> 5:
+
+if a ∈ A t and (no stability check or χeq (It, a ) = 1 ) 
+
+> 6:
+
+if robot not considered or χrobot (It, a ) = 1  
+
+> 7:
+
+Ct ← C t ∪ { (a, z (a)) } 
+
+> 8:
+
+if Ct = ∅ return terminate  
+
+> 9:
+
+c⋆ ∼ πθ (· | st), or arg max c πθ (c | st) in evaluation  
+
+> 10:
+
+place c⋆; update It+1 
+
+box or the floor. The assembly is the set of boxes connected to the current box through support contacts. The weight of the current box propagates through the assembly, so lower boxes can lose equilibrium. Vertical forces Fq ≥ 0, in mass units, act at the contact corners q ∈ R2. Let Q↓ 
+
+> i
+
+be the corners of the contacts that support box i, and Q↑ 
+
+> i
+
+those where i supports another box. Let ¯xi be the horizontal center of mass (CoM) of box i. Every box i of the assembly must satisfy 
+
+P
+
+> q∈Q ↓
+> i
+
+Fq = mi + P
+
+> q∈Q ↑
+> i
+
+Fq, (4) 
+
+P
+
+> q∈Q ↓
+> i
+
+Fq(q − ¯xi) = P
+
+> q∈Q ↑
+> i
+
+Fq(q − ¯xi). (5) The center of pressure (CoP) of box i is the mean of the corners in Q↓ 
+
+> i
+
+weighted by their forces. With nonnegative forces, (C1) requires the CoP to lie in the convex hull of Q↓ 
+
+> i
+
+.
+
+(C2) Robot motion feasibility. Planned as in execution, the placement motion of the robot must stay within the joint limits and free of collision with the packed boxes and the work cell. III. M ETHOD 
+
+Algorithm 1 and Fig. 2 show one decision step of DARL-Pack. A candidate generator places the current box at the corners of the stack in the top view and keeps the stable and executable placements as the candidates (Section III-A, lines 1–7). Each candidate then attends to the packed boxes and the free space, and the pairs of its faces with the faces that touch or lie below those faces are encoded (Sections III-B– III-D). The policy scores the candidates (Section III-E, line 9). 
+
+A. Candidate Generation 
+
+Anchors. Anchors are the points over which a bottom corner of the current box is placed. The anchor set Kt contains the anchors κ at the corners of the equal-height regions in the top view, including the container corners, as shown in Fig. 1(b). 
+
+Candidates. For each orientation o ∈ O of the current box and each anchor κ ∈ K t, each bottom corner b ∈ B o is placed over 
+
+κ once, as shown in Fig. 1(c). Each placement has the action 
+
+a = ( o, x, y ) and the height z(a). The stable and executable placements are the candidates and form Ct.
+
+Stability check χeq . Beyond (C1), the check considers tip-ping [16] under a slight stack tilt. The common CoM of box 
+
+i and the boxes stacked on i lies a height ζi above the bottom face of i. For a tilt angle ω, the convex hull of Q↓ 
+
+> i
+
+is shrunk Xi
+
+it
+
+It(a) 050 100 150 height (cm) 
+
+(b) anchor κ candidate c
+
+rejected placement (c) p1
+
+pk ∈ P t
+
+free-space boundary point p (d) νϕ1
+
+νϕ2
+
+νϕ3
+
+din 
+
+pϕ1
+
+> 1
+
+pϕ2
+
+> 1
+
+pϕ3
+
+> 1
+
+p1
+
+dout 
+
+ϕ2
+
+ϕ3
+
+ϕ1 (e) Fig. 1. Candidate generation and scene representation. (a) Packed boxes It, with the vertices Xi of one box, and the current box it (orange). (b) Anchors κ ∈Kt at the corners of equal-height regions in the top view. (c) Placements of the current box it in one orientation o, each with a different bottom corner b ∈ B o
+
+at the same anchor κ. (d) Free-space boundary points Pt and edges. The point p1 used in (e) is blue. (e) The three faces φk that share p1, pulled apart along their normals νφk . Each face has its own corner pφk 
+
+> 1
+
+at p1. The blue arrows din and dout show the edge directions at the corner of the top face. Pt
+
+Φt
+
+It
+
+it
+
+state st
+
+candidates Ct
+
+> generator (C1)–(C2)
+
+MLP pt 
+
+MLP box 
+
+point-level channel 
+
+cross-attention 
+
+contact encoding 
+
+face pairs, gated MLPs, sums 
+
+box-level channel 
+
+cross-attention 
+
+scene summary 
+
+learned-query cross-attention 
+
+> compress
+
+p
+
+φ ∈ Φt
+
+Xi
+
+ep
+
+ei
+
+pc
+
+ψ ∈ Ψc
+
+Xc
+
+epc ×8 e′
+
+> c
+
+ec
+
+MLP 
+
+ept 
+
+> c
+
+eface 
+
+> c
+
+ebox 
+
+> c
+
+ˆec
+
+policy πθ (c | st)
+
+MLP π ,softmax over Ct
+
+value V (st)
+
+MLP V
+
+max c∈C t
+
+g
+
+Fig. 2. Network of DARL-Pack. The candidates Ct are generated from st. Each candidate attends to the packed boxes and to the free-space boundary points, and the pairs of its faces with the faces of the scene are encoded. The fused tokens feed the policy πθ and the value V .
+
+on every side by ζi tan ω. The check tests whether the CoP of box i lies in this region Hωi . For each edge of Hωi with outward unit normal n and offset μ, this condition is linear in the forces, P
+
+> q∈Q ↓
+> i
+
+Fq (n⊤q − μ) ≤ 0. (6) We check (4)–(6) for each placement in three steps. 1) Placed on top, the current box carries no load, so its CoP coincides with its CoM. If ¯xit lies outside Hωit , the placement is rejected. 2) A box added on top changes the forces only within its assembly, which is found by traversing contacts from the current box. The other boxes have already passed the check. 3) The forces are estimated by nonnegative least squares. If the estimate satisfies (4)–(6) up to rounding error, the placement is accepted. Otherwise HiGHS [17] solves the linear program. The stability check χeq (It, a ) equals one if and only if (4)–(6) are feasible over the assembly. 
+
+Robot check χrobot . In addition to (C2), the check keeps a side gap around the descending box. The side neighbors of a placement are the adjacent packed boxes, and an execution error may make the descending box hit them. Along each horizontal axis, the gaps to the side neighbors sum to at least a side gap δ, so that the descending box stays at least δ/ 2
+
+from them. We check these conditions in three steps. 1) The gripper holds the box at one of several grasps on its top face, lowers the box vertically at least δ/ 2 away from each side neighbor and then slides the box to the release pose above its resting place. 2) The tool points down, so one wrist joint stays fixed and another, the pitch joint, keeps the tool vertical about an axis parallel to the axes of joints 2 and 3. The point 
+
+w = ptool + d ˆz, a height d above the tool tip ptool with the upward unit vector ˆz, is level with the pitch joint at a fixed horizontal offset, zero when the wrist axes meet at one point. The first three joints place w as a planar two-link arm, 
+
+θ1 = atan2( wy , w x) − atan2( ℓ, ρ ), (7) 
+
+sin( β − θ3) = X2 + Z2 − a22 − a23
+
+2a2a3
+
+, (8) 
+
+θ2 = atan2( AX − BZ, BX + AZ ) − γ, (9) where k ∈ { 0, 1} selects the front or the back of the base, c(a) cη (b) Fig. 3. Face pairs of candidates (orange edges) with abutting (blue), flush (green) and below (purple) faces. (a) Side faces. (b) Bottom face, with depth η.
+
+ρ = ( −1) k
+
+q
+
+w2 
+
+> x
+
++ w2 
+
+> y
+
+− ℓ2 and ℓ is the offset of w across the plane of the arm. Relative to the shoulder with offset a1 and height d1, w lies at X = ρ − a1 and Z = wz − d1, where a1
+
+also counts the offset of w along the plane. At θ2 = θ3 = 0 ,the upper arm of length a2 is at γ from the vertical, and the forearm of length a3 is at β − γ above the horizontal, which give A = a2 +a3 sin( β −θ3) and B = a3 cos( β −θ3). The two roots of (8) are the elbow branches, so a pose has at most four branches. The pitch joint cancels the pitch θ2 + θ3 of the arm, and θ6 cancels θ1 so that the box has the yaw α. A joint that turns the other way flips the sign of its angle. 3) At regular intervals along the motion, (7)–(9) are evaluated on the branch of the release pose, and the joints stay within their limits. The gripper, the held box and spheres covering the arm links stay free of collision. The robot check χrobot (It, a ) equals one if and only if some grasp and some branch pass all three steps. 
+
+B. Scene and Candidate Representation 
+
+All coordinates are normalized so that the container maps to [−1, 1] 3. The scene and each candidate are given as boxes, points and faces in these coordinates. 
+
+Boxes. Each packed box i ∈ I t is given by its vertex matrix 
+
+Xi ∈ R8×3, whose rows are its eight vertices, as shown in Fig. 1(a). A candidate c is the oriented box that it would occupy, with vertex matrix Xc defined likewise. 
+
+Points. The free space is the part of the container above the stack, and its boundary consists of axis-aligned polygons. The free-space boundary points Pt = {p1, p2, . . . } ⊂ R3 are the corners of this boundary, as shown in Fig. 1(d). The points of a candidate c are its eight vertices pc, the rows of Xc.
+
+Faces. The faces Φt are the edge-connected maximal planar pieces of the free-space boundary except the open top at height H. Each face φ is given by its normal νφ pointing into the free space and its corners in cyclic order. The corner of φ at a point p ∈ P t is pφ, as shown in Fig. 1(e), so a point shared by several faces is a separate corner of each. Each corner also carries the incoming and outgoing edge directions 
+
+din  
+
+> p
+
+and dout  
+
+> p
+
+of its face, and p ∈ φ denotes pφ. The six faces 
+
+ψ ∈ Ψc of a candidate c are given likewise. 
+
+C. Dual Cross-Attention 
+
+The box-level and point-level channels relate a candidate to the whole scene, as shown in Fig. 2. Shared multilayer perceptrons (MLPs) encode each packed box i and each free-space boundary point p, ei = MLP box (vec Xi) ∈ R256 and 
+
+ep = MLP pt (p) ∈ R128 . A candidate c is encoded with the same two encoders , as a box token ec = MLP box (vec Xc)
+
+and as a point token e′ 
+
+> c
+
+∈ R128 compressed from its eight vertex tokens epc = MLP pt (pc) in a fixed order. In cross-attention (CA) layers [21], the box token attends to the packed boxes and the point token to the free-space boundary points, 
+
+ebox  
+
+> c
+
+= CA( ec; {ei}i∈I t ) and ept  
+
+> c
+
+= CA( e′
+
+> c
+
+; {ep}p∈P t ).
+
+D. Contact Encoding 
+
+The contact encoding complements the two attention chan-nels with a closer look at the geometry around each candidate. 
+
+Face pairs. Each face ψ ∈ Ψc is paired with the faces 
+
+φ ∈ Φψ ⊆ Φt that meet one of three cases, as shown in Fig. 3.  
+
+> •
+
+Abutting. The normals are opposite, the two faces lie in one plane, and their overlap has positive area.  
+
+> •
+
+Flush. The normals are equal, the two faces lie in one plane, and they share an edge of positive length.  
+
+> •
+
+Below. The normals are opposite, the bottom face of the candidate lies strictly above the other face, and their overlap in the top view has positive area. 
+
+Pair encoding. The overlap area of ψ and φ, projected along their normals, is a signed sum over the pairs of a corner p of 
+
+ψ and a corner p′ of φ [22], 
+
+|ψ ∩ φ| = P
+
+> p∈ψ
+
+P 
+
+> p′∈φ
+
+sgn( p) sgn( p′)
+
+× (p′ 
+
+> u
+
+− pu)+ (p′ 
+
+> v
+
+− pv )+, (10) where u and v are the in-plane axes, sgn( ·) ∈ {± 1} follows from the edge directions and the normal, and (·)+ = max( ·, 0) .A gated MLP [23, 24] gates one projection of its input by another, so summed outputs can capture overlap areas, shared edge lengths and volumes. A pair is thus encoded as in Deep Sets [25] by summing a gated MLP over the same corner pairs, 
+
+eψφ = P
+
+> p∈ψ
+
+P 
+
+> p′∈φ
+
+GatedMLP corner 
+
+ [p′−p; νψ ; νφ;
+
+din  
+
+> p
+
+; dout  
+
+> p
+
+; din  
+
+> p′
+
+; dout  
+
+> p′
+
+]. (11) The empty volume below the bottom face is the sum of 
+
+|ψ ∩ φ| ηψφ over the below pairs, where ηψφ = ν⊤ 
+
+> ψ
+
+(p′ − p)
+
+is the distance between the two planes, as shown in Fig. 3(b), and zero for abutting and flush pairs. Each face token is built as in Deep Sets from the sum of the encoded pairs over Φψ ,
+
+ec,ψ = MLP face 
+
+h P 
+
+> φ∈Φψ
+
+GatedMLP pair 
+
+ [eψφ ; ηψφ ];
+
+pmin  
+
+> ψ
+
+; pmax  
+
+> ψ
+
+; νψ
+
+i 
+
+∈ R128 , (12) where pmin  
+
+> ψ
+
+and pmax  
+
+> ψ
+
+are the componentwise bounds of the corners of ψ. The normals and ηψφ determine the kind of a pair, so all three kinds share the gated MLPs. The face tokens 
+
+ec,ψ of all ψ ∈ Ψc are compressed into eface  
+
+> c
+
+∈ R256 .TABLE I RESULTS OF THE MATH AND PHYSICS MODES .                                                                                                                                                                                      
+
+> Math Physics Repetitive Diverse Long Board RS Repetitive Diverse Long Board RS Method U↑|I| ↑ U↑|I| ↑ U↑|I| ↑ U↑|I| ↑ U↑|I| ↑ Coll. ↓U↑|I| ↑ Coll. ↓U↑|I| ↑ Coll. ↓U↑|I| ↑ Coll. ↓
+> DBL [18] 60.66 58.7 53.74 21.1 52.18 29.8 63.62 25.0 42.09 39.0 80.5 26.26 10.1 96.5 43.00 24.4 54.5 50.60 19.8 58.0 HM [9] 50.37 49.5 44.83 17.7 34.47 19.8 60.38 23.8 48.54 47.3 31.0 36.52 14.5 64.0 31.36 17.9 45.5 56.85 22.4 23.0 PCT [5] 65.77 63.0 67.81 26.4 57.65 32.9 76.82 29.6 33.00 29.3 94.0 57.41 22.5 28.5 29.02 16.9 0.0 74.96 28.8 0.0
+> TAP-Net++ [19] 57.44 55.8 61.97 24.2 54.06 30.9 73.62 28.4 55.38 53.2 0.0 32.98 13.3 0.0 9.77 5.9 0.0 58.24 22.9 0.0
+> AR2L [20] 67.99 65.1 66.66 25.9 56.76 32.4 78.77 30.2 63.18 60.2 7.5 60.02 23.4 0.0 23.18 13.4 0.5 75.16 28.9 0.0
+> GOPT [4] 64.84 62.1 68.92 26.8 55.68 31.8 79.09 30.3 51.90 48.8 37.0 57.15 22.4 22.0 27.20 15.7 20.0 74.71 28.7 1.5
+> DARL-Pack (ours) 72.09 68.4 71.14 27.7 58.38 33.3 81.92 31.4 69.29 65.3 0.0 65.81 25.7 0.0 40.46 23.2 0.0 79.45 30.2 0.0
+> U, mean volume utilization (%) of Eq. (1). |I| , mean number of packed boxes. Coll., collapse rate (%). Bold, best. Underline, second best unless the best is tied.
+
+(a) (b) Fig. 4. Robot cell in simulation. (a) Layout of the cell. (b) Example of blocked placements. Placements pass (green) or fail (red) the robot check. TABLE II RESULTS OF THE ROBOT CHECK ON REPETITIVE .
+
+χrobot Execution (30 ep.) Math (1,000 ep.) Train. Eval. U ↑ |I| ↑ Coll. ↓ Fail. ↓ U ↑ |I| ↑ × × 8.49 7.5 0.0 100.0 69.27 66.2 
+
+× ✓ 61.45 62.4 0.0 0.0 62.62 59.9 
+
+✓ ✓ 66.15 66.4 0.0 0.0 66.91 64.1 ep., episodes. Fail., motion failure rate (%). Other columns as in Table I. 
+
+E. Policy and Value 
+
+The outputs of the two channels and the contact encoding are joined by an MLP, ˆec = MLP([ ebox  
+
+> c
+
+; ept  
+
+> c
+
+; eface  
+
+> c
+
+]) ∈ R256 .The policy is a softmax over Ct,
+
+πθ (c | st) = exp MLP π (ˆ ec)
+
+P 
+
+> c′∈C t
+
+exp MLP π (ˆ ec′ ) . (13) A learned query cross-attends to the box tokens {ei} and yields a scene summary g ∈ R256 . The value function 
+
+V (st) = MLP V ([ g; max c∈C t ˆec]) shares all encoders with πθ .IV. E XPERIMENTS 
+
+A. Experimental Design 
+
+Setup. We use the RS benchmark [2, 5], which samples each edge from {1, . . . , 5} in a 10 3 container, and the Repetitive, Diverse and Long Board datasets of RoboBPP [26] with 80 boxes per episode. Every box stays upright with two orientations ( |O| =2 ). The RoboBPP test data are private, so we hold out the last 20% of the Repetitive records and draw the test sequences of the other datasets from a separate seed stream. We evaluate in the three modes of RoboBPP. Math evaluates the placements by geometry alone, Physics simulates the packed boxes in Isaac Sim and Execution also simulates the robot placing each box in the cell of Fig. 4(a), with an ABB IRB 6700 as in RoboBPP. The stability check uses ω = 2 ◦,and the robot check uses δ = 20 mm and evaluates the motion every 1 cm. In Physics and Execution, an episode ends before the box that causes its first collapse. In Execution, an episode also ends at its first motion failure. 
+
+Baselines. We compare with the heuristics DBL [18] and HM [9] and the learning methods PCT, TAP-Net++ [19], AR2L [20] and GOPT [4]. Each baseline runs the public implementation of its authors, PCT or RoboBPP, keeping its hyperparameters and candidate generation and adapting only the constants of the container and the box set. In Physics, each baseline applies the stability rule of that implementation, if any. The box sequences, orientations and termination are shared. All learning methods act greedily during evaluation. 
+
+Training. DARL-Pack is trained for 3,000 updates ( 24 .6Msteps) with proximal policy optimization (PPO) [27], general-ized advantage estimation (GAE) [28] and γ=1 as in Eq. (3). The learning rate decays to zero, and the entropy coefficient rises when the entropy falls below 10% of its maximum. 
+
+B. Results 
+
+Table I compares all methods in Math without stability rules over 1,000 test sequences per RoboBPP dataset and 5,000 for RS, and in Physics over the first 200 of each, where DARL-Pack applies (C1). Each learning method is trained for each mode. DARL-Pack has the highest U and |I| on every dataset in Math and on average over the four datasets in Physics. No placement chosen with the stability check causes a collapse. Table II varies where DARL-Pack applies (C2) on Repetitive, with (C1) applied. No placement chosen with the robot check causes a motion failure. Without the robot check, motion failures end the episodes early, and training with the check reaches a higher U than checking only at evaluation. V. C ONCLUSION 
+
+We presented DARL-Pack for online 3D-BPP in robotic palletizing. The stability and robot checks build on the condi-tions themselves and are specialized to palletizing. The policy relates each candidate to the packed boxes, the free space and the faces that touch or lie below the candidate. DARL-Pack had the highest volume utilization on average over four datasets, and its placements caused no collapse or motion failure in simulation. A limitation is that boxes are only placed on top of the stack and the stability check assumes rigid boxes of uniform density. Future work extends DARL-Pack to deformable boxes and to semi-online packing. REFERENCES 
+
+[1] S. Martello, D. Pisinger, and D. Vigo, “The three-dimensional bin packing problem,” Oper. Res. , vol. 48, no. 2, pp. 256–267, 2000. [2] H. Zhao, Q. She, C. Zhu, Y. Yang, and K. Xu, “Online 3D bin packing with constrained deep reinforcement learning,” in Proc. of AAAI Conf. on Artif. Intell. , 2021. [3] J. Chung, B. Jeon, and J.-H. Seo, “PalletFit: Stability-aware online 3-D bin packing via Transformer-based reinforcement learning,” IEEE Trans. on Autom. Sci. Eng. , vol. 23, pp. 18 317–18 330, 2026. [4] H. Xiong, C. Guo, J. Peng, K. Ding, W. Chen, X. Qiu, L. Bai, and J. Xu, “GOPT: Generalizable online 3D bin packing via Transformer-based deep reinforcement learning,” IEEE Robot. Autom. Lett. , vol. 9, no. 11, pp. 10 335–10 342, 2024. [5] H. Zhao, Y. Yu, and K. Xu, “Learning efficient online 3D bin packing on packing configuration trees,” in Proc. of Int. Conf. on Learn. Represent. , 2022. [6] H. Zhao, C. Zhu, X. Xu, H. Huang, and K. Xu, “Learning practically feasible policies for online 3D bin packing,” 
+
+Sci. China Inf. Sci. , vol. 65, no. 1, p. 112105, 2022. [7] Z. Gao and N. Y. Chong, “Stability ensured deep rein-forcement learning for online bin packing,” in Proc. of Int. Conf. on Ubiquitous Robots , 2025. [8] P. G. Mazur, F. C. Gamer, A. G. Ramos, and D. Schoder, “Standing on a common ground: a comparison of static stability approaches for pallet loading,” Int. Trans. on Oper. Res. , vol. 34, no. 1, pp. 501–527, 2027. [9] F. Wang and K. Hauser, “Stable bin packing of non-convex 3D objects with a robot manipulator,” in Proc. of IEEE Int. Conf. on Robot. Autom. , 2019. [10] W. Zhu, Y. Fu, and Y. Zhou, “3D dynamic heterogeneous robotic palletization problem,” Eur. J. of Oper. Res. , vol. 316, no. 2, pp. 584–596, 2024. [11] H. Yin, C. Zhang, F. Chen, and H. He, “Learning three-dimensional bin packing with adjustable-order semi-online setting,” in Proc. of IEEE Int. Conf. on Robot. Autom. , 2025. [12] H. Zhao, J. Xu, K. Yu, R. Hu, C. Zhu, B. Du, and K. Xu, “Deliberate planning of 3D bin packing on packing configuration trees,” Int. J. of Robot. Res. , vol. 45, no. 8, pp. 1195–1216, 2026. [13] L. Zhang, H. Wu, L. Zhang, R. Liu, H. Wang, C. Li, D. Zhang, Y. Liu, and T. He, “CoPack: Collaborate simulation and reality for robot packing learning in real-world and physical engine,” in Proc. of ACM SIGKDD Conf. on Knowl. Discov. Data Min. , 2026. [14] H. Xiong, K. Ding, W. Ding, X. Qiu, K. Janschek, and J. Xu, “Enhancing robotics online 3D bin packing: A comparative study of conventional heuristic and deep reinforcement learning approaches,” in Proc. of IEEE Int. Conf. on Autom. Sci. Eng. , 2024. [15] L. de Azevedo Oliveira, V. L. de Lima, T. A. de Queiroz, and F. K. Miyazawa, “The container loading problem with cargo stability: a study on support factors, mechan-ical equilibrium and grids,” Eng. Optim. , vol. 53, no. 7, pp. 1192–1211, 2021. [16] L. de Azevedo Oliveira, V. L. de Lima, T. A. de Queiroz, and F. K. Miyazawa, “Comparing a static equilibrium based method with the support factor for horizontal cargo stability in the container loading problem,” Pesqui. Oper. ,vol. 41, p. e240379, 2021. [17] Q. Huangfu and J. A. J. Hall, “Parallelizing the dual revised simplex method,” Math. Program. Comput. ,vol. 10, no. 1, pp. 119–142, 2018. [18] K. Karabulut and M. M. ˙ Inceo˘ glu, “A hybrid genetic algorithm for packing in 3D with deepest bottom left with fill method,” in Proc. of Int. Conf. on Adv. Inf. Syst. ,2004. [19] J. Xu, M. Gong, H. Zhang, H. Huang, and R. Hu, “Neural packing: from visual sensing to reinforcement learning,” 
+
+ACM Trans. on Graph. , vol. 42, no. 6, pp. 269:1–269:11, 2023. [20] Y. Pan, Y. Chen, and F. Lin, “Adjustable robust rein-forcement learning for online 3D bin packing,” in Proc. of Adv. Neural Inf. Process. Syst. , 2023. [21] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin, “Attention is all you need,” in Proc. of Adv. Neural Inf. Process. Syst. , 2017. [22] X. Wang, G. Doretto, T. Sebastian, J. Rittscher, and P. Tu, “Shape and appearance context modeling,” in Proc. of IEEE Int. Conf. on Comput. Vis. , 2007. [23] Y. N. Dauphin, A. Fan, M. Auli, and D. Grangier, “Language modeling with gated convolutional networks,” in Proc. of Int. Conf. on Mach. Learn. , 2017. [24] N. Shazeer, “GLU variants improve Transformer,” arXiv preprint arXiv:2002.05202 , 2020. [25] M. Zaheer, S. Kottur, S. Ravanbakhsh, B. P´ oczos, R. Salakhutdinov, and A. J. Smola, “Deep sets,” in Proc. of Adv. Neural Inf. Process. Syst. , 2017. [26] Z. Wang, H. Zhao, J. Xu, S. Zhang, R. Hu, C. Zhu, Z. Zeng, W. Zhu, Z. Xiong, H. Yu, and K. Xu, “RoboBPP: Benchmarking robotic online bin pack-ing with physics-based simulation,” arXiv preprint arXiv:2512.04415 , 2025. [27] J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov, “Proximal policy optimization algorithms,” 
+
+arXiv preprint arXiv:1707.06347 , 2017. [28] J. Schulman, P. Moritz, S. Levine, M. Jordan, and P. Abbeel, “High-dimensional continuous control using generalized advantage estimation,” in Proc. of Int. Conf. on Learn. Represent. , 2016.

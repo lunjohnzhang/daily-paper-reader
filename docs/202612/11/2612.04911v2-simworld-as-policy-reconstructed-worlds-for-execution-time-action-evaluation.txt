@@ -1,0 +1,413 @@
+Title: SimWorld as Policy: Reconstructed Worlds for Execution-Time Action Evaluation
+
+URL Source: https://arxiv.org/pdf/2612.04911v2
+
+Published Time: Tue, 08 Dec 2026 05:51:35 GMT
+
+Number of Pages: 19
+
+Markdown Content:
+C100M55 C80Y100 K100 MXI-SimWolrd: Simulation World as Policy 
+
+Libo Long , Rui Hu , Dejie Yang †, Xibo Ding , Youyin Wang , Changxin He , Hongyi Yang ,
+
+Yihan Xu , Yicheng Sun , Chenhao Wang , Jianhua Xu , Lin Ma *, Chao Yang *
+
+1011.ai Robot policies can propose plausible actions whose physical consequences remain uncertain until contact occurs. We present SimWorld as Policy, a framework that evaluates action alternatives in a reconstructed world before execution. RGB-D observations provide task-relevant geometry and collision models for an interactive scene, in which bounded perturbations of a policy proposal are evaluated in parallel. The system selects a candidate using task progress and interaction stability, executes a short prefix, and realigns the scene from fresh observations. This loop adds physical action search to a frozen policy without updating its weights. MXI SimWorld v0 Preview ranks first overall on the RoboColiseum leaderboard with a score of 93.45, leading Instruction Following and Spatial Reasoning. In our RoboTwin evaluation, it succeeds in 744 of 750 cases (99.20%) across 50 tasks, with 48 tasks at 100%. In two matched RoboDojo tower-building cases, simulation-guided continuations complete tasks on which the nominal continuations of the frozen policy fail, and reconstruction ablations show that preserving task-relevant geometry improves simulated holding stability. 
+
+Code: https://github.com/MXITeam/SimWorld 
+
+Project Page: https://mxiteam.github.io/simworld/ 
+
+# 1 Introduction 
+
+Vision-language-action policies and foundation-model agents connect visual observations and language instructions to robot actions. GPT-as-Policy studies direct control and coordination with learned policies [23], while RoboICL uses demonstrations and interaction feedback to guide subsequent decisions [17]. These capabilities broaden the tasks that robots can attempt, but reliable execution also requires anticipating how an action will change the physical scene. An action’s outcome depends on the interactions it induces. Small changes in contact location, approach direction, or release timing can alter object motion even when the intended goal remains unchanged. Obser-vations and past experience constrain these outcomes, but comparing alternative actions requires reasoning about consequences that have not yet been observed. Testing every alternative in the execution environment incurs recovery costs and may disturb the state needed for subsequent actions. This motivates a mechanism for evaluating physical consequences before committing to an action. Reconstructed simulation offers such a mechanism. SIMPACT uses RGB-D reconstruction and simulated outcomes to refine action proposals [18], and Agentic RSR combines workspace reconstruction with policy development, simulation retries, and execution-time recovery [14]. Building on these approaches, we study action selection around an existing policy: given its proposed motion, can physical trials in a reconstructed 
+
+> *Corresponding authors: Lin Ma ( forest@1011ai.cn ) and Chao Yang ( yangchao@1011ai.cn ).
+> †Project leader: Dejie Yang.
+
+1arXiv:2612.04911v2 [cs.RO] 7 Dec 2026 Copy state   
+
+> W2-1 W2-2 W2-3
+
+Stage 1: RGB-D to an interactive world Stage 2: Physical trials before execution          
+
+> RGB-D observation Object geometry
+> Geometry recovery
+> Object parsing
+> 𝐀 𝐀
+> Estimated poses
+> ……
+> Collision assets
+> …
+> Scene assembly Reconstructed world
+> W2 state
+> Camera calibration (intrinsic & extrinsic) Robot state +Physical priors (support, contact, friction)
+> VLA / Agent
+> Action proposal
+> VLA Agent
+> Original action
+
++
+
+> Offsets
+> Parallel W2 rollouts
+> Same initial state: W2
+> Evaluate & select
+> Stability Progress
+> Selected action
+> Execute prefix
+> W1 execution
+> New RGB-D + robot state
+
+Figure 1 Reconstruction and physical search form a modular policy. Stage 1: RGB-D observations yield object geometry, collision assets, and estimated poses, which are assembled with the robot state and physical priors into the W2 state. Stage 2: a VLA policy or agent supplies an action proposal, and bounded offsets produce candidates that parallel W2 rollouts evaluate from the same initial state. The prefix of the selected action is executed in W1, and new RGB-D observations and robot state start the next round. 
+
+scene identify a better local alternative without updating the policy’s weights? This formulation separates the source of an action proposal from the physical evaluation used to decide what to execute. We present SimWorld as Policy , a framework for execution-time action search in reconstructed worlds (Figure 1). A VLA policy or agent supplies an executable proposal, and bounded perturbations generate nearby candidates. Independent simulation instances evaluate these candidates from the same reconstructed initial state, allowing their physical consequences to be compared before execution. The system selects a candidate according to task progress and interaction stability, then executes a short prefix in the execution environment, denoted W1. The reconstructed trial environment, denoted W2, supplies the interaction evidence for this decision. The usefulness of this search depends on both the reconstructed scene and its alignment with execution. RGB-D observations provide task-relevant geometry, object poses, and collision models, including movable objects whose response can affect the proposed interaction. Physical rollouts expose contact and post-action motion that influence candidate selection. After the selected prefix is executed, fresh observations update the reconstructed state before the next search. This repeated alignment makes each decision depend on the observed consequences of the preceding action. Our implementation applies this loop to frozen VPP2 proposals [8]. We evaluate the framework on system-level benchmarks and through studies of its components. MXI SimWorld v0 Preview ranks first overall on the RoboColiseum leaderboard with a score of 93.45, 3.21 points ahead of the next entry, and reaches 99.20% success across 50 RoboTwin tasks, with 48 tasks at 100%. Matched RoboDojo continuations show that simulation-guided action selection changes execution outcomes around a frozen policy. Reconstruction ablations and a controlled placement study analyze the geometry and physical checks behind those decisions. 2Our contributions are as follows: • An execution-time action-search framework that couples existing policy proposals with bounded perturbations and parallel physical evaluation. • An RGB-D-to-control pipeline connecting interactive scene reconstruction, candidate selection, short-prefix execution, and observation-based realignment. • An empirical study linking system-level benchmark performance to matched execution interventions and analyses of reconstruction and action selection. 
+
+# 2 Related Work 
+
+Foundation-model policies and interaction feedback. OpenVLA and π0 learn visuomotor control from diverse robot demonstrations [1, 13], while Code as Policies expresses robot behavior through generated programs [16]. GPT-as-Policy and the broader embodied-policy study examine direct numerical control and coordination with learned policies [7, 23]. Structured interfaces also support action generation: VoxPoser uses composable 3D value maps with model-based planning, and ReKep optimizes relational keypoint constraints [11, 12]. These approaches provide different mechanisms for converting a task and observation into executable actions. Experience can further inform these decisions. Inner Monologue incorporates environmental feedback into language-based planning [10]; ICRT conditions control on sensorimotor demonstrations [6]; and RoboICL organizes demonstrations and online experience for a frozen general-purpose model [17]. Reflective VLA explicitly conditions actions on observed action consequences [15]. PEAR instead supports reinforcement-learning post-training of reasoning models through simulated robot interaction [24]. Our framework accepts an existing policy’s proposal and supplements its observations and experience with physical trials of alternative actions before execution, while keeping the proposal policy’s weights fixed. 
+
+Interactive scene reconstruction for manipulation. Reconstructed environments support both policy learning and evaluation. RoboTwin generates digital twins and demonstrations [19], while Re 3Sim combines scene reconstruction and neural rendering for simulation-based data collection [9]. ACDC generates digital cousins that preserve geometric and semantic affordances across scene variations [4]. Recent systems make the inter-action requirements more explicit: TwinAligner combines visual alignment with dynamics identification [5], and RoboSnap separates collision-aware foreground assets from the visual background [26]. SimFoundry constructs editable simulation scenes from video for policy learning and evaluation [21]. Agentic Real2Sim converts recorded robot–object interactions into simulatable episodes by recovering geometry, states, and physical properties [2]. These works establish that usable reconstruction involves both appearance and interaction. We use RGB-D reconstruction to supply the contact geometry, object poses, and movable supports needed to compare actions in the current scene, and we evaluate the resulting representation through simulated interactions and subsequent execution outcomes. 
+
+Simulation-guided planning and execution-time action search. Sampling-based predictive control evaluates alternative controls through parallel rollouts, as exemplified by MPPI [25]. Prompting with the Future connects this planning setting to language-conditioned manipulation: interactive digital twins predict candidate outcomes, which a VLM evaluates from rendered future observations [20]. SIMPACT uses reconstructed simulations for VLM-informed action proposals and iterative refinement, and also studies replanning from execution feedback [18]. Agentic RSR combines workspace reconstruction with staged development of programmatic policies, simulation retries, and execution-time recovery [14]. 3Our formulation builds on simulation-assisted planning by placing a local action search around a fixed proposal policy. In our implementation, frozen VPP2 [8] supplies commands whose bounded perturbations are evaluated from the same reconstructed initial state. Physical task progress and stability determine selection; the robot executes a short prefix and fresh observations realign the next search. This design separates proposal generation from physical evaluation and supports matched comparisons between nominal and simulation-selected continuations. 
+
+# 3 Reconstructed Worlds for Action Evaluation 
+
+SimWorld selects actions by evaluating local alternatives in reconstructed physical environments (Figure 1). At decision round t, it receives a task g, calibrated RGB-D observations ot = ( It, D t), and robot state qt.A fixed policy supplies a nominal command sequence, and the framework returns a selected prefix for the execution environment W1 . Reconstructed trial environments W2 evaluate the alternatives before execution. We instantiate the proposal interface with frozen VPP2 [8]. 
+
+3.1 RGB-D reconstruction of an interactive world 
+
+Geometry recovery. Physical trials require metric geometry in the robot’s coordinate frame. Calibrated depth is back-projected into this frame and fused across available views to obtain object-associated point sets. After estimating the support plane, workspace, color, and connectivity filters separate the task objects. Reconstruction takes only RGB-D observations and the known robot model as input; the camera conversion and numerical settings are given in Section A. 
+
+Collision assets. Each retained point component is converted into a convex collision mesh. Unobserved undersides are completed by projection onto the support plane, an assumption suited to objects that initially rest on the table. Mesh vertices are stored in object-local coordinates, separately from the estimated object poses. This representation allows new observations to update the scene configuration while reusing the recovered assets. Known robot geometry identifies robot surfaces when these must be excluded from the object point sets. 
+
+World assembly. The trial world is represented by Wt = ( G, ˆXt, q t, θ phys ), where G contains scene geometry, 
+
+ˆXt contains estimated object poses, and θphys specifies physical and solver parameters. Known robot and table assets provide the kinematics and static structure. Task objects and supporting objects remain movable so that trials can expose contact-induced displacement. Scene membership is specified by the task, and mass and friction are fixed priors. Observation-based pose updates maintain this world during execution. 
+
+3.2 Action proposals and bounded alternatives 
+
+The proposal interface supplies a nominal chunk A(0)  
+
+> t
+
+= ( a(0)  
+
+> t, 0
+
+, . . . , a (0) 
+
+> t,H −1
+
+) of H timed end-effector pose and gripper commands. The proposal policy remains fixed during search. For the selected hand, let x(0)  
+
+> t,j
+
+be its commanded Cartesian position at control j. A finite offset set ∆ = {δk}N −1 
+
+> k=0
+
+, with δ0 = 0 , defines candidates through 
+
+x(k) 
+
+> t,j
+
+= x(0)  
+
+> t,j
+
++ αj δk, αj = min 
+
+
+
+1, j + 1 
+
+r
+
+
+
+, (1) where r is the ramp length. Offsets are expressed in the command frame; orientations, gripper commands, and the other hand’s commands remain unchanged. 4The ramp spreads the position correction over multiple controls. Candidate motions can therefore shift an approach or lift a withdrawal while preserving the proposal’s action timing. Including the zero offset keeps the original policy command as a reference and fallback. The offset menu and ramp length are fixed before evaluation; their values appear in Section A. 
+
+3.3 Parallel physical trials and selection 
+
+Independent trial instances start from the same reconstructed world and robot state. Each executes a candidate through the robot controller and contact solver, producing a trajectory τ (k) 
+
+> t
+
+= Rollout( Wt, A (k) 
+
+> t
+
+). Object motion follows contact physics throughout the trial. If the proposal predicts release, the rollout appends an upward withdrawal and a settling interval, which exposes delayed motion and support loss after the commanded placement. The appended controls are used only for evaluation. The placement selector measures horizontal alignment error exy , signed support gap ez , final and peak displacement of supporting objects d and dmax , target speed v, and IK-failure count nIK . A validity indicator 
+
+Vk tests placement, support preservation, feasibility, and the active object’s orientation requirement. With fixed nonnegative weights w and validity bonus β, the score is 
+
+ϕk = ( exy , |ez |, d, d max , v, n IK , ∥δk∥2),Jk = βV k − w⊤ϕk. (2) The terms penalize inaccurate placement, transient and final support disturbance, residual motion, infeasible control, and unnecessary deviation from the proposal. Weights and validity thresholds are given in Section A. Let Vt = {k : Vk = 1 }, and, when this set is nonempty, let ¯k maximize Jk over it, breaking ties by candidate index. The selector uses 
+
+kt =
+
+(¯k, Vt̸ = ∅, release predicted , J ¯k ≥ J0 + η, 
+
+0, otherwise , (3) where η > 0 is a fixed improvement margin. Requiring a simulated release prevents a partial approach from being accepted as a successful placement. Without a valid improvement, execution keeps the nominal proposal. 
+
+3.4 Prefix execution and observation-based realignment 
+
+W1 executes the first L ≤ H commands of A(kt) 
+
+> t
+
+and then acquires new RGB-D observations and robot state. The W2 prediction at the end of the executed prefix initializes the next pose estimate. Incremental tracking associates at most one object with each closed gripper, uses observed hand motion as a pose prior, and corrects object and support poses using visible RGB-D surfaces. Before another search, a visible-depth agreement check compares the reconstructed scene with the current observation. Search also requires an eligible object near a closed gripper; otherwise the nominal prefix is executed. Each accepted correction therefore uses trials aligned to the latest observation. Prefix lengths, the search activation point, and alignment thresholds are given in Section A. 
+
+# 4 Experiments 
+
+We evaluate system-level task performance (Section 4.2), the effect of W2 action selection on execution (Section 4.3), and the contact behavior of reconstructed assets (Section 4.4), and then analyze failure modes (Section 4.5). Protocol details and additional results appear in the appendix. 54.1 Experimental setup 
+
+Benchmarks and tasks. RoboColiseum [22] evaluates Instruction Following, Spatial Reasoning, General Manipulation, and Robustness; we report the leaderboard as of November 10, 2026, where our system is listed as MXI SimWorld v0 Preview. On RoboTwin [19], we evaluate 50 tasks with 15 cases per task. RoboDojo [3] supplies the tower-building and key-insertion tasks used in the component studies, and 96 procedural stacking layouts isolate action selection under controlled physical variation. 
+
+Implementation. W2 reconstruction uses RGB-D observations, camera calibration, and known robot geom-etry and state; it does not use object CAD models or ground-truth object poses. In the tower study, object geometry is initialized from earlier observations of the same layout and poses are updated from current RGB-D. W1 and W2 both execute ordinary robot commands through contact physics. The controlled stacking study uses procedural layouts with a fixed cube reconstruction obtained from synthetic depth, which isolates selection from online state estimation. Section A specifies the reconstruction and controller settings. 
+
+Baselines. The tower comparison keeps VPP2 [8] frozen and contrasts its nominal proposals with W2-selected local alternatives. The 96-layout study compares five selectors on identical command pools: first-candidate execution, geometric selection, conservative geometric selection, nominal W2 screening, which repeats each candidate twice, and robust W2 screening, which evaluates each candidate under two fixed physical and pose hypotheses. The reconstruction ablation compares three RGB-D asset variants under the same holding commands. 
+
+Metrics. RoboColiseum reports task scores, which we scale to 0–100; the overall score is the mean of the four track scores. RoboDojo studies use the benchmark’s task score and terminal success. Controlled stacking success requires acquisition, stable support, release, withdrawal, and preservation of the lower supports. Each selected command is executed three times, and paired 95% intervals come from 10,000 layer-stratified bootstrap resamples of layouts. RoboTwin success is the fraction of successful cases. 
+
+4.2 Benchmark results 
+
+RoboColiseum. SimWorld ranks first overall at 93.45, ahead of FF Omnimind at 90.24 and PyRUA-Lean at 82.76, a lead of 3.21 points over the second-ranked entry (Table 1). It also ranks first in Instruction Following and Spatial Reasoning, with scores of 99.65 and 99.79. General Manipulation is the most difficult track: SimWorld scores 76.22 and ranks second, 0.41 points behind HexaShell. In Robustness, it ranks third at 98.14. Because manipulation is the hardest track, the following sections examine physical interaction directly. 
+
+RoboTwin. SimWorld succeeds in 744 of 750 cases (99.20%) and reaches 100% on 48 of the 50 tasks (Table 2). Fully solved tasks include two- and three-block stacking, two- and three-bowl stacking, object handovers, and articulated-object manipulation. The two remaining tasks are cup hanging at 13/15 and bottle-to-bin placement at 11/15. Per-task results appear in Section C.1. 
+
+4.3 Effect of W2 action selection 
+
+Matched continuations. W2-guided continuations complete two tower-building cases, both on development layouts, in which the nominal continuations fail (Table 3 and Fig. 2). Each pair branches from the same state at control 600: robot positions, velocities, proprioception, and the three depth images are identical, and the regenerated VPP2 proposals agree numerically. VPP2 proposes 32 controls, W2 evaluates nine local alternatives, and W1 executes at most 24 controls before observing again. The nominal condition keeps the original proposal at the first intervention and then continues with the same policy on its own observations. 6Table 1 SimWorld ranks first overall on RoboColiseum. Top ten entries by overall score as of November 10, 2026. Scores are out of 100; bold marks the best displayed score in each column. HexaShell, which leads Robustness and General Manipulation, is outside the overall top ten. Instr., Robust., and Manip. abbreviate the track names. 
+
+Method Overall 
+
+↑
+
+Instr. 
+
+↑
+
+Spatial 
+
+↑
+
+Robust. 
+
+↑
+
+Manip. 
+
+↑
+
+SimWorld (ours) 93.45 99.65 99.79 98.14 76.22 
+
+FF Omnimind 90.24 98.61 98.54 98.51 65.28 PyRUA-Lean 82.76 99.25 97.92 84.92 48.97 GO-3 Nano Preview 78.82 89.10 74.62 82.78 68.80 Prime-0 77.54 89.61 67.91 86.53 66.13 HiDream-O1-Embodied 76.92 89.13 74.37 79.78 64.42 Claude Opus 5.5 76.28 96.60 82.50 79.30 46.70 GPT-6 Astra 75.99 99.35 78.33 80.42 45.86 GPT-6.1 Sol 70.90 95.50 77.71 70.40 40.01 DM0.5 70.76 84.44 61.46 73.44 63.70 
+
+Table 2 SimWorld reaches 100% success on 48 of 50 RoboTwin tasks. Each task is evaluated on 15 cases. 
+
+Task group Tasks Successes / cases Success (%) 
+
+Tasks with all cases successful 48 720/720 100.00 Hang cup 1 13/15 86.67 Place bottle in trash bin 1 11/15 73.33 
+
+All tasks 50 744/750 99.20 Table 3 Local action search rescues two matched continuations. One RoboDojo episode per condition on each of two development layouts. Scores are the benchmark’s task scores. Layout Nominal score W2 score W2 rollouts Changed chunks 23 30 (failure) 100 (success) 36 135 30 (failure) 100 (success) 36 2
+
+In layout 23, the selected correction combines an 8 mm negative-x offset with an 18 mm lift. Layout 35 first uses a 25 mm lift and later a 10 mm horizontal correction. These changes preserve the supporting structure during withdrawal. The W2-guided runs complete the task at controls 716 and 711, respectively, while both nominal continuations reach the 1050-action limit without completing it. Layout 23 begins with fresh policy execution, whereas layout 35 replays a recorded 576-command prefix before resuming VPP2. Section C.2 gives the full protocol. 
+
+Fresh episodes. On ten further layouts run from scratch, W2 raises the task score of layout 28 from 10 to 100 and matches the nominal score on four others; the remaining five W2 episodes stop on the state-estimation errors analyzed in Section 4.5. The full table is in Section C.2. 7Nominal withdrawal W2-selected withdrawal W2 native completion Figure 2 The selected withdrawal preserves the supporting board. The first two columns compare W1 frames of the nominal and W2-selected continuations at the same control step. The last column shows each W2-guided run at successful termination. Both nominal continuations fail at the 1050-action limit. (a) Stable-stack execution   
+
+> First candidate Geometry / duration Conservative geometry Nominal W2 Robust W2 050 100
+
+(b) Paired difference to conservative           
+
+> -20 -15 -10 -5 0592.4% -7.6 100.0% +0.0 100.0% +0.0 100.0% +0.0 100.0% +0.0
+
+Figure 3 W2 and geometric selectors reach the success ceiling on 96 layouts. Left: stable-stack success, with three executions per selected command. Right: paired differences relative to conservative geometry, with 95% intervals over layouts. 
+
+Controlled selection. The 96-layout study uses six command candidates per layout, balanced between second- and third-layer placement. Nine of the 576 candidates fail inverse kinematics before physical evaluation. Selections are fixed before reference execution, which varies mass, friction, and initial position. Both W2 selectors succeed in all 288 selected-command executions, compared with 266/288 for first-candidate execution, a paired gain of 7.64 points with a 95% interval of [3 .13 , 12 .85] . Geometric and conservative geometric selection also reach 288/288 on this menu (Figure 3). The ceiling follows from candidate coverage: every layout contains a command that succeeds in all three reference executions. Both W2 variants choose the fast compensated vertical command throughout, while 8Table 4 Preserving disconnected key parts improves W2 holding consistency. Each variant executes 18 trials: three grip commands, three motions, and two repeats. A trial passes when position and rotation errors stay within 3 mm and 5◦ throughout all 96 controls, without IK failure. Errors are measured against the expected rigidly held transform. Reconstruction 
+
+W2 hold passes Median maximum position error (mm) 
+
+Original RGB-D fusion 0/18 63.58 Robot-filtered, largest component 0/18 83.90 Robot-filtered, retained components 12/18 0.61 (a) Visible-point p95 error (mm) (b) W2 hold passes / 18 trials 
+
+> 010 20 30 40 0612 18 36.51 Largest part 5.22 Retained parts 0/18 Original 0/18 Largest part 12/18 Retained parts
+
+Figure 4 Retaining disconnected components improves geometry and holding. Left: 95th-percentile point-to-mesh error on a held-out frame for the two filtered models. Right: W2 hold passes out of 18 trials per model. 
+
+conservative geometry generally selects slower vertical commands. Across all 1,701 reference executions, 94 fail; robust W2 rejects 72 of these failures and accepts 22. Selector comparisons, prediction errors, and repeat variability are detailed in Section C.4. 
+
+4.4 Reconstruction and contact consistency 
+
+Asset ablation. Retaining task-relevant geometry improves simulated holding stability (Table 4). The initial RGB-D key reconstruction includes gripper surfaces and loses part of the shaft. Filtering points near the known robot surface removes this contamination, but keeping only the largest remaining component also removes useful key geometry. Retaining substantial disconnected components preserves both head and shaft. The filtered models use four observations preceding the evaluation frame. Each asset undergoes 18 trials covering three grip commands, three motions, and two repeats; a trial passes when position and rotation errors stay within 3 mm and 5◦ throughout 96 controls, with no IK failure. 
+
+Visible geometry and physical response. The retained-component variant passes 12/18 holding trials, com-pared with 0/18 for either alternative. Its median maximum position error falls to 0.61 mm, and the remaining six failures exceed the rotation threshold. On held-out visible-target points, its 95th-percentile point-to-mesh distance is 5.22 mm, compared with 36.51 mm for the largest-component model (Figure 4). 
+
+Key insertion. Key insertion on RoboDojo remains unsolved. Eight runs with the original reconstruction and four with the refined key all finish at task score 15 without insertion. In the refined runs, every 12-command segment is selected after testing nine candidates under three fixed W2 state hypotheses, 1,404 rollouts in 9total. The reconstructed lock fills poorly observed interior space, so the contact model of the keyway stays inaccurate regardless of key quality. Section C.3 describes the insertion primitives and execution limits. 
+
+4.5 Failure analysis 
+
+State and model failures. The ten-layout batch exposes two state-estimation failure modes: three object-role conflicts assign one reconstructed component to two upper objects, and two depth-check errors occur when an occluded view has no visible rendered pixels. In addition, a late-stage local search cannot recover a tower whose earlier construction has already failed. The insertion results show a different failure mode: with an incomplete contact model, search repeatedly favors ineffective commands. 
+
+Selection and execution. In the controlled study, robust W2 selects a successful command in every layout with a prediction accuracy of 94.65%. Since 94.47% of reference executions succeed, failure recall, at 76.6%, is the more informative measure. Reference outcomes also disagree across repeats for 35 of 567 commands. Candidate coverage, contact fidelity, state alignment, and execution variability thus each bound the benefit of physical search. 
+
+# 5 Limitations 
+
+Action search in the current system is local. Candidates are bounded offsets around a frozen VPP2 proposal, scored with task-specific geometric terms, and search activates late in the episode, so it cannot repair failures from earlier construction stages. The matched recoveries cover two development layouts, and state estimation still fails on some fresh episodes through object-role conflicts and occluded depth views; a broader evaluation requires more robust tracking. Reconstruction recovers visible surfaces. Poorly observed cavities, such as the lock interior, are filled, which leaves key insertion unsolved. Physical parameters are fixed priors that are not identified from interaction, and on placement menus where geometric rules already find a reliable command, physical screening adds no further success. The benchmark results reflect the complete system and do not separate the contributions of individual modules. Finally, the prototype is not optimized for latency, and real-robot transfer has not been evaluated. System identification, cavity-aware reconstruction, faster parallel search, a matched comparison with reflection-only agents, and real-robot evaluation are directions for future work. 
+
+# 6 Conclusion 
+
+SimWorld as Policy connects RGB-D reconstruction with execution-time action search around an existing policy. Physical trials compare bounded alternatives, and execution of a selected prefix supplies fresh observations for the next search. The system ranks first overall on RoboColiseum and reaches 99.20% success on RoboTwin, and matched continuations show that physical search can recover executions on which the frozen policy fails. Reconstruction and selection studies identify when contact geometry matters and when geometric rules suffice. 10 References 
+
+[1] Kevin Black, Noah Brown, Danny Driess, Adnan Esmail, Michael Equi, Chelsea Finn, Niccolo Fusai, Lachy Groom, Karol Hausman, Brian Ichter, Szymon Jakubczak, Tim Jones, Liyiming Ke, Sergey Levine, Adrian Li-Bell, Mohith Mothukuri, Suraj Nair, Karl Pertsch, Lucy Xiaoyang Shi, James Tanner, Quan Vuong, Anna Walling, Haohuan Wang, and Ury Zhilinsky. π0: A Vision-Language-Action Flow Model for General Robot Control. In Robotics: Science and Systems , 2025. https://arxiv.org/abs/2410.24164 .[2] Guanxiong Chen, Qianjun Xia, Jiawei Peng, Heng Zhang, Pengyu Jing, Bole Ma, Justin Qian, Yixian Cheng, Ziyi Jiao, Bingyang Zhou, Yiduo Qu, Luoxin Ye, Kaifeng Zhang, Kunyi Wang, Weijia Zeng, Yunuo Chen, Pengzhi Yang, Ziqiu Zeng, Siyuan Luo, Huamin Wang, Chao Liu, Alan Yuille, Fan Shi, Changxi Zheng, Yunzhu Li, Chenfanfu Jiang, and Peter Yichen Chen. Agentic Real2Sim: Physics-based World Modeling with Vision-Language Agents. arXiv:2607.19190, 2026. https://arxiv.org/abs/2607.19190v5 .[3] Tianxing Chen, Yue Chen, Zixuan Li, Junyuan Tang, et al. RoboDojo: A unified sim-and-real benchmark for comprehensive evaluation of generalist robot manipulation policies, 2026. URL 
+
+https://arxiv.org/abs/2607.04434 .[4] Tianyuan Dai, Josiah Wong, Yunfan Jiang, Chen Wang, Cem Gokmen, Ruohan Zhang, Jiajun Wu, and Li Fei-Fei. Automated Creation of Digital Cousins for Robust Policy Learning. arXiv:2410.07408, 2024. 
+
+https://arxiv.org/abs/2410.07408 .[5] Hongwei Fan, Hang Dai, Jiyao Zhang, Jinzhou Li, Qiyang Yan, Yujie Zhao, Mingju Gao, Jinghang Wu, Hao Tang, and Hao Dong. TwinAligner: Visual-Dynamic Alignment Empowers Physics-aware Real2Sim2Real for Robotic Manipulation. arXiv:2512.19390, 2025. https://arxiv.org/abs/2512.19390 .[6] Letian Fu, Huang Huang, Gaurav Datta, Lawrence Yunliang Chen, William Chung-Ho Panitch, Fangchen Liu, Hui Li, and Ken Goldberg. ICRT: In-Context Imitation Learning via Next-Token Prediction. In IEEE International Conference on Robotics and Automation , 2025. doi: 10.1109/ICRA55743.2025.11128272. 
+
+https://ieeexplore.ieee.org/abstract/document/11128272 .[7] Galbot Team. Systematically Exploring the Capabilities of GPT-6 Astra as Embodied Policies. arXiv:2609.38537, 2026. https://arxiv.org/abs/2609.38537 .[8] Yanjiang Guo, Haodong Yan, Zhide Zhong, Zhongru Zhang, Qingyuan Yang, Qingzhou Lu, Xiaoyu Chen, Yen-Jen Wang, Shuying Deng, Chenghan Yang, Puzhen Yuan, Chenxin Liu, Tun Ban, Xiang Zhu, Yichen Liu, Kun Feng, Haoang Li, and Jianyu Chen. Video prediction policy 2: Predict better, act better, 2026. URL 
+
+https://arxiv.org/abs/2610.10270 .[9] Xiaoshen Han, Junqiu Yu, Minghuan Liu, Yilun Chen, Xiaoyang Lyu, Yang Tian, Bolun Wang, Weinan Zhang, and Jiangmiao Pang. Re 3Sim: Generating High-Fidelity Simulation Data via 3D-Photorealistic Real-to-Sim for Robotic Manipulation. arXiv:2502.08645, 2025. https://arxiv.org/abs/2502.08645v4 .[10] Wenlong Huang, Fei Xia, Ted Xiao, Harris Chan, Jacky Liang, Pete Florence, Andy Zeng, Jonathan Tompson, Igor Mordatch, Yevgen Chebotar, Pierre Sermanet, Noah Brown, Tomas Jackson, Linda Luu, Sergey Levine, Karol Hausman, and Brian Ichter. Inner Monologue: Embodied Reasoning through Planning with Language Models. arXiv:2207.05608, 2022. https://arxiv.org/abs/2207.05608 .[11] Wenlong Huang, Chen Wang, Ruohan Zhang, Yunzhu Li, Jiajun Wu, and Li Fei-Fei. VoxPoser: Composable 3D Value Maps for Robotic Manipulation with Language Models. arXiv:2307.05973, 2023. 
+
+https://arxiv.org/abs/2307.05973 .[12] Wenlong Huang, Chen Wang, Yunzhu Li, Ruohan Zhang, and Li Fei-Fei. ReKep: Spatio-Temporal Reasoning of Relational Keypoint Constraints for Robotic Manipulation. arXiv:2409.01652, 2024. 
+
+https://arxiv.org/abs/2409.01652 .[13] Moo Jin Kim, Karl Pertsch, Siddharth Karamcheti, Ted Xiao, Ashwin Balakrishna, Suraj Nair, Rafael Rafailov, Ethan P Foster, Pannag R Sanketi, Quan Vuong, Thomas Kollar, Benjamin Burchfiel, Russ Tedrake, Dorsa Sadigh, Sergey Levine, Percy Liang, and Chelsea Finn. OpenVLA: An Open-Source Vision-Language-Action Model. In 
+
+11 Proceedings of The 8th Conference on Robot Learning , volume 270 of Proceedings of Machine Learning Research , pages 2679–2713, 2025. https://proceedings.mlr.press/v270/kim25c.html .[14] Yihan Li, Yating Feng, Shengjiu Sun, Jianing Chen, Hao Ren, Bowen Yang, Weisheng Xu, Qiwei Wu, Hui Cheng, and Renjing Xu. Agentic RSR: Real-to-Sim-to-Real through Scene Reconstruction and Execution-Grounded Robot Policies. arXiv:2610.10479v2, 2026. https://arxiv.org/abs/2610.10479 .[15] Qing Lian, Kent Yu, and Lei Zhang. Reflective VLA: In-Context Action Consequences Make VLAs Generalize. arXiv:2606.25215, 2026. https://arxiv.org/abs/2606.25215 .[16] Jacky Liang, Wenlong Huang, Fei Xia, Peng Xu, Karol Hausman, Brian Ichter, Pete Florence, and Andy Zeng. Code as Policies: Language Model Programs for Embodied Control. arXiv:2209.07753, 2022. 
+
+https://arxiv.org/abs/2209.07753 .[17] Fangcheng Liu, Yeqing Shen, Anda Cheng, Weishi Mi, Chao Tang, Chenyuan Liu, Yushun Xiang, Tingguang Li, Yong-Lu Li, and Yehui Tang. RoboICL: Embodied In-Context Learning with GPT-6 Astra. arXiv:2609.34261, 2026. https://arxiv.org/abs/2609.34261 .[18] Haowen Liu, Shaoxiong Yao, Haonan Chen, Jiawei Gao, Jiayuan Mao, Jia-Bin Huang, and Yilun Du. SIMPACT: Simulation-Enabled Action Planning using Vision-Language Models. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2026. arXiv:2512.05955v2. 
+
+https://arxiv.org/abs/2512.05955 .[19] Yao Mu, Tianxing Chen, Zanxin Chen, Shijia Peng, Zhiqian Lan, Zeyu Gao, Zhixuan Liang, Qiaojun Yu, Yude Zou, Mingkun Xu, Lunkai Lin, Zhiqiang Xie, Mingyu Ding, and Ping Luo. RoboTwin: Dual-Arm Robot Benchmark with Generative Digital Twins. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2025. https://arxiv.org/abs/2504.13059 .[20] Chuanruo Ning, Kuan Fang, and Wei-Chiu Ma. Prompting with the Future: Open-World Model Predictive Control with Interactive Digital Twins. In Robotics: Science and Systems , 2025. 
+
+https://prompting-with-the-future.github.io/ .[21] Nadun Ranawaka, Josiah Wong, Wei-Lin Pai, Wei-Teng Chu, Tianyuan Dai, Masoud Moghani, Hang Yin, Yunfan Jiang, Wesley Durbano, Brandon Huynh, Yu Fang, Danfei Xu, Ruohan Zhang, Li Fei-Fei, Linxi Fan, Bowen Wen, Ajay Mandlekar, and Yuke Zhu. SimFoundry: Modular and Automated Scene Generation for Policy Learning and Evaluation. arXiv:2606.28276, 2026. https://arxiv.org/abs/2606.28276v4 .[22] RoboColiseum. Official Public Leaderboard and Per-User Detail API, 2026. Leaderboard snapshot dated 10 November 2026. https://robocoliseum.ai/api/challenge/leaderboard/top5 .[23] Jiayi Su, Yixin Zheng, Mi Yan, Li Yi, Zhizheng Zhang, and He Wang. GPT 6 Astra as an Embodied Policy. Technical report and public repository, 2026. 
+
+https://github.com/anonymous-report-421/GPT-as-Policy .[24] Jiaming Tang, Zhuoyang Zhang, Junxian Guo, Fangzhou Zhao, Yilong Zhao, Zekai Li, Xingyang Li, Yuyang Zhao, Song Bian, Zhijian Liu, and Song Han. Training Reasoning Models in Simulation to Natively Use Real Robots. arXiv:2611.18562, 2026. https://arxiv.org/abs/2611.18562v2 .[25] Grady Williams, Andrew Aldrich, and Evangelos Theodorou. Model Predictive Path Integral Control using Covariance Variable Importance Sampling. arXiv:1509.01149, 2015. 
+
+https://arxiv.org/abs/1509.01149 .[26] Shujie Zhang, Jingkun Yi, Weipeng Zhong, Zirui Zhou, Yangkun Zhu, Hanqing Wang, Xudong Xu, Weinan Zhang, and Chunhua Shen. RoboSnap: One-Shot Real-to-Sim Scene Generation for Generalizable Robot Learning and Evaluation. arXiv:2607.06699, 2026. https://arxiv.org/abs/2607.06699v2 .
+
+# AI Assistance 
+
+AI tools assisted with literature retrieval, writing, LaTeX preparation, and figure-generation code. 12 A Implementation Details 
+
+The policy wrapper used on RoboDojo and the procedural stacking study share reconstruction and physical trials but use different selectors, which we describe in turn. 
+
+A.1 Tower-building implementation 
+
+For depth pixel u, camera intrinsics K, and camera-to-robot transform Trc , the geometry mapping is 
+
+˜pr = Trc 
+
+Dt(u)K−1 ˜u
+
+1
+
+
+
+. (4) Tildes denote homogeneous coordinates; the stored camera convention is converted before applying this mapping. The initial object geometry comes from earlier RGB-D observations of the same layout, followed by current pose updates. Trial initialization uses estimated object poses and the current robot articulation state. During W1 and W2 trajectories, ordinary robot commands and contact physics determine all object motion. The prototype activates search at control 576. It constructs eight convex objects from the observed tabletop scene. Multiview points are voxel-fused at 1 mm; components use a 6 mm neighborhood and retain at least 250 points. Unknown undersides are completed by vertical projection onto the observed support plane before taking a convex hull. The nominal VPP2 proposal contains 32 controls. The nine offsets, in millimeters, are (0 , 0, 0) , (10 , 0, 0) ,
+
+(−10 , 0, 0) , (0 , 10 , 0) , (0 , −10 , 0) , (0 , 0, 12) , (0 , 0, 25) , (8 , 0, 18) , and (−8, 0, 18) . Each ramps in over six controls and affects the selected hand’s position. Gripper commands and the other hand follow the proposal. If the proposal predicts release, W2 appends a 12-control, 40 mm upward withdrawal and 125 settling ticks. W1 executes at most 24 selected controls before receiving a new observation. The alignment gate requires at least 90% of the evaluated visible head-camera pixels to agree within 5 mm. Search also requires an observed upper object near a closed gripper. For candidate k, define horizontal center error exy , signed support gap ez , target speed v, final lower-layer displacement d, peak lower-layer displacement dmax , IK-failure count nIK , and Cartesian offset δk. The score is 
+
+Jk = 100 1[valid k] − 1500 exy − 2000 |ez |− 1000 d − 1000 dmax − 100 v − 10 nIK − 0.05 ∥δk∥2, (5) with distances in meters and speed in meters per second. Validity requires exy < 25 mm, −6 ≤ ez < 18 mm, 
+
+v < 50 mm/s, d < 15 mm, dmax < 25 mm, and no IK failures. The tan top block additionally requires tilt below 8◦. The selector takes the highest-scoring valid candidate when release is predicted and its score exceeds the nominal score by at least one; otherwise it keeps the nominal proposal. 
+
+A.2 Procedural candidates and physical trials 
+
+A candidate A(k) = ( a(k)0 , . . . , a (k) 
+
+> Hk−1
+
+) consists of timed robot commands. Grasp references and inverse kinematics produce the controlled stacking candidates. The commands close the gripper, lift, transport, lower, release, and retreat, and objects move only through contact with the robot and each other. Different candidates vary the intended landing position, release height, lowering duration, and retreat direction. Each W2 rollout executes the complete command sequence with the robot controller and physical solver. The trial evaluator checks acquisition before lowering, support contact, relative placement, uprightness, release, hand withdrawal, final stability, and preservation of lower supports. A positive outcome requires all checks to pass. 13 A.3 Selection rule for the controlled study 
+
+Repeated contact simulation can disagree even for identical commands. For candidate k, let zkr ∈ { 0, 1}
+
+denote the success check in trial r. W2 screening accepts a candidate when both trials pass: 
+
+Apass = {k : zk1 = zk2 = 1 }. (6) Among accepted candidates, the selector minimizes command duration and then the candidate index. It abstains when no candidate passes. Nominal and robust W2 both use this rule, and all selections are made before reference outcomes are available. 
+
+Baselines. The first-candidate baseline selects the first available command from a seeded permutation. The geometric baseline minimizes a static score based on target overlap and, for third-layer placement, the combined upper-block center of mass relative to the bottom support. It breaks ties by command duration and then index. The conservative geometric baseline ranks the same candidates by static geometry, then prefers low release, high vertical withdrawal, and slower lowering. All baselines receive the same procedural layout as W2. 
+
+Physical hypotheses. Nominal and robust W2 use equal trial counts. Nominal W2 repeats its fixed mass, friction, and estimated initial poses. Robust W2 uses two specified alternatives: lighter supports with a heavier target and lower friction, and heavier supports with a lighter target and higher friction. Both include bounded initial-position perturbations. A candidate is accepted when the full command passes under both alternatives. 
+
+Reference execution. A separate reference run executes every valid candidate with shifted physical pa-rameters, so each selector is scored on its chosen command under common layout and repeat conditions. Exhaustive execution of all candidates also measures prediction errors and candidate coverage. 
+
+# B Controlled Selection Protocol 
+
+The controlled selection study uses a physics step of 1/120 s and commands at 30 Hz. Objects are placed during initialization; joint-position drives and contact physics determine all subsequent motion. 
+
+Layouts and candidates. The study fixes 96 layouts and six candidates per layout with seed 231196. The bottom block center is sampled from x ∈ [0 .615 , 0.675] m and y ∈ [−0.028 , 0.028] m. Third-layer middle-block offsets have uniformly sampled angle and magnitude from 6 to 22 mm. The reference parameters of each layout, namely its masses, friction, and three independent initial-position perturbations, are hidden from W2 and the selectors. Six families vary the command: centered low release with vertical withdrawal; a placement compensating 80% of the middle-block offset; low lateral withdrawal; high lateral withdrawal; an offset diagonal retreat; and a faster compensated vertical command. Low release clearance is 3 mm, high release clearance is 25– 38 mm, and the diagonal family uses 8 mm. Lateral displacements are 40–80 mm. Every command ends with clearance of 140 mm above its release pose and a hold. Lowering durations range from 8 to 34 command steps. Candidate order is seeded, and inverse-kinematics rejection occurs before physical evaluation. 
+
+Trials. All three blocks are movable in both W2 variants. Nominal trials use 100 g blocks and no initial pose perturbation; robust trials use the two hypotheses in Table 7. The reference changes parameters by layout and uses three pose realizations. Four environments run within each of six isolated worker processes. Robot positions and object states are initialized before each trial, and subsequent motion uses joint drives and contact physics. 14 Endpoints. The primary endpoint requires acquisition, support contact, height, uprightness, release, with-drawal, stability, and preserved lower supports. For third-layer placement, the middle center must remain within half the block width of the bottom center, with vertical separation within 7 mm. A secondary accurate-placement endpoint additionally applies a 22 mm horizontal tolerance to the target and middle blocks relative to their supports. 
+
+Inference. All 480 method–layout decisions are recorded after both W2 stages finish and before reference execution. A layout’s three execution outcomes are averaged before inference; the bootstrap samples 48 second-layer and 48 third-layer layouts with replacement, 10,000 times, using seed 731196. Abstentions count as failures for all three executions. Selectors that choose the same command share its reference outcomes. 
+
+# C Additional Results 
+
+C.1 RoboTwin per-task results 
+
+Table 5 lists all 50 tasks with 15 cases each. Forty-eight tasks reach 15/15, cup hanging reaches 13/15, and bottle-to-bin placement reaches 11/15, giving 744 successes across 750 cases; because the denominators are equal, the task-mean and pooled success rates are both 99.20%. 
+
+C.2 Matched continuations and fresh episodes on RoboDojo 
+
+Matched branch state. At the branch, control 600, each pair has identical joint positions, velocities, proprio-ception, and all pixels of the three depth images. Regenerating the policy proposal also gives zero numerical difference. W1 reaches this state through ordinary command execution. Table 3 and Fig. 2 report the resulting interventions and outcomes. Layout 23’s W2 episode starts from fresh policy execution. Layout 35 replays a recorded 576-command prefix before resuming the policy. Both nominal branches reproduce the same executed prefix and policy history, keep the original proposal at the first changed chunk, and then continue with the frozen policy on their own observations. 
+
+Fresh episodes. We then selected ten layouts by sorted ID, excluding the two development layouts, and ran one fresh episode per condition without forced prefixes (Table 6). All nominal episodes run to termination; five W2 episodes do, and five stop on state-estimation errors. Layout 28 improves from task score 10 to 100 with two W2 interventions. 
+
+C.3 Key reconstruction and insertion 
+
+Filtering and component retention. The reconstructed key initially contains points from the gripper and loses part of its shaft. Using known robot geometry and observed joint states, we exclude points within 1 mm of the gripper surfaces. Retaining only the largest remaining component removes useful key geometry; retaining substantial disconnected components recovers both the head and shaft. Geometry for the filtered variants uses four RGB-D frames, at controls 120, 126, 132, and 138. Frame 144 evaluates visible-surface consistency and supplies the initial robot state. 
+
+Geometry and holding measurements. Visible-point coverage within 2 mm is 67.76% for retained compo-nents and 46.39% for the largest-component variant, on the same held-out observation and target mask. The 54 holding trials comprise holding, horizontal translation, and downward motion, each followed by settling. 15 Errors are measured against the expected rigidly held transform; the six failures of the retained-component asset exceed the rotation criterion. 
+
+Insertion. We tested four insertion primitives with the original reconstruction: straight insertion, retreat and realignment, planar search, and tilt or rocking, each twice. All eight runs finish with task score 15 and no insertion. Replacing the key reconstruction and repeating straight and planar search twice each produces the same score in all four runs. Every run uses the same 144-command handover prefix and a 300-action total limit. Each subsequent 12-command segment is selected after nine candidates are physically tested under three fixed W2 state hypotheses, which gives 351 rollouts per episode and 1,404 across the four refined runs. The benchmark evaluator judges insertion from the insertion geometry and a six-control stability streak; neither criterion is met in the refined runs. The lock reconstruction fills poorly observed interior space, so an improved key model alone does not resolve the interaction. 
+
+C.4 Controlled selection on 96 layouts 
+
+Design. This study tests whether physical screening adds reliability beyond geometric selection. We sample 96 layouts, balanced between second- and third-layer placement, and construct six command candidates for each. Nine of 576 candidates fail inverse kinematics and are unavailable to every selector. Commands, selectors, success checks, and the primary comparison are fixed before execution; Section B gives the full protocol. 
+
+Selectors. The first-candidate, geometric, and conservative geometric baselines follow Section A. Nominal W2 repeats each candidate twice with its nominal assumptions. Robust W2 evaluates two fixed parameter and pose hypotheses and requires both to pass before preferring the shortest accepted action. Each W2 variant therefore uses two trials per candidate. 
+
+Reference execution. After all selections are fixed, an independent evaluator executes each valid command three times with per-layout mass and friction changes and per-repeat position perturbations. Selectors that choose the same command share its execution records, so differences between selectors reflect differences in their choices. The primary comparison is robust W2 minus the conservative baseline: we average the three executions within each layout and use 10,000 bootstrap resamples of complete layouts, stratified by layer, to report a 95% interval on the paired difference. 
+
+Selection results. Both W2 selectors, geometric selection, and the conservative baseline succeed in all 288 selected-command executions (Table 8 and Fig. 3). The first-candidate baseline succeeds in 266/288, with 21 of its 22 failures in third-layer placement. Robust W2 and the conservative baseline thus have zero paired difference on every layout. Relative to first-candidate execution, the gain is 7.64 points, with a 95% interval of [3 .13 , 12 .85] .
+
+Selected commands. Both W2 variants select the fast compensated vertical command in all 96 layouts. Geometric selection chooses that family in 95 layouts and a successful diagonal alternative in one. The conservative baseline instead uses centered or compensated slow vertical commands in 95 layouts. Every layout contains at least one candidate that succeeds on all three reference executions, and both the fast compensated and slow compensated families achieve 288/288 successes across their complete reference evaluations. 16 Prediction quality. Across all 1,701 reference executions, 94 fail the stable-stack criterion (Table 9). Robust W2 rejects 72 of these failures, compared with 65 for nominal W2, and accepts 22 versus 29. Overall prediction accuracy is 94.65% and 93.47%, respectively. All 94 failed reference executions violate both the uprightness and final-height checks, so they are physical stacking failures. Acquisition succeeds in all 3,969 rollouts. The two W2 variants choose the same commands and obtain the same outcomes. 17 Table 5 Per-task RoboTwin results across 50 tasks. Each task is evaluated on 15 cases. 
+
+Task Successes % Task Successes %
+
+Adjust bottle 15/15 100 Place can in basket 15/15 100 Hammer block 15/15 100 Place can in plastic box 15/15 100 Sort RGB blocks 15/15 100 Place container on plate 15/15 100 Sort blocks by size 15/15 100 Arrange two shoes 15/15 100 Tap alarm clock 15/15 100 Place empty cup 15/15 100 Press bell 15/15 100 Place fan 15/15 100 Empty trash into large bin 15/15 100 Place mouse on pad 15/15 100 Grasp roller 15/15 100 Place object in basket 15/15 100 Handover block 15/15 100 Place object on scale 15/15 100 Handover microphone 15/15 100 Place object on stand 15/15 100 Hang cup 13/15 86.67 Place phone on stand 15/15 100 Lift pot 15/15 100 Arrange one shoe 15/15 100 Move can to pot 15/15 100 Press stapler 15/15 100 Move medicine bottle to pad 15/15 100 Place bottle in trash bin 11/15 73.33 Move playing cards aside 15/15 100 Place object in cabinet 15/15 100 Move stapler to pad 15/15 100 Rotate QR code 15/15 100 Open laptop 15/15 100 Scan object 15/15 100 Open microwave 15/15 100 Shake bottle 15/15 100 Grasp different bottles 15/15 100 Shake bottle horizontally 15/15 100 Grasp two bottles 15/15 100 Stack three blocks 15/15 100 Place A to B (left) 15/15 100 Stack two blocks 15/15 100 Place A to B (right) 15/15 100 Stack three bowls 15/15 100 Place bread in basket 15/15 100 Stack two bowls 15/15 100 Place bread in pan 15/15 100 Stamp 15/15 100 Arrange burger and fries 15/15 100 Toggle switch 15/15 100 
+
+18 Table 6 Fresh episodes on ten further layouts. W2 search is enabled from control 576. A dash marks an episode that stopped on a state-estimation error before producing a task score. Layout Nominal score W2 score W2 changes W2 status 2 30 30 0 Complete 4 100 — 0 Object-role conflict 7 100 — 0 Object-role conflict 9 100 100 0 Complete 14 100 100 0 Complete 15 100 — 0 Object-role conflict 18 100 100 0 Complete 22 10 — 0 Empty visible-depth set 26 10 — 0 Empty visible-depth set 28 10 100 2 Complete 
+
+Table 7 Physical parameters for W2 and reference execution. Masses are in grams; jitter is per-axis initial XY displacement in millimeters. Reference parameters are hidden from the selectors. 
+
+Condition Support / target mass Static / dynamic friction Jitter 
+
+Nominal W2 100 / 100 0.50 / 0.30 0Robust W2 A 80 / 150 0.40 / 0.22 ±0.5
+
+Robust W2 B 120 / 70 0.60 / 0.38 ±0.5
+
+Reference 85–120 / 75–145 0.42–0.58 / 0.24–0.36 ±0.7
+
+Table 8 Selection results on 96 layouts. Each layer contributes 48 layouts with three executions per command. Overall is stable-stack success in percent. Differences are percentage points relative to conservative geometry, with 95% intervals from a layer-stratified layout bootstrap. 
+
+Selector Layer 2 Layer 3 Overall Difference [95% CI] 
+
+First candidate 143/144 123/144 92.4 −7.6 [ −12 .8, −3.1] 
+
+Geometry / duration 144/144 144/144 100.0 +0 .0 [+0 .0, +0 .0] 
+
+Conservative geometry 144/144 144/144 100.0 +0 .0 [+0 .0, +0 .0] 
+
+Nominal W2 144/144 144/144 100.0 +0 .0 [+0 .0, +0 .0] 
+
+Robust W2 144/144 144/144 100.0 +0 .0 [+0 .0, +0 .0] 
+
+Table 9 Prediction quality of W2 screening. A candidate is accepted when both W2 trials pass. False accepts are failed reference executions among accepted predictions; failure recall and accuracy are percentages over 1,701 reference executions of 567 candidates. Abstentions count layouts out of 96. 
+
+Predictor False accepts Failure recall Accuracy Abstentions 
+
+Nominal W2 29/1554 69.1 93.5 0Robust W2 22/1560 76.6 94.7 0
+
+19

@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-10</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-11</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 11 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 4 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>6</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>5</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>4</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-10 08:42:01 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-11 09:31:51 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选11篇机器人/多智能体论文，精读6篇、速读5篇，重点聚焦MAPF与多机器人冲突消解。</p>
-<p>最值得看的是《Distributed Local Guidance for High-Performance MAPF》（10.0/10）和《MARCO: Mission-Aware Runtime Conflict Resolution for Task-Dependent Multi-Robot Systems》（9.0/10）。</p>
-<p>普通读者可先读这两篇精读要点，再按兴趣扫读群体控制与任务分配方向的速读条目。</p>
+<p>今天速读4篇，聚焦多智能体强化学习、执行时动作评估与机器人码垛装箱。</p>
+<p>最值得先看《Adaptive Sensing for Cooperative Multi-Agent Reinforcement Learning》（7.0/10），其次可关注机器人码垛中的在线3D装箱方法。</p>
+<p>普通读者建议先读最高分这篇，重点看“自适应感知”如何提升协作决策，再按兴趣扩展到机器人应用。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -80,12 +80,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">6 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Distributed Local Guidance for High-Performance MAPF">Distributed Local Guidance for High-Performance MAPF</span></li><li><span class="dpr-home-dashboard-paper-title" title="MARCO: Mission-Aware Runtime Conflict Resolution for Task-Dependent Multi-Robot Systems">MARCO: Mission-Aware Runtime Conflict Resolution for Task-Dependent Multi-Robot Systems</span></li><li><span class="dpr-home-dashboard-paper-title" title="Distributed Control Barrier Functions with Feasibility-Preserving Adaptive Allocation">Distributed Control Barrier Functions with Feasibility-Preserving Adaptive Allocation</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>6</strong></span></div>
+
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -93,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">5 篇</strong>
+    <strong class="dpr-home-dashboard-count">4 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="A Differentiable Algebraic Connectivity-Aware Ergodic Swarm Control">A Differentiable Algebraic Connectivity-Aware Ergodic Swarm Control</span></li><li><span class="dpr-home-dashboard-paper-title" title="Agent Capability as a Resource: Feasibility-Oriented Neural Auction for Capability-aware Task Allocation in the Internet of Agents">Agent Capability as a Resource: Feasibility-Oriented Neural Auction for Capability-aware Task Allocation in the Internet of Agents</span></li><li><span class="dpr-home-dashboard-paper-title" title="ESIMoF: Embodied Safety-Informed Motion Filtering for Robot Manipulators">ESIMoF: Embodied Safety-Informed Motion Filtering for Robot Manipulators</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Adaptive Sensing for Cooperative Multi-Agent Reinforcement Learning">Adaptive Sensing for Cooperative Multi-Agent Reinforcement Learning</span></li><li><span class="dpr-home-dashboard-paper-title" title="SimWorld as Policy: Reconstructed Worlds for Execution-Time Action Evaluation">SimWorld as Policy: Reconstructed Worlds for Execution-Time Action Evaluation</span></li><li><span class="dpr-home-dashboard-paper-title" title="DARL-Pack: Dual-Attention Reinforcement Learning for Online 3D Bin Packing in Robotic Palletizing">DARL-Pack: Dual-Attention Reinforcement Learning for Online 3D Bin Packing in Robotic Palletizing</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>5</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
 </section>
 </div>
 
