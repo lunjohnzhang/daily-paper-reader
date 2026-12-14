@@ -1,0 +1,543 @@
+Title: DiffusionPack: Offline Bin Packing with Custom Human Preferences
+
+URL Source: https://arxiv.org/pdf/2612.18077v1
+
+Published Time: Mon, 14 Dec 2026 02:12:31 GMT
+
+Number of Pages: 8
+
+Markdown Content:
+> IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. ACCEPTED OCTOBER, 2026 1
+
+# DiffusionPack: Offline Bin Packing with Custom Human Preferences 
+
+Anurag Maurya 1, Shivam Vats 2, Gautham Balachandran 3, and Ravi Prakash 4
+
+Abstract —The three-dimensional bin packing problem (3D-BPP) is fundamental in robotic palletizing and warehouse au-tomation, where systems must generate compact, feasible layouts that also satisfy user-defined requirements. Existing exact and heuristic methods scale poorly or cannot accommodate dynamic preferences, while learning-based approaches typically require retraining for new constraints. We present DiffusionPack, a plan-ning framework that formulates 3D-BPP as a conditional genera-tion problem and learns the joint distribution of complete packing layouts using a diffusion model. To ensure physical feasibility, diffusion outputs are refined through a projection mechanism guided by point-based heuristics. The method incorporates user guidance at inference: hard constraints are enforced through inpainting, and soft preferences are integrated via guidance functions. Natural language instructions are supported through an LLM that translates user input into constraint specifications. Real-world experiments on a Franka robot demonstrate the feasibility of our approach to practical robotic packing tasks. 
+
+Project Website: DiffusionPack 
+
+Index Terms —Imitation Learning, Integrated Planning and Learning, Natural Dialog for HRI, Diffusion Models, Offline Bin Packing 
+
+I. INTRODUCTION 
+
+# RObotic palletizing, warehouse automation, and au-tonomous packing systems increasingly rely on algo-rithms that can generate compact, safe, and user-compliant 3D packing strategies. At the core of these applications lies the three-dimensional bin packing problem (3D-BPP), a classical and challenging combinatorial optimization problem. The task involves arranging a set of cuboid items inside a container, typically with the goal of maximizing packing density. The problem appears in logistics, manufacturing, distribution cen-ters, and automated fulfillment systems. Two major variants exist: online bin packing, where items arrive sequentially and must be placed immediately, and offline bin packing, where 
+
+Manuscript received June 26, 2026; revised September 23, 2026; accepted October 11, 2026. This paper was recommended for publication by Editor Wei Pan upon evaluation of the Associate Editor and Reviewers’ comments. This work was supported in part by the Kotak IISc AI-ML Centre (KIAC), Indian Institute of Science, Bengaluru, and DRDO under Project VAAHAN; by the Office of Naval Research (ONR) under MURI N000142412603 and Grant N00014-22-1-2592; by the National Science Foundation (NSF) under Grant 1955361; and by the Army Research Laboratory (ARL) under Grant W911NF-18-2-0218. 
+
+> 1
+
+Anurag Maurya is with Manav Robotics, Bengaluru, India; 2Shivam Vats is with Brown University, Providence, RI, USA; 3Gautham Balachandran is with BITS Pilani, Pilani, India; and 4Ravi Prakash is with the Indian Institute of Science, Bengaluru, India. The work of Anurag Maurya and Gautham Balachandran was carried out in part at the Indian Institute of Science, Bengaluru, India. Digital Object Identifier (DOI): see top of this page. 
+
+Fig. 1: DiffusionPack generates compact, high-density pack-ing configurations that satisfy user-defined spatial preferences (e.g., Pink left of Purple & Pink behind Green & Red above Blue). all items are known prior, enabling global optimization but substantially enlarging the search space. In this work, we concentrate on the offline setting with a single container and axis aligned cuboids. While the primary objective is high space utilization, real-world robotic packing systems often operate under additional constraints. Users may impose strict spatial requirements, such as placing fragile or high-value items only on top, or may specify soft preferences, such as grouping similar items together or placing certain boxes early or late in the sequence. These requirements are common in practice but difficult to express in traditional bin-packing formulations. Existing solvers lack an efficient mechanism for incorporating such preferences dynamically at test time. Our work addresses this gap by enabling user-specified constraints to be integrated without retraining the model. Classical exact methods such as branch-and-bound [1] and mixed-integer programming yield optimal solutions but scale poorly with problem size and struggle to handle custom, user-defined constraints. As a result, the field relies heavily on heuristic and approximation algorithms [2], [3], which are faster but make local decisions and process each instance independently, limiting their ability to capture global structure or adapt to diverse preferences. Learning-based bin packing approaches [4], [5] have demonstrated improvements under complex constraints such as stability, but these systems remain limited in flexibility. Reinforcement learning methods are challenging to train in high-dimensional combinatorial spaces and must be retrained arXiv:2612.18077v1 [cs.RO] 11 Dec 2026 2 IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. ACCEPTED OCTOBER, 2026 
+
+to incorporate new constraints. More fundamentally, modeling diverse human preferences and generalizing to unseen spec-ifications remain open challenges for existing learning-based pipelines. In contrast, our approach incorporates preferences directly during inference, offering both flexibility and gener-alization without modifying the trained model. We introduce DiffusionPack , a diffusion-based framework that learns the distribution of 3D packing layouts from su-pervised data. We formulate the 3D-BPP as a conditional generation task in which the model predicts the joint centroid locations of all items given their dimensions. This differs from prior learning-based techniques, which generally decompose the problem into item sequencing followed by position selec-tion. Joint generation captures global spatial structure more ef-fectively and avoids compounding suboptimal decisions across stages. Although diffusion models generate coherent global lay-outs, their predictions may lack precise physical feasibility. Traditional heuristics, in contrast, excel at producing valid, boundary-aligned placements but often yield suboptimal lay-outs when used alone. We combine these advantages through a hybrid pipeline that projects diffusion-generated predictions onto feasible configurations using point-based heuristics. This projection step ensures physical plausibility while preserving the spatial efficiency through diffusion. This formulation naturally supports user preferences at inference time. Hard constraints are enforced through in-painting, while guidance functions softly steer the diffusion process toward satisfying user-defined objectives. We further demonstrate that natural language instructions can be mapped to constraint specifications using a large language model (LLM), enabling intuitive preference-conditioned packing for human–robot collaboration. We train our system on a cutting stock dataset [6] and evaluate its generalization ability on out-of-distribution data and in real robotic experiments. 
+
+Our key contributions are  
+
+> •
+
+A novel hybrid diffusion–projection planner that predicts complete 3D packing configurations while ensuring phys-ical feasibility.  
+
+> •
+
+A flexible inference-time mechanism for incorporating human preferences without retraining.  
+
+> •
+
+Integration of natural language conditioning through LLM-generated constraints, enabling intuitive human–robot interaction. II. R ELATED WORKS 
+
+A. Offline Bin Packing 1) Exact and Heuristic Methods: Classical approaches for offline three-dimensional bin packing rely on combinatorial search or mixed-integer optimization [7]. Exact methods, in-cluding branch-and-bound formulations [1] and Integer Linear Programming (ILP) variants [8], [9], explore the search space exhaustively and can yield optimal packings when the number of items is small. However, their computational cost grows rapidly with problem size, limiting their applicability in real-world settings. To address scalability, a broad class of heuristic methods has been developed. Extreme-point strategies [10], block-building schemes [11], and constructive heuristics such as first-fit and best-fit decreasing [2], [3] place items sequentially using local rules. Metaheuristic approaches, including genetic algorithms [12], [13], tabu search [14], and guided local search, explore larger neighborhoods around these constructive solutions. Heuristics generate feasible packings efficiently but rely on hand-crafted rules, limiting adaptability to task-specific constraints, relational preferences, and dynamic requirements. They also process instances independently, ignoring global spatial regularities. 
+
+2) Learning-Based Methods: Recent learning-based meth-ods enhance packing quality and scalability by learning data-driven policies or value functions. Reinforcement learning approaches [15], [16], [5] typically adopt a two-stage process separating item sequencing and placement. Ranked Reward [6] leverages self-play to handle large action spaces, while multimodal architectures such as [17] incorporate visual and geometric signals. RCQL [18] extends this direction by intro-ducing quantile-based value estimation to stabilize learning under sparse rewards. However, these approaches still rely on masked discrete action spaces and a separate sequencing and placement pipeline, which creates error propagation, limits global spatial reasoning, and constrains the modeling of user-defined preferences. Generative models have recently emerged as a promising alternative for structured planning. GAN-assisted evolutionary methods [19] enhance exploration, and diffusion models have been investigated for combinatorial problems such as the Trav-elling Salesman Problem (TSP) and Maximum Independent Set (MIS) [20], [21]. In robotics, diffusion-based rearrange-ment frameworks [22], [23], [24] demonstrate that diffusion models can implicitly capture spatial regularities, while GF-Pack [25] addresses 2D irregular packing using gradient fields. However, these works either operate on discrete structures or low-dimensional geometric tasks, do not extend to full 3D packing with feasibility constraints, and lack mechanisms for integrating human preferences at inference time. 
+
+B. Bin Packing with Custom Preferences 
+
+Beyond geometric compactness, several works incorporate auxiliary constraints such as stability, load balancing, or stacking rules. Rule-based methods impose precedence or hierarchical constraints [26], while mixed-integer formulations have been used for load balancing and product-family con-siderations [27]. Learning-based models have encoded stack-ing or stability restrictions [28], and compositional diffusion frameworks [29] optimize energy-based preference functions. However, StructDiffusion [22] and DiffusionCCSP [29] typ-ically rely on fixed constraint structures, scale only to small object sets, and require retraining when new preference types are introduced. Real robotic packing often involves dynamic, user-specific requirements such as relational rules, grouping preferences, and task-dependent priorities. Existing methods cannot flexi-bly handle such heterogeneous constraints at inference. Our MAURYA et al. : DIFFUSIONPACK 3
+
+approach supports both hard and soft human preferences expressed in natural language. 
+
+Positioning: Existing bin packing methods across exact, heuristic, and learning-based paradigms face fundamental lim-itations. Exact and ILP approaches lack adaptability; heuristics depend on rigid instance-specific rules, and learning methods separate ordering and placement, limiting global reasoning. 
+
+DiffusionPack addresses these gaps through unified 3D layout generation, projection-based feasibility refinement, and prefer-ence integration via natural language input. III. M ETHODOLOGY 
+
+We consider the offline single-bin axis-aligned 3D bin packing problem without rotations. The container is a cuboid with dimensions (L, W, H ). A fixed set of N cuboid items is given, where item i has dimensions (li, w i, h i) and centroid 
+
+pi = ( xi, y i, z i) ∈ R3.The decision variables are the centroid positions {pi}Ni=1 .A placement is feasible if: (i) Boundary constraints: li 
+
+> 2
+
+≤ xi ≤ L − li 
+
+> 2
+
+, wi 
+
+> 2
+
+≤ yi ≤
+
+W − wi 
+
+> 2
+
+, hi 
+
+> 2
+
+≤ zi ≤ H − hi 
+
+> 2
+
+, ∀i.(ii) Non-overlap constraints: for all i̸ = j, |xi − xj | ≥  
+
+> li+lj
+> 2
+
+∨ | yi − yj | ≥ wi+wj 
+
+> 2
+
+∨ | zi − zj | ≥ hi+hj 
+
+> 2
+
+.The general objective is to maximize packing efficiency or Utilization rate (detailed in IV-C) subject to the above constraints. Additionally, we enforce a stability constraint requiring each cuboid to have at least 60% of its base area supported. We cast this as a conditional generative modeling problem: a diffusion model jointly produces {pi}Ni=1 given the item dimensions, and is trained to replicate expert placements through imitation. 
+
+A. Diffusion Model For Our Approach 
+
+Diffusion models learn complex data distributions by grad-ually corrupting data samples into Gaussian noise and then learning to reverse this process. The centroid configuration 
+
+x0 = {p1, . . . , pN }, where pi ∈ R3, is modeled using a denoising diffusion probabilistic framework. A standard Gaussian forward process progressively perturbs clean cen-troids with noise according to a predefined variance schedule 
+
+{βt}Tt=1 . Using the closed-form formulation, noisy samples can be obtained directly as xt = √¯αtx0 + √1 − ¯αt ε, where 
+
+ε ∼ N (0 , I ) and ¯αt =∏︁ ti=1 (1 − βi).The reverse process learns to reconstruct structured cen-troid layouts from noise while conditioning on cuboid di-mensions c = {c1, . . . , cN }, with ci ∈ R3. Instead of directly predicting clean centroids, the network predicts the injected noise εθ (xt, c, t ). The training objective minimizes 
+
+L(θ) = Et, x0,ε [︁ ∥ε − εθ (xt, c, t )∥22]︁ , where t is uniformly sampled from diffusion steps. During inference, generation starts from Gaussian noise and iteratively applies the learned reverse update to obtain a clean centroid set x0. The sampling update rule is 
+
+xt−1 = 1
+
+√αt(︃ xt − 1 − αt
+
+√1 − ¯αt
+
+εθ (xt, c, t ))︃ +√︂ ˜βt z (1) with z ∼ N (0 , I ). The denoiser is implemented using an attention-based architecture (Fig. 2(4)), enabling global reasoning over all items and capturing spatial dependencies among cuboids. Training and inference procedures are sum-marized in Fig. 2(1–2). 
+
+B. Diffusion-Guided Packing With Projections 
+
+While diffusion models generate samples consistent with the data distribution, they do not guarantee strict feasibility. Projected Diffusion Models [30] address this by applying a projection operator after each denoising step which maps any point x to its nearest feasible counterpart in the constraint set. Incorporating this into the reverse diffusion modifies the update in Eq. 1 to xt−1 = P C(ˆ xt−1) for t < t proj and xt−1 =ˆxt−1 otherwise, where ˆxt−1 denotes the right-hand side of Eq. 1 and tproj denotes the denoising timestep threshold at which projection is applied. While [30] relies on gradient-based projections, we propose a greedy projection heuristic operator that aligns predicted centroids with discrete packing keypoints. These keypoints [10], [31] are widely used in classical bin packing heuristics to give quick feasible placements. The stochastic nature of Diffusion Models can lead to mild interpenetrations or bound-ary violations even when trained on valid data. By projecting noisy predictions to the nearest feasible keypoints, our method ensures valid placements. Section IV-D includes ablations on keypoint selection and projection frequency, while Algorithm 1 provides a detailed description. A two-dimensional illustration is shown in Fig. 3. After generating multiple candidate configurations from the diffusion model, we perform a stabilization step that iteratively projects cuboids downward until they lie on the container floor or on top of previously placed items. Cuboids whose base is supported by less than 60% of its area are discarded to ensure physical plausibility. Only configurations satisfying stability and constraint criteria are retained; those violating spatial or preference conditions are discarded. The remaining candidates are ranked according to the selected objective, which can be either maximizing packing density or maximizing the number of placed items. (Complete algorithm at Algorithm 2). 
+
+C. Applying Preferences for Human-Guided Bin Packing 
+
+Diffusion models enable the integration of custom cost functions during sampling. A straightforward mechanism for imposing hard constraints is inpainting , where placements sub-ject to fixed preferences are overwritten after each denoising step. This operation can be expressed as 
+
+xt−1 = ( 1 − M) ⊙ ˜xt−1 + M ⊙ y0, (2) where M is a binary mask indicating cuboids with hard inpainting constraints, preserving their values during diffusion. 
+
+˜xt−1 is the unconstrained diffusion output, and y0 provides the reference values for enforcing these constraints. Projec-tion enforces inpainting constraints, while stabilization keeps constrained cuboids fixed. A candidate is returned only if it satisfies all hard constraints and is stable. Thus, Table II reports the fraction of instances where at least one of the B candidates survives; failures occur only when no valid stable candidate is found. 4 IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. ACCEPTED OCTOBER, 2026 PROJECTION 
+
+> DENOISER
+> DDPM SAMPLER
+> Guidance Function G
+> INPAINTING
+
+INFERENCE  N diffusion steps  2
+
+> DENOISER
+
+TRAINING  Projection MLP 
+
+> Noise
+
+N x  
+
+> Vertices
+> Embedding
+> Dimensions  Embedding
+> Timestep
+> Embedding
+> FiLM MLP Layer Norm
+> Multi-Head
+> Self Attention
+> Layer Norm
+> Multi-Head
+> Cross-Attention
+> Layer Norm
+> Feed-Forward
+> Centroids Dimensions Timestep
+> Sinusoidal
+> embedding
+> Embed Layer
+> vertices
+> Embed Layer
+
+# 1
+
+# 4
+
+> Translation of preference
+> to Cost
+> def cost_func(centroids):
+> ................
+> return cost
+
+Large Language Model      
+
+> Translation to
+> In Painting Points
+> def inpaint(centroid,dim):
+> # change the centroids
+> ...................
+> Keep red item in front of green .Keep all black items together
+> PREFERENCE
+> ITEM 0: [1,2,3], TYPE: cloth, Color: black
+> ITEM 1: [2,3,4], TYPE: books, Color: red
+> ITEM 2: [3,4,5], TYPE: pens, Color: green
+> ITEM 3: [4,5,6], TYPE: toys, Color: black
+> ................
+
+PREFERENCE INTEGRATION 
+
+> ITEM DETAILS
+
+# 3
+
+Fig. 2: Overview of DiffusionPack : (1) Training: The diffusion model learns to denoise cuboid centroids with MSE loss. (2) Inference: Candidate packings are generated through iterative denoising, projection, and inpainting. (3) Preference Integration: 
+
+User preferences expressed in natural language are translated by an LLM into cost functions and inpainting rules. (4) Denoiser Architecture: An attention-based network enabling context-aware permutation-invariant packing. 
+
+Fig. 3: Step-by-step 2D illustration of projection using key-points. Keypoints are shown in green, projected cuboids in dark, and remaining cuboids in light. Another popular approach is to guide the sampling towards optimizing a specific cost function. The transition probability from xt to xt−1, conditioned on time t and cost C, given as, 
+
+log p(xt−1 | xt, t, C ) = log N (z; μt + Σ tg, Σt), (3) where the guidance term g = ∇xt−1 log p(C |
+
+xt−1)⃓⃓ xt−1=μt
+
+is the gradient of the log-likelihood of the cost 
+
+C with respect to xt−1, evaluated at xt−1 = μt.Assuming the cost functions ci ∈ C are locally differen-tiable, the guidance term g becomes: 
+
+g = −∑︂ 
+
+> i
+
+λi∇xt−1 ci(xt−1)⃓⃓⃓ xt−1=μt
+
+, (4) where λi are scalar weights selected via grid-search. Our formulation only requires locally differentiable costs, making it usable with approximate formulations. Sensitivity to guid-ance weights is mitigated through GPU-parallelized diffusion sampling, where λi ∈ [1 , 25] , fixed for all constraints. 512 candidates are split into 16 groups of 32, each using one λ
+
+from the grid. 
+
+D. Test-time Preference Integration Using LLMs 
+
+We allow users to specify preferences in natural language. Hard preferences are enforced via inpainting after each denois-ing step using predefined rules (Eq. 2), while soft preferences are formulated as differentiable cost functions for gradient-based guidance (Eq. 3, 4). A pretrained LLM translates natural-language preferences into executable Python cost or inpainting rules. It is only a convenience layer; users can manually implement the same functions without it. We use a pretrained GPT-4o model (temperature = 0.2), without fine-tuning or in-context learning. Prompts are designed to (1) enforce a machine-parsable output format and (2) encode scene-specific conventions (e.g., coordinate systems and li-brary usage). All prompts are included in the released code. Across 400 generated programs, 17 had runtime errors, 8 incorrect preference interpretations, 5 semantic errors, and 3 shape/numerical errors; no manual correction was allowed. MAURYA et al. : DIFFUSIONPACK 5
+
+Algorithm 1 Constraint-Aware Projection Operator ( PC )
+
+Require: C ∈ RL×3 (centroids), D ∈ RL×3 (dimensions) 
+
+Require: Inpainting rule f , queried once per cuboid i for its pinned axes Mi ⊆ { x, y, z }, its target y0(i; ·), and the set 
+
+Dep( i) of cuboids that target reads 
+
+Ensure: ˆ︁ C ∈ RL×3 (adjusted centroids, no overlaps), placed set B 
+
+> 1:
+
+P ← { i : Mi̸ = ∅} ∪ ⋃︁ i Dep( i) ▷ constrained: pinned cuboids and what they depend on  
+
+> 2:
+
+B ← ∅ , U ← { 1, . . . , L } ▷ placed / unplaced indices  
+
+> 3:
+
+A ← { j ∈ U : Dep( j) ⊆ B}, replaced by A ∩ P if that is nonempty ▷ placeable now, constrained first  
+
+> 4:
+
+i∗ ← arg min i∈A∥Ci∥2,ˆ︁ Ci∗ ← y0(i∗;ˆ︁ C) if i∗ ∈ P ,else Di∗ /2 ▷ corner at the origin  
+
+> 5:
+
+B ← { i∗}, U ← U \ { i∗} 
+
+> 6:
+
+while U̸ = ∅ do  
+
+> 7:
+
+Q ← candidate points generated from B 
+
+> 8:
+
+A ← { j ∈ U : Dep( j) ⊆ B}, replaced by A ∩ P if that is nonempty  
+
+> 9:
+
+F ← ∅  
+
+> 10:
+
+for (j, q ) ∈ A × Q do  
+
+> 11:
+
+p ← PROJECT CUBOID (j, q ); pa ← y0(j;ˆ︁ C)a
+
+for every a ∈ Mj ▷ pin on the partial layout  
+
+> 12:
+
+if COLLISION FREE (p) ∧ f still holds at p ∧ every unplaced k with j ∈ Dep( k) keeps a feasible target then  
+
+> 13:
+
+F ← F ∪ { (j, p, ∥p − Cj ∥2)} 
+
+> 14:
+
+end if  
+
+> 15:
+
+end for  
+
+> 16:
+
+if F is empty then  
+
+> 17:
+
+if some j ∈ A ∩ P failed only the last test and 
+
+U \ P̸ = ∅ then place one free cuboid and continue ▷
+
+deferral  
+
+> 18:
+
+report U ∩ P infeasible ▷ never relocated  
+
+> 19:
+
+break ▷ no feasible projections  
+
+> 20:
+
+else  
+
+> 21:
+
+(j∗, p ∗) ← arg min (j,p,d )∈F d;ˆ︁ Cj∗ ← p∗ 
+
+> 22:
+
+B ← B ∪ { j∗}, U ← U \ { j∗} 
+
+> 23:
+
+end if  
+
+> 24:
+
+end while  
+
+> 25:
+
+return ˆ︁ C, B
+
+Users may iteratively refine generated code for controllable preference integration. IV. E XPERIMENTS AND RESULTS 
+
+This section evaluates DiffusionPack in synthetic and real settings, assessing its effectiveness as a packing planner on both in-distribution and out-of-distribution datasets under un-constrained and constrained conditions. Our experiments are designed to answer three main questions:  
+
+> •
+
+Q1. How effectively does the method generate valid, stable, and space-efficient 3D packing configurations?  
+
+> •
+
+Q2. How robustly can the method incorporate custom constraints introduced at test time?  
+
+> •
+
+Q3. What is the individual contribution of the diffusion module and the projection operator? 
+
+Algorithm 2 DiffusionPack Require: Number of Samples B, Dimensions c, Denoising Model εθ , Total steps N , Guidance costs G, Guidance weights λ, Projection operator PC , Hard preferences H
+
+Ensure: Final feasible cuboid configuration x0 
+
+> 1:
+
+Candidates ← [ ]  
+
+> 2:
+
+for i = 1 to B do  
+
+> 3:
+
+Sample noise xT ∼ N (0 , I ) 
+
+> 4:
+
+for t = N to 1 do  
+
+> 5:
+
+μt ← 1√αt(︂ xt − 1−αt√1− ¯αt
+
+εθ (xt, c, t ))︂  
+
+> 6:
+
+g ← − ∑︁ k λk∇xt−1 Gk(xt−1)⃓⃓⃓ xt−1=μt 
+
+> 7:
+
+μt ← μt + Σ tg 
+
+> 8:
+
+xt−1 ∼ μt +√︂ ˜βt · N (0 , I ) 
+
+> 9:
+
+xt−1 ← Inpaint( xt−1, H ) 
+
+> 10:
+
+if t < T proj then  
+
+> 11:
+
+xt−1 ← P C (xt−1, H ) 
+
+> 12:
+
+end if  
+
+> 13:
+
+end for  
+
+> 14:
+
+Candidates [i] ← x(i)0 
+
+> 15:
+
+end for  
+
+> 16:
+
+Candidates ← STABILIZE (Candidates,H ) 
+
+> 17:
+
+Evaluate: For each candidate x(i)0 , compute Utility Rate(UR), Packing Density(PD), and Item Count.  
+
+> 18:
+
+Select Objective ∈ { UR , PD , ItemCount } 
+
+> 19:
+
+return x∗ 
+
+> 0
+
+← arg max  
+
+> x(i)0∈Candidates
+
+Objective (︂ x(i)0)︂ 
+
+A. Dataset 
+
+We evaluate our approach on two widely recognized datasets: 
+
+Cutting Stock Dataset (CSD). Following [6], we generate compact packing layouts by recursively partitioning the con-tainer into subregions with a bias toward longer dimensions. This dataset enables training on high-density configurations and supports an upper bound of 100% occupancy, which provides a clear benchmark for packing efficiency. 
+
+Randomly Sampled Dataset (RSD). To assess generaliza-tion, we evaluate on an unseen dataset of randomly sampled cuboids. Each cuboid dimension is drawn uniformly within an L × W × H container, and is further constrained to  
+
+> min( L,W,H )10
+
+≤ lt, w t, h t ≤ min( L,W,H )2 ensuring that the dataset excludes degenerate tiny items as well as oversized slabs that trivialize the packing task. Dimensions are normal-ized to a unit container for scale invariance across datasets. Note that RSD does not provide an upper bound, and a complete packing of all items may not always be feasible. 
+
+B. Model Details and Training 
+
+The denoiser predicts Gaussian noise using a mean squared error objective, following DDPM [32]. We employ a DiT-style [33] transformer adapted for 3D cuboid embeddings. The diffusion model takes noisy cuboid centroids in R3, diffusion timestep, and cuboid dimensions in R3 (via cross-attention) as input, and outputs estimated noise in R3. All inputs are pro-jected via an MLP. The timestep embeddings are incorporated using FiLM-style modulation [34]. No positional encoding 6 IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. ACCEPTED OCTOBER, 2026 
+
+TABLE I: Performance comparison across different methods and settings. We report the Utility Rate (UR), Packing Density (PD), Average number of cuboids packed (ACP), and inference Time (s). Results are reported as mean ± standard deviation over 5 seeds. Average running time is reported for each baseline on 32-object instances for runtime comparison.                                                                                                                                                                                            
+
+> Method Time (s) CSD-16 CSD-32 RSD-16 RSD-32
+> UR PD ACP UR PD ACP UR PD ACP UR PD ACP Extreme Point (FF), 512 restarts 1.58 91.3 ±0.7 52.2 ±1.2 13.4 79.8 ±2.0 51.1 ±2.0 22.2 66.3 ±0.3 59.2 ±0.5 12.9 75.2 ±0.4 69.1 ±0.3 17.1 Key Point, 512 restarts 6.05 87.0 ±1.0 80.6 ±1.6 14.3 79.3 ±1.6 58.1 ±2.6 23.2 71.8 ±0.4 62.3 ±0.8 13.1 74.0 ±0.1 71.0 ±0.1 18.4 BRKGA, 512-decode budget 11.10 79.0 ±1.3 74.6 ±1.3 11.2 61.6 ±1.6 60.5 ±1.4 24.2 69.3 ±0.6 62.4 ±0.7 14.5 69.9 ±0.3 68.7 ±0.3 15.8 DBLF +GA, 512-decode budget 2.83 93.7 ±1.1 68.7 ±1.6 11.9 78.5 ±0.7 48.0 ±2.6 19.1 71.8 ±0.7 57.5 ±1.1 13.5 80.5 ±0.1 71.4 ±0.4 18.2 RCQL [18] 1.25 87.1 ±0.1 71.8 ±0.1 13.6 62.6 ±0.1 59.3 ±0.0 23.5 69.1 ±0.1 57.8 ±0.1 13.1 69.6 ±0.0 61.3 ±0.0 18.2 Ranked-Reward [6] 368.2 53.8 ±5.1 49.3 ±5.0 13.5 57.6 ±0.3 50.9 ±2.3 22.8 64.3 ±0.3 61.9 ±0.1 15.2 72.0 ±0.0 71.8 ±0.1 19.2 GUROBI 63.22 97.1 ±0.0 81.8 ±0.1 15.6 77.6 ±0.1 69.3 ±0.0 26.4 74.8 ±0.1 67.9 ±0.0 13.7 73.6 ±0.0 68.3 ±0.0 18.9 Uniform random + EP 0.52 91.2 ±0.6 83.5 ±0.4 13.7 75.9 ±0.7 71.7 ±1.2 23.5 66.1 ±0.4 54.5 ±1.2 12.5 76.5 ±0.4 70.4 ±0.6 18.5 Uniform random + EMS 1.31 86.0 ±0.7 74.1 ±1.0 11.2 69.3 ±0.6 63.3 ±0.6 19.4 63.1 ±0.5 40.4 ±1.4 8.9 70.9 ±0.5 67.3 ±0.9 17.1 Diffusion-Only 5.05 48.9 ±0.2 33.1 ±0.4 10.1 43.4 ±1.6 34.7 ±0.6 12.4 47.2 ±0.4 34.2 ±0.2 10.5 49.5 ±1.5 35.1 ±0.2 12.1 Diffusion-CP 9.95 99.2 ±0.0 90.1 ±0.2 15.9 93.5 ±0.2 89.1 ±0.4 28.7 68.3 ±0.2 64.0 ±0.5 12.9 79.6 ±0.2 70.7 ±0.1 18.8 Diffusion-EP 8.52 99.1 ±0.0 90.1 ±0.2 15.9 93.5 ±0.2 89.5 ±0.4 29.1 68.1 ±0.2 65.9 ±0.6 13.5 80.8 ±0.2 71.8 ±0.2 19.2 Diffusion-EMS 6.22 99.8 ±0.1 90.1 ±0.2 16.0 99.4 ±0.2 90.1 ±0.1 31.8 75.8 ±0.1 67.3 ±0.3 13.6 85.7 ±0.2 76.3 ±0.2 19.8
+
+is applied, ensuring permutation invariance across unordered cuboid sets. The architecture(Fig. 2) comprises six DiT layers with a hidden size of 256 and 8 attention heads, maintaining global context while preserving set exchangeability. We use one million samples from the Cutting Stock Dataset, drawn with replacement over five million steps, with a 70:20:10 train–validation–test split. We optimize with AdamW (3e-5 learning rate, batch size 2048). Inference generates 512 candidate configurations using 250-step DDPM sampling. All experiments are conducted on an Intel i9 CPU and an NVIDIA RTX 6000 Ada(48 GB). 
+
+C. Evaluation 
+
+We evaluate DiffusionPack in two complementary settings: (i) unconstrained bin packing measuring geometric efficiency, and (ii) constrained bin packing requiring integration of human-specified preferences. Performance is assessed using Packing Density (PD), Utilization Rate (UR), and the number of placed cuboids. Packing Density is defined as PD =∑︁   
+
+> P laced i=1 Vi
+> Vcontainer
+
+, while Utilization Rate captures both volume usage and stacking height, UR =∑︁   
+
+> P laced i=1 Vi
+> Abase ·Hmax
+
+, where Abase is the container’s base area and Hmax is the maximum packing height. All metrics are each reported for the candidate that maximizes it (e.g., UR from the highest-UR candidate, PD from the candidate with highest PD). Results are reported over five seeds. 
+
+1) 3D Bin Packing Without Preferences: We first evaluate 
+
+DiffusionPack in the unconstrained setting. Table I compares our method against heuristic, genetic, reinforcement learn-ing, and mixed-integer programming baselines. All baselines are adapted for stable configurations, using the same post-stabilization step as DiffusionPack for fair comparison. As illustrated in Fig. 4 (Panels 1–5), the model captures global spatial structure and produces compact arrangements for both full and partial packing sequences. DiffusionPack (EMS) pro-duces a complete solution in roughly 6 s. Since mixed-integer solvers like Gurobi are exact and can run for infinite time, we evaluate GUROBI with 10× more time to assess whether increased compute reduces the performance gap. GUROBI ran on 32 CPU cores with built-in Gurobi CPU parallelization, while DiffusionPack used a single CPU core and one GPU. All heuristic baselines use the same candidate budget as DiffusionPack for fair comparison. They remain faster but achieve lower PD and UR. We replace the diffusion prior with uniform random placements to isolate its contribution, keeping projection, selection, and candidate budget fixed. The diffusion prior yields up to 23.5 UR points and 18.4 PD points over the strongest control. Other RL approaches [5], [15], [16] are excluded due to the absence of verified, publicly available implementations. As shown in Table I, DiffusionPack achieves high utilization and packing density, including fair generalization on RSD datasets. TABLE II: Performance on custom human preferences. The binomial confidence intervals are ± ≈ 3.9                                        
+
+> #Obj DiffusionCCSP DiffusionPack DiffusionPack-LLM
+> Agg. Hard Soft Total Hard Soft Total SR UR SR UR SR UR SR SR UR SR UR SR 550.0 53.2 92.5 60.9 ±4.8 67.5 58.4 ±5.0 80.0 81.0 60.2 ±4.9 64.0 57.1 ±5.1 72.5 16 5.0 49.1 83.0 95.1 ±0.4 70.0 92.7 ±0.5 76.5 79.8 88.6 ±0.5 66.5 86.2 ±0.6 73.2 32 0.0 –86.0 97.4 ±0.3 62.3 95.1 ±0.4 74.2 76.0 91.0 ±0.4 58.0 88.4 ±0.5 67.0
+
+2) 3D Bin Packing With Custom Human Preferences: We next evaluate the ability of DiffusionPack to incorporate user-defined constraints expressed at test time. We define Success Rate (SR) as the percentage of packings that satisfy all spec-ified constraints. We evaluate zero-shot performance on 400 unseen instances across diverse scenarios, including preferred placement, object grouping, and relative spatial constraints (ordering, proximity, separation). UR is reported only for packings satisfying the preferences. Fig. 4 illustrates represen-tative results: Panels A and B show results via inpainting, and Panels C and D demonstrate soft constraints. Table II compares DiffusionPack with Diffusion-CCSP [29]. DiffusionPack uses manually defined cost functions and inpainting rules, while DiffusionPack-LLM employs LLM-generated ones. Diffusion-Pack attains higher success rates, scales to 32 objects (vs. 5-6 for CCSP), and supports multiple constraints without retrain-ing. The LLM variant achieves comparable performance with generated code. For failures with 5/16/32 objects, impossible constraints account for 79%/91%/95%, while the projector MAURYA et al. : DIFFUSIONPACK 7
+
+Fig. 4: Packing results for up to 32 cuboids Our method aims to produce compact arrangements, even when the total cuboid volume does not fully span the container, yielding dense configurations. Packing results with human-defined preferences: 
+
+Panels A and B apply hard preferences via inpainting, while Panels C and D use guidance functions to steer the packing process iteratively. We present a limited set of cuboids here to keep the illustration clear and concise. gives up in 21%/9%/5% of cases. The stability check causes no failures. 
+
+D. Ablation Studies 
+
+TABLE III: Ablation on applying projection after diffusion steps. The reported metric is Utility Rate over 5 seeds.                                                                                
+
+> Method CSD-16 (%) CSD-32 (%) RSD-16 (%) RSD-32 (%)
+> No projections 48 .9±0.243 .4±1.647 .2±0.449 .5±1.5
+> Each step 63 .3±0.158 .8±0.152 .4±0.255 .5±0.2
+> Last-10 steps 93 .6±0.091 .1±0.158 .2±0.063 .2±0.0
+> Last-5steps 98 .4±0.197 .7±0.062 .3±0.169 .3±0.1
+> Last-2steps 99 .3±0.098 .2±0.164 .3±0.174 .2±0.1
+> Final step 99 .8±0.199 .4±0.275 .8±0.185 .7±0.2
+
+We perform ablation studies to quantify the contribution of each component in DiffusionPack , focusing on (i) the effect of projection timing on feasibility and packing efficiency, and (ii) the impact of projection-point generation strategy on final performance. 
+
+Ablations on Projection Timing: We evaluate four strategies for applying the projection operator during sampling: 1) No projection (baseline): Diffusion sampler without geometric correction. 2) Every step: Projection applied at all t.3) Last (k) steps: Projection applied only during the final (k) denoising iterations. 4) Final step only: Projection applied once at t = 0 .Table III summarizes the results. Diffusion-only samples are often infeasible, so for fair comparison, we remove highly overlapping cuboids and project the remaining items down-ward to obtain a valid configuration. Applying projection at ev-ery step overconstrains sampling and reduces diversity, while early projection is ineffective due to high positional variance at large t. Final-step projection performs best, enabling global structure formation with minimal correction. 
+
+Fig. 5: Final pallet configurations from real-world experiments, showing compact and stable placements. 
+
+Ablations on Projection-Point Selection: We compare three point-based heuristics as projection points: Corner Points (CP) , axis-aligned corners of placed cuboids [31]; Extreme Points (EP) , contact points formed by placed cuboids and the container [10]; and Empty Maximal Spaces (EMS) , axis-aligned maximal unoccupied regions [35]. EMS performs best by projecting into large, structurally flexible free spaces, while EP explores fewer candidates and CP greedily favors corner-aligned placements. Table I shows that EMS consistently yields the most space-efficient arrangements. 
+
+E. Real-World Physical Evaluation 
+
+We validate DiffusionPack on a real robotic platform to study execution feasibility. Experiments are performed on a Franka FR3 with a suction gripper, packing object sets from six standardized sizes. The robot executes placements predicted by our pipeline sequentially in depth order to avoid collisions. At the start of a trial, objects are localized using AprilTags. Cuboid dimensions are inflated by 1 cm to account for uncertainty; each is picked from its estimated pose and lowered onto the target. A trial succeeds if collision-free with 8 IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. ACCEPTED OCTOBER, 2026 
+
+<2 cm final positional error. The system achieved 80% success over 20 trials (Fig. 5) and 15/20 in 20 preference trials across five constraints (4 each). Of 40 executions, 9 failed, primarily due to stack-descent disturbances (5) and suction failures (4). V. C ONCLUSION 
+
+We introduced DiffusionPack , a diffusion-guided frame-work for offline 3D bin packing that jointly reasons over all item placements in continuous space and integrates user-defined constraints at test time. The method combines global layout prediction via diffusion with a geometric projection operator that enforces feasibility, yielding compact and stable packings across synthetic, out-of-distribution, and real-world settings. Experiments show that DiffusionPack consistently outperforms or remains competitive to heuristic, learning, and optimization-based baselines while aligning with human pref-erences. Importantly, DiffusionPack uses imitation learning for global offline bin-packing, unlike prevailing RL methods that decompose packing into two stages. 
+
+Limitations and Future Work : DiffusionPack assumes fixed axis-aligned orientations, while LLM-generated prefer-ences may be inaccurate or conflicting. Scaling beyond 32 items is also computationally intensive. Future work includes orientation-aware packing, scalable attention, automated pref-erence validation and conflict resolution, learned projection operators, and faster diffusion sampling. REFERENCES [1] X. Schepler, A. Rossi, E. Gurevsky, and A. Dolgui, “Solving robust bin-packing problems with a branch-and-bound approach,” European Journal of Operational Research , vol. 297, no. 3, pp. 831–843, 2022. [2] G. D´ osa, “The tight bound of first fit decreasing bin-packing algorithm is ffd(i) leq 11/9opt(i) + 6/9,” in Proceedings of the First International Con-ference on Combinatorics, Algorithms, Probabilistic and Experimental Methodologies , ser. ESCAPE’07. Berlin, Heidelberg: Springer-Verlag, 2007, p. 1–11. [3] D. S. Johnson, “Fast algorithms for bin packing,” Journal of Computer and System Sciences , vol. 8, no. 3, pp. 272–314, 1974. [4] H. Zhao, Q. She, C. Zhu, Y. Yang, and K. Xu, “Online 3d bin packing with constrained deep reinforcement learning,” 2022. [Online]. Available: https://arxiv.org/abs/2006.14978 [5] J. Zhang, B. Zi, and X. Ge, “Attend2pack: Bin packing through deep reinforcement learning with attention,” arXiv preprint arXiv:2107.04333 ,2021. [6] A. Laterre, Y. Fu, M. K. Jabri, A.-S. Cohen, D. Kas, K. Hajjar, T. S. Dahl, A. Kerkeni, and K. Beguir, “Ranked reward: Enabling self-play reinforcement learning for combinatorial optimization,” arXiv preprint arXiv:1807.01672 , 2018. [7] S. Martello and P. Toth, “Generalized assignment problems,” in Algo-rithms and Computation , T. Ibaraki, Y. Inagaki, K. Iwama, T. Nishizeki, and M. Yamashita, Eds. Berlin, Heidelberg: Springer Berlin Heidelberg, 1992, pp. 351–369. [8] H. Dyckhoff, “A new linear programming approach to the cutting stock problem,” Operations Research , vol. 29, pp. 1092–1104, 12 1981. [9] K. Hadj Salem and Y. Kieffer, “New symmetry-less ILP formulation for the classical one dimensional bin-packing problem,” in Computing and Combinatorics: 26th International Conference, COCOON 2020, Atlanta, GA, USA, August 29–31, 2020, Proceedings .[10] T. G. Crainic, G. Perboli, and R. Tadei, “Extreme point-based heuristics for three-dimensional bin packing,” INFORMS J. on Computing , vol. 20, no. 3, p. 368–384, July 2008. [11] T. Fanslau and A. Bortfeldt, “A tree search algorithm for solving the container loading problem,” INFORMS J. on Computing , vol. 22, no. 2, p. 222–235, Apr. 2010. [12] J. Kang, I. Moon, and H. Wang, “A hybrid genetic algorithm with a new packing strategy for the three-dimensional bin packing problem,” 
+
+Applied Mathematics and Computation , vol. 219, p. 1287–1299, 2012. [13] J. F. Gonc ¸alves and M. G. Resende, “A biased random key genetic algorithm for 2d and 3d bin packing problems,” International Journal of Production Economics , vol. 145, no. 2, pp. 500–510, 2013. [14] T. G. Crainic, G. Perboli, and R. Tadei, “Ts2pack: A two-level tabu search for the three-dimensional bin packing problem,” European Jour-nal of Operational Research , vol. 195, pp. 744–760, 06 2009. [15] H. Hu, X. Zhang, X. Yan, L. Wang, and Y. Xu, “Solving a new 3d bin packing problem with deep reinforcement learning method,” arXiv preprint arXiv:1708.05930 , 2017. [16] L. Duan, H. Hu, Y. Qian, Y. Gong, X. Zhang, J. Wei, and Y. Xu, “A multi-task selected learning approach for solving 3d flexible bin packing problem,” in Proceedings of the 18th International Conference on Autonomous Agents and MultiAgent Systems , 2019, pp. 1386–1394. [17] Y. Jiang, Z. Cao, and J. Zhang, “Solving 3d bin packing problem via multimodal deep reinforcement learning,” in Proceedings of the 20th International Conference on Autonomous Agents and MultiAgent Systems , ser. AAMAS ’21. Richland, SC: International Foundation for Autonomous Agents and Multiagent Systems, 2021, p. 1548–1550. [18] D. Li, Z. Gu, Y. Wang, C. Ren, and F. C. Lau, “One model packs thou-sands of items with recurrent conditional query learning,” Knowledge-Based Systems , vol. 235, p. 107683, 2022. [19] Z. Boliang, Y. Yao, H. Kan, and W. Luo, “A gan-based genetic algorithm for solving the 3d bin packing problem,” Scientific Reports , vol. 14, 04 2024. [20] Z. Sun and Y. Yang, “Difusco: graph-based diffusion solvers for combinatorial optimization,” in Proceedings of the 37th International Conference on Neural Information Processing Systems , ser. NIPS ’23. Red Hook, NY, USA: Curran Associates Inc., 2023. [21] S. Sanokowski, S. Hochreiter, and S. Lehner, “A diffusion model framework for unsupervised neural combinatorial optimization,” in Pro-ceedings of the 41st International Conference on Machine Learning , ser. ICML’24. JMLR.org, 2024. [22] W. Liu, Y. Du, T. Hermans, S. Chernova, and C. Paxton, “Structdiffusion: Language-guided creation of physically-valid structures using unseen objects,” in Robotics: Science and Systems , 2023. [23] Q. A. Wei, S. Ding, J. J. Park, R. Sajnani, A. Poulenard, S. Sridhar, and L. Guibas, “Lego-net: Learning regular rearrangements of objects in rooms,” in Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2023, pp. 19 037–19 047. [24] M. Wu, F. Zhong, Y. Xia, and H. Dong, “Targf: learning target gradient field to rearrange objects without explicit goal specification,” in 
+
+Proceedings of the 36th International Conference on Neural Information Processing Systems , ser. NIPS ’22, 2022. [25] T. Xue, M. Wu, L. Lu, H. Wang, H. Dong, and B. Chen, “Learning gradient fields for scalable and generalizable irregular packing,” in 
+
+SIGGRAPH Asia 2023 Conference Papers , ser. SA ’23. New York, NY, USA: Association for Computing Machinery, 2023. [26] P. Wojciechowski, K. Subramani, A. Velasquez, and B. Caskurlu, “Priority-based bin packing with subset constraints,” Discrete Applied Mathematics , vol. 342, pp. 64–75, 2024. [27] S. Erbayrak, V. ¨Ozkır, and U. Mahir Yıldırım, “Multi-objective 3d bin packing problem with load balance and product family concerns,” 
+
+Computers & Industrial Engineering , vol. 159, p. 107518, 2021. [28] W. Zhu, S. Chen, M. Dai, and J. Tao, “Solving a 3d bin packing problem with stacking constraints,” Computers & Industrial Engineering , vol. 188, p. 109814, 2024. [29] Z. Yang, J. Mao, Y. Du, J. Wu, J. B. Tenenbaum, T. Lozano-P´ erez, and L. P. Kaelbling, “Compositional diffusion-based continuous constraint solvers,” in Conference on Robot Learning , 2023, pp. 3242–3265. [30] J. K. Christopher, S. Baek, and N. Fioretto, “Constrained synthesis with projected diffusion models,” Advances in Neural Information Processing Systems , vol. 37, pp. 89 307–89 333, 2024. [31] S. Martello, D. Pisinger, and D. Vigo, “The three-dimensional bin packing problem,” Oper. Res. , vol. 48, no. 2, p. 256–267, Mar. 2000. [32] J. Ho, A. Jain, and P. Abbeel, “Denoising diffusion probabilistic models,” 
+
+Advances in neural information processing systems , vol. 33, pp. 6840– 6851, 2020. [33] W. Peebles and S. Xie, “Scalable diffusion models with transformers,” in Proceedings of the IEEE/CVF international conference on computer vision , 2023, pp. 4195–4205. [34] E. Perez, F. Strub, H. De Vries, V. Dumoulin, and A. Courville, “Film: Visual reasoning with a general conditioning layer,” in Proceedings of the AAAI conference on artificial intelligence , vol. 32, no. 1, 2018. [35] C. T. Ha, T. T. Nguyen, L. T. Bui, and R. Wang, “An online packing heuristic for the three-dimensional container loading problem in dynamic environments and the physical internet,” in 20th European Conference, EvoApplications , vol. 10200, 2017, pp. 140–155.

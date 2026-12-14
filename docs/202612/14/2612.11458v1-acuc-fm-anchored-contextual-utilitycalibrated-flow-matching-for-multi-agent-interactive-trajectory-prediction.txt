@@ -1,0 +1,919 @@
+Title: ACUC-FM: Anchored Contextual UtilityCalibrated Flow Matching for Multi-Agent Interactive Trajectory Prediction
+
+URL Source: https://arxiv.org/pdf/2612.11458v1
+
+Published Time: Tue, 08 Dec 2026 06:47:43 GMT
+
+Number of Pages: 10
+
+Markdown Content:
+> 1
+
+## ACUC-FM: Anchored Contextual Utility-Calibrated Flow Matching for Multi-Agent Interactive Trajectory Prediction 
+
+Yanping Wu, Edmond S. L Ho, Dezong Zhao, David Flynn, Chongfeng Wei ∗
+
+Abstract —Human–robot interaction and collective behavior understanding draw on multi-agent trajectory prediction in applications such as robot navigation among pedestrians and sports motion analysis. To capture uncertainty in motion predic-tion, flow matching offers a generative framework for modeling multiple plausible trajectories conditioned on interaction context. However, a key limitation remains: existing models mainly minimize the overall prediction error without explicitly assessing whether neighboring-agent context reduces or increases the task error, leaving beneficial and harmful contextual effects neither distinguished nor constrained. To address this limitation, we propose ACUC-FM, an anchored contextual utility calibration framework for context-conditioned flow matching in multi-agent trajectory prediction. Keeping the base condition fixed, ACUC-FM constructs paired factual and counterfactual predictions at matched flow states and times to characterize context-induced responses in the velocity field. An exponential moving average anchor compares its task-level prediction errors with and without context across multiple prediction horizons to estimate contextual utility and distinguish beneficial, neutral, and harmful effects. Based on these estimates, we formulate a utility calibration objective to preserve beneficial gains and suppress harmful responses while imposing no additional calibration constraints on neutral effects. Calibration is applied only during training, without requiring additional utility estimation or calibration steps at inference. Extensive experiments on three benchmarks demonstrate that ACUC-FM achieves competitive performance without additional calibration overhead at inference. 
+
+Index Terms —Contextual utility calibration, counterfactual prediction, flow matching, multi-agent trajectory prediction. 
+
+I. I NTRODUCTION 
+
+Human–robot interaction and multimedia scene understand-ing draw on multi-agent trajectory prediction to anticipate future motion across diverse interactive scenes [1]–[3]. This task must account for both uncertainty in future motion and inter-agent dependencies: the same motion history may correspond to multiple plausible futures, which are further shaped by the positions, velocities, and motion tendencies of surrounding agents [1], [4], [5]. Such dependencies can involve both pairwise and group interactions and evolve over time [3], [5], [6]. Therefore, multimodal trajectory prediction in multi-agent environments must not only capture multiple plausible futures but also effectively use interaction context to keep predictions consistent with the current scene. 
+
+∗Chongfeng Wei is the corresponding author. Yanping Wu, Dezong Zhao, David Flynn, and Chongfeng Wei are with the James Watt School of Engineering, University of Glasgow, Glas-gow, G12 8QQ, United Kingdom (e-mail: 3066431W@student.gla.ac.uk; 
+
+{Dezong.Zhao, David.Flynn, Chongfeng.Wei }@glasgow.ac.uk). Edmond S. L Ho is with the School of Computing Science, Uni-versity of Glasgow, Glasgow, G12 8QQ, United Kingdom (e-mail: Shu-Lim.Ho@glasgow.ac.uk). Standard Conditional FM Ours Factual Counterfactual Utility Calibration Paired Predictions EMA Anchor Trajectories Flow Transport 
+
+> …
+> Conditional FM Response Parameter Update History + Context Shared Conditional FM Counterfactual Factual EMA Update Training Only Utility Estimates
+
+Fig. 1. Schematic comparison between standard context-conditioned FM and ACUC-FM for multi-agent trajectory prediction. Top: Standard context-conditioned FM generates trajectories conditioned on motion history and social context. Bottom: ACUC-FM compares paired predictions with and without social context. An EMA anchor estimates utility from task-level errors, guiding calibration to preserve beneficial gains and suppress harmful responses. Comparison and calibration are confined to training. 
+
+To this end, prior studies have modeled inter-agent depen-dencies through social pooling, relational graphs, and attention mechanisms, and used generative models to represent multiple plausible futures [1], [4]–[6]. In this context, flow matching (FM) provides a context-conditioned generative framework based on continuous velocity fields [7]–[9]. For example, MoFlow [10] encodes motion history and inter-agent inter-actions, jointly models multiple plausible future motions, and masks noisy trajectory embeddings during training to encour-age the model to exploit contextual information. TrajFlow [11] injects context into the generative process via cross-attention and adopts self-conditioning during training to mitigate the model’s over-reliance on noisy inputs. These studies offer different approaches to conditional prediction using interaction context, but prediction performance alone does not reveal whether context-induced changes benefit the task. This gap highlights the distinction between conditional generation quality and the actual contribution of context. Indeed, context is not always beneficial. Previous trajectory prediction studies have identified redundant interactions as a potential source of interference and adopted sparse in-teraction modeling to reduce the influence of unnecessary information [12], [13]. Other work has used counterfactual analysis to mitigate the adverse effects of environmental bias on prediction [14]. Causal invariance has also been explored to reduce reliance on spurious features and improve motion forecasting under distribution shifts [15]. These studies suggest that interaction context should be evaluated in terms of its arXiv:2612.11458v1 [cs.AI] 7 Dec 2026 2
+
+actual impact on prediction. However, the overall prediction error under a given context does not, by itself, reveal whether that context reduces or increases error relative to predictions without neighboring-agent context. The FM methods discussed above primarily optimize context-conditioned prediction per-formance, without explicitly supervising this error change or imposing differentiated constraints on beneficial and harmful contextual effects [10], [11]. Therefore, we seek to comple-ment conditional prediction with task-level utility estimation to quantify context-induced error changes and guide contextual responses. This motivates our research question: 
+
+How can contextual utility be estimated in context-conditioned FM and used to preserve beneficial gains while suppressing harmful responses? 
+
+To address this question, we propose ACUC-FM, an Anchored Contextual Utility Calibration framework for multi-agent trajectory prediction with context-conditioned FM. Fig. 1 contrasts standard context-conditioned FM ( top ) with ACUC-FM ( bottom ), which augments context-conditioned tra-jectory generation with contextual response analysis and utility calibration. First , we use the target’s motion history as the base condition and the motion information of surrounding agents as context, retaining both in the factual branch and only the target’s motion history in the counterfactual branch. The factual and counterfactual branches share a predictor and produce paired predictions using identical flow states, flow times, and random realizations. Their prediction differences therefore characterize context-induced responses and the cor-responding changes in the velocity field. Second , inspired by exponential moving average (EMA) target networks [16], [17], we maintain a slowly evolving EMA anchor that compares its task-level prediction errors with and without context across multiple prediction horizons to estimate contextual utility. 
+
+Third , guided by these estimates, we design a utility cal-ibration objective to preserve beneficial gains and suppress harmful responses. For effects identified as harmful, suppres-sion is active only when the current factual prediction remains less accurate than its counterfactual counterpart; neutral effects receive no additional calibration constraints. The comparison and calibration in Fig. 1 guide parameter updates only dur-ing training; inference uses only the factual branch, without additional utility evaluation or calibration. We summarize our contributions below:  
+
+> •
+
+We propose ACUC-FM, an anchored contextual utility calibration framework for FM-based multi-agent trajec-tory prediction that characterizes contextual responses in the velocity field through index-aligned paired factual and counterfactual predictions, enabled by candidate-specific query conditioning.  
+
+> •
+
+We combine EMA-based utility estimation with a signed objective across prediction horizons to preserve beneficial gains and suppress harmful responses.  
+
+> •
+
+Experiments on ETH/UCY, NBA, and SDD demonstrate that ACUC-FM achieves competitive performance against state-of-the-art baselines. II. R ELATED WORK 
+
+Trajectory Prediction . Early mainstream models typically use recurrent networks to encode motion dynamics: Social-LSTM [4] shares hidden states among nearby pedestrians via social pooling, and Social-GAN [1] combines adversarial learning with a variety loss to generate diverse plausible futures. Graph-based models such as STGCNN [18] and GroupNet [6] capture pairwise and group interactions, while STAR [19] and AgentFormer [5] employ attention mechanisms to model spatial and temporal dependencies. Complementary approaches address future uncertainty: Trajectron++ [20] in-tegrates agent dynamics into multimodal forecasting, while PECNet [21] conditions trajectory generation on predicted endpoints. Counterfactual analysis has also been used to mitigate environmental bias in trajectory prediction [14]. Our work estimates the task-level utility of social context through paired predictions under matched flow states and uses these estimates to guide training-time calibration. 
+
+Flow Matching for Trajectory Prediction . FM learns velocity fields that transport a source distribution to the data distribution through simulation-free training [7], [8]; its probability-path design can facilitate sampling with fewer integration steps [7], [9]. Zhang et al. [22] condition spatio-temporal FM on target and neighboring agents’ motion histo-ries. TrajFlow [11] uses self-conditioning and confidence rank-ing, while MoFlow [10] combines joint candidate generation, best-candidate regression and classification, and distillation for one-step generation. These methods optimize context-conditioned prediction, but their training objectives do not explicitly supervise the change in task-level error induced by incorporating context. Our framework adds utility-based calibration to preserve beneficial gains and suppress harmful responses across prediction horizons. 
+
+EMA-Based Models . EMA teachers provide consistency targets or pseudo-label supervision in semi-supervised learn-ing [16], [23], while momentum networks support contrastive learning [24], cross-view prediction and distillation [17], [25], and masked representation learning [26]. The original consis-tency distillation formulation also uses an EMA target network to align outputs at adjacent points along a probability flow ODE trajectory [27]. Our EMA anchor estimates task-level contextual utility to guide prediction calibration. III. P RELIMINARIES 
+
+A. Conditional Flow Matching 
+
+Let y ∈ RTpred ×2 denote a future trajectory over Tpred 
+
+time steps, C the conditioning information, and τ ∈ [0 , 1] the flow time. Conditioned on C, FM [7] learns a time-dependent velocity field that transports a source distribution P0 toward the conditional data distribution P1(· | C):
+
+dzτ
+
+dτ = vθ (zτ , τ, C), z0 ∼ P 0, (1) where zτ denotes the intermediate flow state, vθ is the time-dependent velocity field conditioned on C, and θ denotes the learnable model parameters. Conditional flow matching (CFM) enables simulation-free training by regressing onto tractable sample-wise velocity 3
+
+targets, avoiding explicit evaluation of the generally intractable marginal target field. We adopt a standard Gaussian source in the vectorized trajectory space and draw ϵ ∼ P 0 independently of (y, C). The linear interpolation 
+
+zτ = (1 − τ )ϵ + τ y (2) defines a training state with sample-wise velocity y − ϵ. The standard CFM objective is 
+
+LCFM (θ) = E
+
+h
+
+∥vθ (zτ , τ, C) − (y − ϵ)∥2F
+
+i
+
+, (3) where the expectation is over data–condition pairs (y, C),source noise ϵ, and flow times τ ∼ ρ. Here, ρ is a prescribed distribution on [0 , 1] , and ∥ · ∥ F denotes the Frobenius norm. For fixed sampling distributions and under standard regularity conditions, this objective yields the same parameter gradients as the corresponding marginal FM objective [7], [8]. 
+
+B. Problem Formulation 
+
+We consider a target agent indexed by i = 0 and N neigh-boring agents indexed by i = 1 , . . . , N . The observed history of agent i and the target’s future trajectory are represented as 
+
+xi = xit
+
+0 
+
+> t=−Tobs +1
+
+∈ RTobs ×din ,
+
+y = yt
+
+Tpred  
+
+> t=1
+
+∈ RTpred ×2,
+
+(4) where Tobs and Tpred are the numbers of observed and future time steps, respectively, din is the motion-feature dimension, and yt denotes the target’s two-dimensional position at future step t. The trajectory time t is distinct from the flow time τ .Given the conditioning information C = ( x0, {xi}Ni=1 ),multimodal trajectory prediction aims to model P1(· | C).Since the same observations may admit multiple plausi-ble futures, the predictor generates K candidate trajectories 
+
+{ˆyk}Kk=1 to represent this uncertainty. IV. P ROPOSED APPROACH 
+
+A. Framework Overview 
+
+Fig. 2 provides an overview of ACUC-FM. Paired Candi-date Conditioning (Fig. 2(a)) constructs index-aligned factual and counterfactual features from the same base input, using a shared encoder and candidate queries while varying only context availability. Candidate-Conditioned Flow Transport 
+
+(Fig. 2(b)) recovers velocities from clean-trajectory estimates and integrates the factual field to generate K trajectories with confidence scores. Paired predictions at matched flow states, times, and candidate indices characterize the contex-tual response during training. Anchored Utility Calibration 
+
+(Fig. 2(c)) compares ground-truth errors of an EMA anchor’s own paired predictions across multiple horizons to estimate contextual utility. These estimates guide calibration to preserve beneficial gains; harmful responses are suppressed only when the trainable predictor’s factual error exceeds its counterfactual error, and neutral effects receive no additional calibration constraints. Counterfactual comparisons and calibration are confined to training; inference uses only the factual branch. 
+
+B. Paired Candidate Conditioning 
+
+To isolate the effect of context, we construct paired views that differ only in whether context is available. Following Sec. III-B, we take the target history as the base input 
+
+b ≜ x0 and the neighboring histories as the contextual input 
+
+c ≜ {xi}Ni=1 . The factual view retains both, whereas the counterfactual view removes c and leaves b unchanged: 
+
+VF = ( b, c), VCF = ( b, ∅). (5) 
+
+Shared context encoding. A shared encoder gθ (·) maps each view r ∈ { F, CF } to a sequence of agent features: 
+
+Er = gθ (Vr ; M r ) = er
+
+> 0
+
+, . . . , erN
+
+⊤ ∈ R(N +1) ×d, (6) where d is the feature dimension and er 
+
+> 0
+
+is the encoded target representation. The two views retain the same agent-slot layout. An availability mask M r excludes unavailable agents from attention; under the counterfactual view, only the target slot remains active. The mask is applied within the context encoder and the subsequent query–context interaction. 
+
+Candidate-specific query conditioning (CQC). To con-struct candidate-indexed conditioning features, we introduce 
+
+K learnable queries Q = {qk}Kk=1 , one per candidate slot. In each view, the k-th query, offset by the target feature, attends over the encoded agents to retrieve target-relevant context: 
+
+urk = MHA (qk + er
+
+> 0
+
+, Er , Er ; M r ) , (7) where MHA (·, ·, ·; M ) denotes masked multi-head attention in query–key–value order. A gated residual connection adds the retrieved feature to the target representation: 
+
+hrk = er 
+
+> 0
+
++ γ LN (urk) , γ = tanh( α), (8) where LN (·) is layer normalization and α is a learnable scalar initialized to zero. Thus, hrk = er 
+
+> 0
+
+at initialization, and the learnable gate subsequently controls the contribution of the query-retrieved residual to the encoded target representation. 
+
+Index-aligned pairs. Collecting the features of each view gives the candidate-conditioning sets Hr = {hrk}Kk=1 . Since the encoder, the query–context interaction, and the queries 
+
+qk are shared across views, features with the same query index form a controlled pair (hF
+
+> k
+
+, hCF  
+
+> k
+
+). This defines an index-wise correspondence without imposing a predefined semantic label on any candidate. During paired training, both views are evaluated at matched flow states, flow times, and candidate indices, with the same realizations of stochastic network opera-tions, including dropout. Their prediction difference therefore characterizes the model’s response to retaining or removing context under these matched conditions. 
+
+C. Candidate-Conditioned Flow Transport 
+
+Given the paired conditioning sets HF and HCF , we generate 
+
+K candidate trajectories by transporting source noise along a learned velocity field (Fig. 2(b)). Let zτ,k denote the state of candidate k at flow time τ , and Zτ = {zτ,k }Kk=1 the set of candidate states. Let T denote the sample-specific trajectory normalization, with inverse T −1, and define yn = T (y).Flow states and clean-trajectory estimates are expressed in normalized coordinates. During training, the linear path in 4(a) Paired Candidate Conditioning 
+
+<latexit sha1_base64="XSrA8bmk1x8vLp2CenMQ0PpuC9s=">AAAB9XicbVC7TsMwFL3hWcqrwMhiUZCYqgTxGiuxMBaJPqQ2VI7jtFYdO7IdUBX1P1gYQIiVf2Hjb3DaDNByJMtH59wrH58g4Uwb1/12lpZXVtfWSxvlza3tnd3K3n5Ly1QR2iSSS9UJsKacCdo0zHDaSRTFccBpOxjd5H77kSrNpLg344T6MR4IFjGCjZUeeoHkoR7H9srIpF+pujV3CrRIvIJUoUCjX/nqhZKkMRWGcKx113MT42dYGUY4nZR7qaYJJiM8oF1LBY6p9rNp6gk6sUqIIqnsEQZN1d8bGY51Hs1OxtgM9byXi/953dRE137GRJIaKsjsoSjlyEiUV4BCpigxfGwJJorZrIgMscLE2KLKtgRv/suLpHVW8y5rF3fn1fpxUUcJDuEITsGDK6jDLTSgCQQUPMMrvDlPzovz7nzMRpecYucA/sD5/AEtnZLg</latexit> 
+
+c
+
+(b) Candidate-Conditioned Flow Transport Base Input Contextual Condition Counterfactual Factual Shared Context Encoder ... Factual Feature Counterfactual Feature Queries 
+
+<latexit sha1_base64="2Hdb9qDlEvfeH8ZYh70TVhIInfI=">AAACCHicbVDLSgMxFM3UV62vUZcuDFahgpQZ8bUsuHFZwT6gHUomk2lDM8mQZIQyzNKNv+LGhSJu/QR3/o2ZtovaeiDk5Jx7yb3HjxlV2nF+rMLS8srqWnG9tLG5tb1j7+41lUgkJg0smJBtHynCKCcNTTUj7VgSFPmMtPzhbe63HolUVPAHPYqJF6E+pyHFSBupZx9Wur5ggRpF5kr97Gz2ibPTnl12qs4YcJG4U1IGU9R79nc3EDiJCNeYIaU6rhNrL0VSU8xIVuomisQID1GfdAzlKCLKS8eLZPDEKAEMhTSHazhWZztSFKl8NlMZIT1Q814u/ud1Eh3eeCnlcaIJx5OPwoRBLWCeCgyoJFizkSEIS2pmhXiAJMLaZFcyIbjzKy+S5nnVvape3l+Ua8fTOIrgAByBCnDBNaiBO1AHDYDBE3gBb+DderZerQ/rc1JasKY9++APrK9faBmaJQ==</latexit> 
+
+(b, c)
+
+<latexit sha1_base64="9tcpq46vLbyFXtRZ5NTpvmGD5o0=">AAACBXicbVDLSgMxFM3UV62vUZe6CFahgpQZ8bUsuHFZwT6gM5RMJm1DM8mQZApl6MaNv+LGhSJu/Qd3/o2ZdhbaeiDkcM693HtPEDOqtON8W4Wl5ZXVteJ6aWNza3vH3t1rKpFITBpYMCHbAVKEUU4ammpG2rEkKAoYaQXD28xvjYhUVPAHPY6JH6E+pz2KkTZS1z6seIFgoRpH5kuDyZk3QpILPaC8f9q1y07VmQIuEjcnZZCj3rW/vFDgJCJcY4aU6rhOrP0USU0xI5OSlygSIzxEfdIxlKOIKD+dXjGBJ0YJYU9I87iGU/V3R4oile1pKiOkB2rey8T/vE6iezd+SnmcaMLxbFAvYVALmEUCQyoJ1mxsCMKSml0hHiCJsDbBlUwI7vzJi6R5XnWvqpf3F+XacR5HERyAI1ABLrgGNXAH6qABMHgEz+AVvFlP1ov1bn3MSgtW3rMP/sD6/AHVTJi1</latexit> 
+
+(b, ?)
+
+<latexit sha1_base64="rcD8LwOx0ErUUHWxzHtYIVnoEIk=">AAAB9XicbVC7TsMwFL3hWcqrwMhiUZCYqgTxGiuxMBaJPqQ2VI7jtFYdO7IdUBX1P1gYQIiVf2Hjb3DaDNByJMtH59wrH58g4Uwb1/12lpZXVtfWSxvlza3tnd3K3n5Ly1QR2iSSS9UJsKacCdo0zHDaSRTFccBpOxjd5H77kSrNpLg344T6MR4IFjGCjZUeeoHkoR7H9sqCSb9SdWvuFGiReAWpQoFGv/LVCyVJYyoM4Vjrrucmxs+wMoxwOin3Uk0TTEZ4QLuWChxT7WfT1BN0YpUQRVLZIwyaqr83MhzrPJqdjLEZ6nkvF//zuqmJrv2MiSQ1VJDZQ1HKkZEorwCFTFFi+NgSTBSzWREZYoWJsUWVbQne/JcXSeus5l3WLu7Oq/Xjoo4SHMIRnIIHV1CHW2hAEwgoeIZXeHOenBfn3fmYjS45xc4B/IHz+QMsGJLf</latexit> 
+
+b
+
+<latexit sha1_base64="0qPOX3x6ni0dPpl0GvVA75K+yXY=">AAACHHicbVDLSsNAFJ34rPEVdekmWAsupCS+lwVBXFawD2hKmEyn7dDJJM7ciCXkQ9z4K25cKOLGheDfOGm70NYLwxzOuZd77glizhQ4zrcxN7+wuLRcWDFX19Y3Nq2t7bqKEklojUQ8ks0AK8qZoDVgwGkzlhSHAaeNYHCZ6417KhWLxC0MY9oOcU+wLiMYNOVbxyUviHhHDUP9pQ+ZnypfHA4ys+SFGPoE8/RKkx70KeDMvPNTN/OtolN2RmXPAncCimhSVd/69DoRSUIqgHCsVMt1YminWAIjnGamlygaYzLAPdrSUOCQqnY6Oi6zS5rp2N1I6ifAHrG/J1Icqty+7swdq2ktJ//TWgl0L9opE3ECVJDxom7CbYjsPCm7wyQlwIcaYCKZ9mqTPpaYgM7T1CG40yfPgvpR2T0rn96cFCv7kzgKaBftoQPkonNUQdeoimqIoEf0jF7Rm/FkvBjvxse4dc6YzOygP2V8/QDOh6Ja</latexit> 
+
+q1 <latexit sha1_base64="RNx6UsCkWT+V07xnSWYkRAAcFIA=">AAAB7HicbVBNS8NAEJ34WetX1aOXxSp4Kknx61jw4rGCaQttKZvtpl262cTdiVBCf4MXD4p49Qd589+4bXPQ1gcDj/dmmJkXJFIYdN1vZ2V1bX1js7BV3N7Z3dsvHRw2TJxqxn0Wy1i3Amq4FIr7KFDyVqI5jQLJm8Hoduo3n7g2IlYPOE54N6IDJULBKFrJf+xl1UmvVHYr7gxkmXg5KUOOeq/01enHLI24QiapMW3PTbCbUY2CST4pdlLDE8pGdMDblioacdPNZsdOyJlV+iSMtS2FZKb+nshoZMw4CmxnRHFoFr2p+J/XTjG86WZCJSlyxeaLwlQSjMn0c9IXmjOUY0so08LeStiQasrQ5lO0IXiLLy+TRrXiXVUu7y/KtdM8jgIcwwmcgwfXUIM7qIMPDAQ8wyu8Ocp5cd6dj3nripPPHMEfOJ8/wU2Okg==</latexit> 
+
+q2 <latexit sha1_base64="/kN5k04vIYYBB5qj070wev6Qqng=">AAAB7HicbVBNS8NAEJ34WetX1aOXxSp4Kon4dSx4EbxUMG2hLWWz3bRLN5u4OxFK6G/w4kERr/4gb/4bt20O2vpg4PHeDDPzgkQKg6777Swtr6yurRc2iptb2zu7pb39uolTzbjPYhnrZkANl0JxHwVK3kw0p1EgeSMY3kz8xhPXRsTqAUcJ70S0r0QoGEUr+Y/d7G7cLZXdijsFWSReTsqQo9YtfbV7MUsjrpBJakzLcxPsZFSjYJKPi+3U8ISyIe3zlqWKRtx0sumxY3JilR4JY21LIZmqvycyGhkzigLbGVEcmHlvIv7ntVIMrzuZUEmKXLHZojCVBGMy+Zz0hOYM5cgSyrSwtxI2oJoytPkUbQje/MuLpH5W8S4rF/fn5epxHkcBDuEITsGDK6jCLdTABwYCnuEV3hzlvDjvzsesdcnJZw7gD5zPH+dKjqs=</latexit> 
+
+qK
+
+Query–Context Interaction Query–Context Interaction <latexit sha1_base64="6XkB/OqPRkTjtk98NraqAGKXCY8=">AAACAXicbVDLSsNAFJ3UV62vqBvBTbAKrkoivpYFQbqsYB/QxDKZTtqhk0mYuRFLiBt/xY0LRdz6F+78GydtF9p64MLhnHu59x4/5kyBbX8bhYXFpeWV4mppbX1jc8vc3mmqKJGENkjEI9n2saKcCdoABpy2Y0lx6HPa8odXud+6p1KxSNzCKKZeiPuCBYxg0FLX3HNDDAOCeVrL7lIX6AMApNdZ1jXLdsUew5onzpSUq2iCetf8cnsRSUIqgHCsVMexY/BSLIERTrOSmygaYzLEfdrRVOCQKi8df5BZR1rpWUEkdQmwxurviRSHSo1CX3fm96pZLxf/8zoJBJdeykScABVksihIuAWRlcdh9ZikBPhIE0wk07daZIAlJqBDK+kQnNmX50nzpOKcV85uTsvVw2kcRbSPDtAxctAFqqIaqqMGIugRPaNX9GY8GS/Gu/ExaS0Y05ld9AfG5w8D5Jfa</latexit> 
+
+HF
+
+<latexit sha1_base64="ZWOm3IkUQqqG7jiWfuiVmSAeLhQ=">AAACAnicbVDLSsNAFJ34rPUVdSVuglVwVRLxtSwUpMsK9gFNLJPppB06mYSZG7GE4MZfceNCEbd+hTv/xknbhbYeuHA4517uvcePOVNg29/GwuLS8spqYa24vrG5tW3u7DZVlEhCGyTikWz7WFHOBG0AA07bsaQ49Dlt+cNq7rfuqVQsErcwiqkX4r5gASMYtNQ1990Qw4Bgntayu9QF+gAAafU6y7pmyS7bY1jzxJmSUgVNUO+aX24vIklIBRCOleo4dgxeiiUwwmlWdBNFY0yGuE87mgocUuWl4xcy61grPSuIpC4B1lj9PZHiUKlR6OvO/GA16+Xif14ngeDKS5mIE6CCTBYFCbcgsvI8rB6TlAAfaYKJZPpWiwywxAR0akUdgjP78jxpnpadi/L5zVmpcjSNo4AO0CE6QQ66RBVUQ3XUQAQ9omf0it6MJ+PFeDc+Jq0LxnRmD/2B8fkDmD2YJw==</latexit> 
+
+HCF 
+
+(c) Anchored Utility Calibration Paired views and FM State GT 
+
+<latexit sha1_base64="OT2p57kvfXfEKl1Y4A+dL2LN0CM=">AAACBHicdVA9SwNBEJ3zM8avqKXNYhSsjruYD+0iaSwsFIwKSQh7m41ZsvfB7pwYjits/Cs2ForY+iPs/DfuJQoq+mDg8d4MM/O8SAqNjvNuTU3PzM7N5xbyi0vLK6uFtfVzHcaK8SYLZaguPaq5FAFvokDJLyPFqe9JfuENG5l/cc2VFmFwhqOId3x6FYi+YBSN1C1stn2KA0Zlcpx2kzbyG0RMDhvNRpp2C0XHPtjLQBy7UquWa64h5Ur5wCkR13bGKNZzMMZJt/DW7oUs9nmATFKtW64TYSehCgWTPM23Y80jyob0ircMDajPdScZP5GSHaP0SD9UpgIkY/X7REJ9rUe+Zzqzk/VvLxP/8lox9vc7iQiiGHnAJov6sSQYkiwR0hOKM5QjQyhTwtxK2IAqytDkljchfH1K/ifnJdut2pXTcrG+PUkDcrAJW7ALLtSgDkdwAk1gcAv38AhP1p31YD1bL5PWKetzZgN+wHr9AFl8mSk=</latexit> 
+
+LACUC 
+
+> Gradient Update
+
+Predictor <latexit sha1_base64="MyJRlNObs6y0kqB9incFaGuw6Og=">AAACFXicbVDLSgMxFM3UV62vqks3wVpwUcqM+FoWBHFZwT6gHYZMJm1DM5khuSOWoT/hxl9x40IRt4I7/8ZM24W2Xgg5nHMv99zjx4JrsO1vK7e0vLK6ll8vbGxube8Ud/eaOkoUZQ0aiUi1faKZ4JI1gINg7VgxEvqCtfzhVaa37pnSPJJ3MIqZG5K+5D1OCRjKK1bKXT8SgR6F5ksfxl6qPVkZjgvdkMCAEpFeG64LAwZk7BVLdtWeFF4EzgyU0KzqXvGrG0Q0CZkEKojWHceOwU2JAk4FM0sSzWJCh6TPOgZKEjLtppOrxrhsmAD3ImWeBDxhf0+kJNSZb9OZedXzWkb+p3US6F26KZdxAkzS6aJeIjBEOIsIB1wxCmJkAKGKG6+YDogiFEyQBROCM3/yImieVJ3z6tntaal2NIsjjw7QITpGDrpANXSD6qiBKHpEz+gVvVlP1ov1bn1MW3PWbGYf/Snr8wcJCJ/s</latexit> 
+
+F✓ EMA Anchor 
+
+<latexit sha1_base64="YO/V4h2PdaCWk8uuISFlFe3vTmU=">AAACA3icbVDLSsNAFJ34rPUVdaebYBVclUR8LQuCuKxgH9CEcjOdtEMnD2ZuhBICbvwVNy4UcetPuPNvnLRdaOuBC4dz7uXee/xEcIW2/W0sLC4tr6yW1srrG5tb2+bOblPFqaSsQWMRy7YPigkesQZyFKydSAahL1jLH14XfuuBScXj6B5HCfNC6Ec84BRQS11z3w0BBxREdpN3M9cHmbk4YAh53jUrdtUew5onzpRUamSCetf8cnsxTUMWIRWgVMexE/QykMipYHnZTRVLgA6hzzqaRhAy5WXjH3LrWCs9K4ilrgitsfp7IoNQqVHo687iYjXrFeJ/XifF4MrLeJSkyCI6WRSkwsLYKgKxelwyimKkCVDJ9a0WHYAEijq2sg7BmX15njRPq85F9fzurFI7msZRIgfkkJwQh1ySGrklddIglDySZ/JK3own48V4Nz4mrQvGdGaP/IHx+QNwapih</latexit> 
+
+F¯✓
+
+Signed Utility Calibration 
+
+Beneficial / Neutral/ Harmful Anchored Utility Estimation Training Only EMA Update 
+
+<latexit sha1_base64="P5sUr7NxRS5fTDSLwY8Vy3+7/RY=">AAACD3icbVDJSgNBEO1xN25Rj14ag+JBwoy4HQU9eIxgFsiEUNOpmCY9C901QhjmD7z4K148KOLVqzf/xs5y0OiDph/vVVFVL0iUNOS6X87M7Nz8wuLScmFldW19o7i5VTNxqgVWRaxi3QjAoJIRVkmSwkaiEcJAYT3oXw79+j1qI+PolgYJtkK4i2RXCiArtYv7/hUqAu73gDI/iFXHDEL7ZYM8b2c+9ZDgsJ+3iyW37I7A/xJvQkpsgkq7+Ol3YpGGGJFQYEzTcxNqZaBJCoV5wU8NJiD6cIdNSyMI0bSy0T0537NKh3djbV9EfKT+7MggNMM1bWUI1DPT3lD8z2um1D1vZTJKUsJIjAd1U8Up5sNweEdqFKQGloDQ0u7KRQ80CLIRFmwI3vTJf0ntqOydlk9ujksXfBLHEtthu+yAeeyMXbBrVmFVJtgDe2Iv7NV5dJ6dN+d9XDrjTHq22S84H99a5p1q</latexit> 
+
+ ˆ y✓,k 
+
+Source Noise 
+
+<latexit sha1_base64="gU7m5OdadhuL815dEK929PgApug=">AAAB73icbVDLSgNBEOyNrxhfUY9eBoPgQcKu+DoGvHiMYB6QLGF20psMmZ1dZ2aFsOQnvHhQxKu/482/cZLsQRMLGoqqbrq7gkRwbVz32ymsrK6tbxQ3S1vbO7t75f2Dpo5TxbDBYhGrdkA1Ci6xYbgR2E4U0igQ2ApGt1O/9YRK81g+mHGCfkQHkoecUWOldhcTzUUse+WKW3VnIMvEy0kFctR75a9uP2ZphNIwQbXueG5i/Iwqw5nASambakwoG9EBdiyVNELtZ7N7J+TEKn0SxsqWNGSm/p7IaKT1OApsZ0TNUC96U/E/r5Oa8MbPuExSg5LNF4WpICYm0+dJnytkRowtoUxxeythQ6ooMzaikg3BW3x5mTTPq95V9fL+olI7y+MowhEcwyl4cA01uIM6NICBgGd4hTfn0Xlx3p2PeWvByWcO4Q+czx9Jc5AU</latexit> 
+
+✏
+
+Current FM State FM State Update Flow Steps Final Flow Step Trajectories and Confidence Predictor <latexit sha1_base64="MyJRlNObs6y0kqB9incFaGuw6Og=">AAACFXicbVDLSgMxFM3UV62vqks3wVpwUcqM+FoWBHFZwT6gHYZMJm1DM5khuSOWoT/hxl9x40IRt4I7/8ZM24W2Xgg5nHMv99zjx4JrsO1vK7e0vLK6ll8vbGxube8Ud/eaOkoUZQ0aiUi1faKZ4JI1gINg7VgxEvqCtfzhVaa37pnSPJJ3MIqZG5K+5D1OCRjKK1bKXT8SgR6F5ksfxl6qPVkZjgvdkMCAEpFeG64LAwZk7BVLdtWeFF4EzgyU0KzqXvGrG0Q0CZkEKojWHceOwU2JAk4FM0sSzWJCh6TPOgZKEjLtppOrxrhsmAD3ImWeBDxhf0+kJNSZb9OZedXzWkb+p3US6F26KZdxAkzS6aJeIjBEOIsIB1wxCmJkAKGKG6+YDogiFEyQBROCM3/yImieVJ3z6tntaal2NIsjjw7QITpGDrpANXSD6qiBKHpEz+gVvVlP1ov1bn1MW3PWbGYf/Snr8wcJCJ/s</latexit> 
+
+F✓
+
+<latexit sha1_base64="nZsmIpXW1PlTLTQgmP6/HPLAHTo=">AAACB3icbVDLSsNAFJ34rPVVdSnIYBVclUR8LQuCuKxgH9DUMJlM26GTSZi5EUvIzo2/4saFIm79BXf+jZO2C209MMzhnHu59x4/FlyDbX9bc/MLi0vLhZXi6tr6xmZpa7uho0RRVqeRiFTLJ5oJLlkdOAjWihUjoS9Y0x9c5n7zninNI3kLw5h1QtKTvMspASN5pT3Xj0Sgh6H5cN9LB9ld6gJ7AID0Ksu8Utmu2CPgWeJMSBlNUPNKX24Q0SRkEqggWrcdO4ZOShRwKlhWdBPNYkIHpMfahkoSMt1JR3dk+NAoAe5GyjwJeKT+7khJqPNVTWVIoK+nvVz8z2sn0L3opFzGCTBJx4O6icAQ4TwUHHDFKIihIYQqbnbFtE8UoWCiK5oQnOmTZ0njuOKcVU5vTsrVg0kcBbSL9tERctA5qqJrVEN1RNEjekav6M16sl6sd+tjXDpnTXp20B9Ynz9wUJo9</latexit> 
+
+hF
+
+k
+
+<latexit sha1_base64="u0q/OT/+sj+WcU8j6QjDp9IUJjM=">AAACCHicbVDLSsNAFJ3UV62vqEsXDlbBVUnE17JQEJcV7AOaGibTSTt08mDmRiwhSzf+ihsXirj1E9z5N07aLrT1wDCHc+7l3nu8WHAFlvVtFBYWl5ZXiqultfWNzS1ze6epokRS1qCRiGTbI4oJHrIGcBCsHUtGAk+wljes5X7rnknFo/AWRjHrBqQfcp9TAlpyzX3Hi0RPjQL94YGbDrO71AH2AABp7SrLXLNsVawx8Dyxp6SMpqi75pfTi2gSsBCoIEp1bCuGbkokcCpYVnISxWJCh6TPOpqGJGCqm44PyfCRVnrYj6R+IeCx+rsjJYHKd9WVAYGBmvVy8T+vk4B/2U15GCfAQjoZ5CcCQ4TzVHCPS0ZBjDQhVHK9K6YDIgkFnV1Jh2DPnjxPmicV+7xydnNarh5O4yiiPXSAjpGNLlAVXaM6aiCKHtEzekVvxpPxYrwbH5PSgjHt2UV/YHz+AAcrmoo=</latexit> 
+
+hCF 
+
+k
+
+<latexit sha1_base64="Rvftz0xcraSol1TnqlwspeuMwxg=">AAACQHicdVDPaxNBGJ2tttZY22iPvQzGQg+67Ma0JodCoB48VjBNIRvCt5NvmyGzP5j5thCG/dO8+Cd48+zFgyJePTmbphClfTDM4733Md+8uFDSUBB89TYePNzcerT9uPFk5+nuXvPZ8wuTl1rgQOQq15cxGFQywwFJUnhZaIQ0VjiM52e1P7xGbWSefaRFgeMUrjKZSAHkpElzGL1DRcCjOFdTs0jdxa8nNqIZEryaV/yUR4kGYW9zMyC7FraLqlqLVzZ8HRGU1aTZCvzucacXtHngvwnC3klYk3avE7Z56AdLtNgK55Pml2iaizLFjIQCY0ZhUNDYgiYpFFaNqDRYgJjDFY4czSBFM7bLAip+6JQpT3LtTkZ8qa5PWEhNva9LpkAz879Xi3d5o5KS7tjKrCgJM3HzUFIqTjmv2+RTqVGQWjgCQku3KxczcH2R67zhSrj9Kb+fXLT98MQ//tBp9V+u6thmB+wFO2Ihe8v67D07ZwMm2Cf2jf1gP73P3nfvl/f7JrrhrWb22T/w/vwFM+ax9Q==</latexit> 
+
+ v✓,k =  ˆ y✓,k 
+
+1   ⌧
+
+<latexit sha1_base64="UvGCg6SdTaQIQWv6ludESbJeOK0=">AAACDHicbVDLSsNAFJ34rPVVdelmsAiuSiK+lgVBXFawD2himUwm7dDJg5kbMYR8gBt/xY0LRdz6Ae78GydtFtp6YZjDOedy7z1uLLgC0/w2FhaXlldWK2vV9Y3Nre3azm5HRYmkrE0jEcmeSxQTPGRt4CBYL5aMBK5gXXd8WejdeyYVj8JbSGPmBGQYcp9TApoa1Or2iEBmu5HwVBroL0vzfJCN8zsb2AMAZFe5dpkNc1J4HlglqKOyWoPal+1FNAlYCFQQpfqWGYOTEQmcCpZX7USxmNAxGbK+hiEJmHKyyTE5PtSMh/1I6hcCnrC/OzISqGJV7QwIjNSsVpD/af0E/Asn42GcAAvpdJCfCAwRLpLBHpeMgkg1IFRyvSumIyIJBZ1fVYdgzZ48DzrHDeuscXpzUm/iMo4K2kcH6AhZ6Bw10TVqoTai6BE9o1f0ZjwZL8a78TG1Lhhlzx76U8bnD0HEnO0=</latexit> 
+
+ˆyF
+
+k
+
+<latexit sha1_base64="1q8TyOk9H1cRENdPMHMtBMSMvTk=">AAACDXicbVDLSsNAFJ3UV62vqEs3wVZwVRLxtSwUxGUF+4Amlslk0g6dPJi5EUvID7jxV9y4UMSte3f+jZM2C209MMzhnHu59x435kyCaX5rpaXlldW18nplY3Nre0ff3evIKBGEtknEI9FzsaSchbQNDDjtxYLiwOW0646bud+9p0KyKLyFSUydAA9D5jOCQUkDvWaPMKS2G3FPTgL1pZMsG6Tj7M4G+gAAafMqG+hVs25OYSwSqyBVVKA10L9sLyJJQEMgHEvZt8wYnBQLYITTrGInksaYjPGQ9hUNcUClk06vyYwjpXiGHwn1QjCm6u+OFAcy31VVBhhGct7Lxf+8fgL+pZOyME6AhmQ2yE+4AZGRR2N4TFACfKIIJoKpXQ0ywgITUAFWVAjW/MmLpHNSt87rZzen1UatiKOMDtAhOkYWukANdI1aqI0IekTP6BW9aU/ai/aufcxKS1rRs4/+QPv8AdyKnT4=</latexit> 
+
+ˆyCF 
+
+k
+
+<latexit sha1_base64="as8MVuo3tjKp0j9HgBQPm/mPrKU=">AAACAnicbVDLSsNAFJ3UV62vqCtxE6yCCymJ+FoW3LisYB/QhDCZTNqhk5kwMxFqCG78FTcuFHHrV7jzb5y0WWjrgWEO59zLvfcECSVS2fa3UVlYXFpeqa7W1tY3NrfM7Z2O5KlAuI045aIXQIkpYbitiKK4lwgM44DibjC6LvzuPRaScHanxgn2YjhgJCIIKi355p4bcBrKcay/7CH3M1fB1Gcno9w363bDnsCaJ05J6qBEyze/3JCjNMZMIQql7Dt2orwMCkUQxXnNTSVOIBrBAe5rymCMpZdNTsitI62EVsSFfkxZE/V3RwZjWWypK2OohnLWK8T/vH6qoisvIyxJFWZoOihKqaW4VeRhhURgpOhYE4gE0btaaAgFREqnVtMhOLMnz5POacO5aJzfntWbh2UcVbAPDsAxcMAlaIIb0AJtgMAjeAav4M14Ml6Md+NjWloxyp5d8AfG5w9cwpf3</latexit> 
+
+z⌧n,k 
+
+<latexit sha1_base64="+xJeOuUxj1PlunuIEH0lE5qQObk=">AAACBnicbVDLSsNAFJ34rPUVdSlCsAqCUhLxtSy4cVnBPqAJYTKZtEMnM2FmItSQlRt/xY0LRdz6De78GydtFtp6YJjDOfdy7z1BQolUtv1tzM0vLC4tV1aqq2vrG5vm1nZb8lQg3EKcctENoMSUMNxSRFHcTQSGcUBxJxheF37nHgtJOLtTowR7MewzEhEElZZ8c88NOA3lKNZf9pD7matg6mfs2MlPhrlv1uy6PYY1S5yS1ECJpm9+uSFHaYyZQhRK2XPsRHkZFIogivOqm0qcQDSEfdzTlMEYSy8bn5Fbh1oJrYgL/ZiyxurvjgzGsthUV8ZQDeS0V4j/eb1URVdeRliSKszQZFCUUktxq8jEConASNGRJhAJone10AAKiJROrqpDcKZPniXt07pzUT+/Pas1Dso4KmAX7IMj4IBL0AA3oAlaAIFH8AxewZvxZLwY78bHpHTOKHt2wB8Ynz8gYJlz</latexit> 
+
+z⌧n+1 ,k 
+
+<latexit sha1_base64="pegio2S64xAha+1/490xqUUUGkA=">AAACBnicbVDLSsNAFJ3UV62vqEsRBovgQkoivpYFQcRVBfuAJpbJdNoOnTyYuRFLyMqNv+LGhSJu/QZ3/o2TNgttPXDhcM693HuPFwmuwLK+jcLc/MLiUnG5tLK6tr5hbm41VBhLyuo0FKFseUQxwQNWBw6CtSLJiO8J1vSGF5nfvGdS8TC4hVHEXJ/0A97jlICWOuau4xMYUCLwdScZHA7Tu8QB9gAAyWWadsyyVbHGwLPEzkkZ5ah1zC+nG9LYZwFQQZRq21YEbkIkcCpYWnJixSJCh6TP2poGxGfKTcZvpHhfK13cC6WuAPBY/T2REF+pke/pzuxoNe1l4n9eO4beuZvwIIqBBXSyqBcLDCHOMsFdLhkFMdKEUMn1rZgOiCQUdHIlHYI9/fIsaRxV7NPKyc1xuYrzOIpoB+2hA2SjM1RFV6iG6oiiR/SMXtGb8WS8GO/Gx6S1YOQz2+gPjM8f1oWZSA==</latexit> 
+
+J F
+
+h,k 
+
+<latexit sha1_base64="obXJgJPAHed/d3QTUY/RNWCo0mg=">AAACB3icbVDLSsNAFJ34rPUVdSnIYBFcSEnE17JQEHFVwT6giWUynbZDJ5MwcyOWkJ0bf8WNC0Xc+gvu/Bunj4W2HrhwOOde7r0niAXX4Djf1tz8wuLScm4lv7q2vrFpb23XdJQoyqo0EpFqBEQzwSWrAgfBGrFiJAwEqwf98tCv3zOleSRvYRAzPyRdyTucEjBSy97zQgI9SgS+bqW9o352l3rAHgAgLV9mWcsuOEVnBDxL3AkpoAkqLfvLa0c0CZkEKojWTdeJwU+JAk4Fy/JeollMaJ90WdNQSUKm/XT0R4YPjNLGnUiZkoBH6u+JlIRaD8LAdA6v1tPeUPzPaybQufBTLuMEmKTjRZ1EYIjwMBTc5opREANDCFXc3IppjyhCwUSXNyG40y/Pktpx0T0rnt6cFEp4EkcO7aJ9dIhcdI5K6ApVUBVR9Iie0St6s56sF+vd+hi3zlmTmR30B9bnD2x3mZU=</latexit> 
+
+J CF 
+
+h,k , ,
+
+<latexit sha1_base64="2n2wjtMWbriOinzfSnGncIiKQQA=">AAACDHicbVDLSgMxFM34rPVVdekmWAQXUmbE17IgiLiqYB/QGUsmTdvQzIPkjljCfIAbf8WNC0Xc+gHu/Bsz7Sy09UDgcM655N7jx4IrsO1va25+YXFpubBSXF1b39gsbW03VJRIyuo0EpFs+UQxwUNWBw6CtWLJSOAL1vSHF5nfvGdS8Si8hVHMvID0Q97jlICROqWy6xOp3YDAgBKBr9OOHhwO0zvtAnsAAH2ZpiZlV+wx8CxxclJGOWqd0pfbjWgSsBCoIEq1HTsGTxMJnAqWFt1EsZjQIemztqEhCZjy9PiYFO8bpYt7kTQvBDxWf09oEig1CnyTzLZW014m/ue1E+ide5qHcQIspJOPeonAEOGsGdzlklEQI0MIldzsiumASELB9Fc0JTjTJ8+SxlHFOa2c3ByXqzivo4B20R46QA46Q1V0hWqojih6RM/oFb1ZT9aL9W59TKJzVj6zg/7A+vwB3A2cDQ==</latexit> 
+
+¯J F
+
+h,k 
+
+<latexit sha1_base64="T949wJ987DuDZqy3NgWRDQ51V24=">AAACDXicbVDLSsNAFJ34rPVVdelmsAoupCTia1koiLiqYB/QxDCZTtqhkwczN2IJ+QE3/oobF4q4de/Ov3HaZqGtBy4czrmXe+/xYsEVmOa3MTe/sLi0XFgprq6tb2yWtrabKkokZQ0aiUi2PaKY4CFrAAfB2rFkJPAEa3mD2shv3TOpeBTewjBmTkB6Ifc5JaAlt7Rve0SmdkCgT4nA15mb9o8G2V1qA3sAgLR2mWVuqWxWzDHwLLFyUkY56m7py+5GNAlYCFQQpTqWGYOTEgmcCpYV7USxmNAB6bGOpiEJmHLS8TcZPtBKF/uR1BUCHqu/J1ISKDUMPN05OltNeyPxP6+TgH/hpDyME2AhnSzyE4EhwqNocJdLRkEMNSFUcn0rpn0iCQUdYFGHYE2/PEuaxxXrrHJ6c1Ku4jyOAtpFe+gQWegcVdEVqqMGougRPaNX9GY8GS/Gu/ExaZ0z8pkd9AfG5w90lJxa</latexit> 
+
+¯J CF 
+
+h,k 
+
+<latexit sha1_base64="vCT81Z6HAj+JC00vwXB6F6/bk1E=">AAACDHicbVDLSsNAFJ34rPVVdelmsAiuSiK+lgVBXFawD2himUwm7dDJg5kbMYR8gBt/xY0LRdz6Ae78GydtFtp6YZjDOedy7z1uLLgC0/w2FhaXlldWK2vV9Y3Nre3azm5HRYmkrE0jEcmeSxQTPGRt4CBYL5aMBK5gXXd8WejdeyYVj8JbSGPmBGQYcp9TApoa1Oq2S2Rmu5HwVBroL0vzfJCN8zsb2AMAZFe5dpkNc1J4HlglqKOyWoPal+1FNAlYCFQQpfqWGYOTEQmcCpZX7USxmNAxGbK+hiEJmHKyyTE5PtSMh/1I6hcCnrC/OzISqGJV7QwIjNSsVpD/af0E/Asn42GcAAvpdJCfCAwRLpLBHpeMgkg1IFRyvSumIyIJBZ1fVYdgzZ48DzrHDeuscXpzUm/iMo4K2kcH6AhZ6Bw10TVqoTai6BE9o1f0ZjwZL8a78TG1Lhhlzx76U8bnDzSgnOU=</latexit> 
+
+¯yF
+
+k
+
+<latexit sha1_base64="P8DMqkA8ksrbWtWUafgErGVIzeY=">AAACDXicbVDLSsNAFJ34rPUVdelmsAquSiK+loWCuKxgH9DEMplM2qGTBzM3Ygn5ATf+ihsXirh1786/cdJ2oa0Hhjmccy/33uMlgiuwrG9jYXFpeWW1tFZe39jc2jZ3dlsqTiVlTRqLWHY8opjgEWsCB8E6iWQk9ARre8N64bfvmVQ8jm5hlDA3JP2IB5wS0FLPPHQ8IjPHi4WvRqH+slGe97JhfucAewCArH6V98yKVbXGwPPEnpIKmqLRM78cP6ZpyCKggijVta0E3IxI4FSwvOykiiWEDkmfdTWNSMiUm42vyfGRVnwcxFK/CPBY/d2RkVAVu+rKkMBAzXqF+J/XTSG4dDMeJSmwiE4GBanAEOMiGuxzySiIkSaESq53xXRAJKGgAyzrEOzZk+dJ66Rqn1fPbk4rNTyNo4T20QE6Rja6QDV0jRqoiSh6RM/oFb0ZT8aL8W58TEoXjGnPHvoD4/MHziqdMg==</latexit> 
+
+¯yCF 
+
+k
+
+<latexit sha1_base64="UvGCg6SdTaQIQWv6ludESbJeOK0=">AAACDHicbVDLSsNAFJ34rPVVdelmsAiuSiK+lgVBXFawD2himUwm7dDJg5kbMYR8gBt/xY0LRdz6Ae78GydtFtp6YZjDOedy7z1uLLgC0/w2FhaXlldWK2vV9Y3Nre3azm5HRYmkrE0jEcmeSxQTPGRt4CBYL5aMBK5gXXd8WejdeyYVj8JbSGPmBGQYcp9TApoa1Or2iEBmu5HwVBroL0vzfJCN8zsb2AMAZFe5dpkNc1J4HlglqKOyWoPal+1FNAlYCFQQpfqWGYOTEQmcCpZX7USxmNAxGbK+hiEJmHKyyTE5PtSMh/1I6hcCnrC/OzISqGJV7QwIjNSsVpD/af0E/Asn42GcAAvpdJCfCAwRLpLBHpeMgkg1IFRyvSumIyIJBZ1fVYdgzZ48DzrHDeuscXpzUm/iMo4K2kcH6AhZ6Bw10TVqoTai6BE9o1f0ZjwZL8a78TG1Lhhlzx76U8bnD0HEnO0=</latexit> 
+
+ˆyF
+
+k
+
+<latexit sha1_base64="gKLAaVvLQSGLk/zYTIy9HewZ2DY=">AAACDXicbVDLSsNAFJ34rPUVdelmsAquSiK+loWCuKxgH9DUMplM26GTSZi5EUvID7jxV9y4UMSte3f+jdM2C209MMzhnHu59x4/FlyD43xbC4tLyyurhbXi+sbm1ra9s9vQUaIoq9NIRKrlE80El6wOHARrxYqR0Bes6Q+rY795z5TmkbyFUcw6IelL3uOUgJG69qE3IJB6fiQCPQrNl46yrJsOszsP2AMApNWrrGuXnLIzAZ4nbk5KKEeta395QUSTkEmggmjddp0YOilRwKlgWdFLNIsJHZI+axsqSch0J51ck+EjowS4FynzJOCJ+rsjJaEe72oqQwIDPeuNxf+8dgK9y07KZZwAk3Q6qJcIDBEeR4MDrhgFMTKEUMXNrpgOiCIUTIBFE4I7e/I8aZyU3fPy2c1pqYLzOApoHx2gY+SiC1RB16iG6oiiR/SMXtGb9WS9WO/Wx7R0wcp79tAfWJ8/21adOg==</latexit> 
+
+ˆyCF 
+
+k
+
+Fig. 2. Overview of ACUC-FM. (a) Paired Candidate Conditioning extracts paired candidate-specific features with and without context using a shared encoder and queries. (b) Candidate-Conditioned Flow Transport iteratively generates trajectories with confidence scores from noise under factual conditioning. Paired predictions characterize contextual responses during training. (c) Anchored Utility Calibration estimates utility from task-error comparisons of the EMA anchor’s paired predictions, guiding calibration to preserve beneficial gains and suppress harmful responses. 
+
+Eq. (2) is instantiated as zτ,k = (1 − τ )ϵ + τ yn, with the same Gaussian noise realization shared across candidate slots. Task-level errors are evaluated after restoring predictions to the original coordinates through T −1.
+
+Clean-trajectory parameterization. A shared predictor Fθ
+
+jointly processes all candidates. For each view r ∈ { F, CF },
+
+ ˆyr
+
+1|τ,k , s rτ,k 
+
+ = Fθ (Zτ , τ, Hr )
+
+k, (9) where [·]k selects the output of candidate k, ˆyr
+
+1|τ,k estimates, at flow time τ , the clean trajectory at the endpoint τ = 1 , and srτ,k 
+
+is its confidence logit. The learned queries Q are additionally injected into the decoder to distinguish candidate slots, while attention across candidates incorporates information from the full hypothesis set into each prediction. The clean estimate yields the velocity as: 
+
+vrθ,k (τ ) = ˆyr
+
+1|τ,k − zτ,k 
+
+1 − τ , 0 ≤ τ < 1. (10) Substituting yn for ˆyr
+
+1|τ,k recovers the sample-wise velocity 
+
+yn − ϵ. Consequently, the velocity error equals the clean-trajectory error scaled by 1/(1 −τ ) in normalized coordinates. This parameterization also permits task-level errors to be evaluated at sampled flow times after restoring the clean estimates to the original coordinates. 
+
+Paired contextual response. During paired training, the two views are evaluated at the same flow state, flow time, and candidate index. The shared state therefore cancels in the velocity difference, and the contextual velocity response reduces to a rescaled change in the clean prediction: 
+
+∆vθ,k (τ ) = vF
+
+θ,k (τ ) − vCF 
+
+θ,k (τ ) = ∆ˆ yθ,k (τ )1 − τ ,
+
+∆ˆ yθ,k (τ ) ≜ ˆyF
+
+1|τ,k − ˆyCF 
+
+1|τ,k .
+
+(11) Whether this response benefits the task is assessed by the EMA anchor in the next subsection. 
+
+Inference. At inference, only the factual velocity field is used. All candidates start from a common noise sample, 
+
+z0,k = ϵ ∼ P 0 = N (0, I), and are integrated with S uniform Euler steps, τn = n/S and ∆τ = 1 /S :
+
+zτn+1 ,k = zτn,k + ∆ τ vF
+
+θ,k (τn), n = 0 , . . . , S − 1. (12) With shared initial noise, candidate-specific queries distinguish prediction slots through both contextual retrieval and their direct injection into the decoder, enabling different trajectories to evolve from a common initial state. At the last step, 
+
+1 − τS−1 = ∆ τ , so the Euler update lands exactly on the clean estimate, zτS ,k = ˆyF
+
+1|τS−1,k . The terminal states are mapped back to the original coordinates to give {ˆyk}Kk=1 , and the confidence scores are the softmax of the logits sF
+
+τS−1,k from the same evaluation (Eq. (28) in Sec. IV-E). No counterfactual prediction, EMA anchor, or utility computation is required. 
+
+D. Anchored Utility Calibration 
+
+The contextual response characterized in Sec. IV-C does not by itself indicate whether context improves prediction. For a given candidate and prediction horizon, context may supply informative evidence, exert negligible influence, or introduce a detrimental perturbation. We therefore assess its task-level utility through an EMA anchor and use the resulting estimates to preserve beneficial gains and suppress harmful responses across prediction horizons (Fig. 2(c)). 
+
+Calibration target. We calibrate clean-trajectory predic-tions. Eq. (11) relates the clean-trajectory and velocity re-sponses in normalized coordinates through the factor 1/(1 −τ ).Calibration losses are evaluated in the original coordinates without applying this time-dependent factor. During calibra-tion, counterfactual estimates serve as detached references through the stop-gradient operator sg (·) [28], which keeps the forward value but blocks the gradient, so that calibration gradients flow only through the factual branch. 5
+
+EMA-anchored utility estimation. We maintain a slowly evolving anchor F¯θ , initialized from the trainable predictor and updated after each optimization step: 
+
+¯θ ← β ¯θ + (1 − β)θ, 0 ≤ β < 1. (13) The anchor receives no gradients. It evaluates the same candi-date states and flow time using its own conditioning features: 
+
+ ¯yr
+
+> 1|τ,k
+
+, ¯srτ,k 
+
+ = F¯θ
+
+ Zτ , τ, ¯Hr  
+
+> k
+
+, (14) where r ∈ { F, CF } and ¯Hr = {¯hrk}Kk=1 is computed with the EMA copies of the encoder and queries. Only the trajectory outputs are used for utility estimation. The paired factual and counterfactual evaluations of both models share the same stochastic realization, including dropout. Let H ⊆ { 1, . . . , T pred } denote the calibration horizons. For a horizon h ∈ H, we define the task-level prediction error 
+
+J (ˆ y, y; h) = 
+
+> h
+
+X
+
+> t=1
+
+w(h) 
+
+> t
+
+ℓ(ˆ yt, yt) . (15) For trajectory prediction, we use the Euclidean displacement error ℓ(a, b) = ∥a − b∥2. The nonnegative weights satisfy 
+
+Pht=1 w(h) 
+
+> t
+
+= 1 . Uniform weights w(h) 
+
+> t
+
+= 1 /h yield ADE, whereas w(h) 
+
+> h
+
+= 1 and zero weights at earlier steps yield FDE. Both weighting schemes are used for utility estimation and calibration. All errors are evaluated in the original trajectory coordinates. The paired task errors of the trainable predictor and the anchor are 
+
+J rh,k = J
+
+
+
+T −1
+
+ˆyr
+
+> 1|τ,k
+
+
+
+, y; h
+
+
+
+,
+
+¯J rh,k = J
+
+
+
+T −1
+
+¯yr
+
+> 1|τ,k
+
+
+
+, y; h
+
+
+
+.
+
+(16) The construction below is applied separately to each weighting scheme. Sample and weighting indices, as well as the depen-dence on τ , are omitted for brevity. At each horizon, the candidate with the lowest anchor counterfactual error is taken as the reference, 
+
+k⋆h = arg min 
+
+> k∈{ 1,...,K }
+
+¯J CF 
+
+> h,k
+
+. (17) This selection anchors the comparison to the EMA model’s lowest-error counterfactual hypothesis at the specified horizon and weighting scheme. Keeping this index fixed across factual and counterfactual predictions avoids attributing a change in candidate selection to a change in contextual utility. The same index is used for both the anchor and the trainable predictor, although it may differ across horizons and weighting schemes. The anchor-estimated contextual gain is 
+
+¯Gh = ¯J CF  
+
+> h,k ⋆h
+
+− ¯J F 
+
+> h,k ⋆h
+
+, (18) where a positive value means that context reduces the task error of the reference candidate and a negative value means that context increases this error. We define a stabilized relative error reduction by normalizing the gain by the counterfactual reference error floored at ς:
+
+uh = ¯Gh
+
+max 
+
+ ¯J CF 
+
+> h,k ⋆h
+
+, ς 
+
+ , (19) with ς > 0 for numerical stability. Given a threshold δ ≥ 0,the contextual effect is classified as 
+
+uh > δ 
+
+| {z } 
+
+> beneficial
+
+, |uh| ≤ δ
+
+| {z }
+
+> neutral
+
+, uh < −δ
+
+| {z }
+
+> harmful
+
+. (20) The neutral band excludes small relative error changes from calibration, and samples without available context are also excluded. The anchor supplies the reference candidate, the relative utility estimate, and the target gain magnitude. These quantities guide calibration, whose gradients propagate through the trainable predictor’s factual outputs. 
+
+Signed utility calibration. Let Ω collect the sample– horizon–weighting comparisons with available context in a minibatch. Candidate selections and binary masks are treated as constants during each backward pass. At the reference candidate, the trainable predictor’s own contextual gain is 
+
+Gh = sg 
+
+
+
+J CF 
+
+> h,k ⋆h
+
+
+
+− J F 
+
+> h,k ⋆h
+
+. (21) For beneficial effects, let m+ 
+
+> h
+
+= I[uh > δ ], where I[·] is the indicator function. The positive term penalizes a shortfall relative to the anchor-estimated gain, 
+
+L+ =
+
+X
+
+> Ω
+
+m+
+
+> h
+
+ ¯Gh − Gh
+
+
+
+> +
+
+max 
+
+X 
+
+> Ω
+
+m+ 
+
+> h
+
+, 1
+
+ , (22) where [x]+ = max( x, 0) . Each active term vanishes once 
+
+Gh ≥ ¯Gh, which encourages gain preservation without re-quiring the predictor to match the anchor’s trajectory. For harmful effects, calibration reduces the distance be-tween the factual estimate and its detached counterfactual reference. Reusing the displacement measure in Eq. (15), the response magnitude at the reference candidate in the original coordinates is 
+
+Rh = J
+
+
+
+T −1
+
+ˆyF
+
+> 1|τ,k ⋆h
+
+
+
+, sg 
+
+
+
+T −1
+
+ˆyCF 
+
+> 1|τ,k ⋆h
+
+ 
+
+; h
+
+
+
+, (23) that is, the weighted factual–counterfactual displacement, with the counterfactual estimate as the second argument. Suppres-sion is active only if the anchor identifies a harmful effect and the trainable predictor’s factual error still exceeds its counterfactual error, 
+
+m− 
+
+> h
+
+= I[uh < −δ] I
+
+h
+
+J F 
+
+> h,k ⋆h
+
+> J CF 
+
+> h,k ⋆h
+
+i
+
+. (24) The negative term is 
+
+L− =
+
+X
+
+> Ω
+
+m− 
+
+> h
+
+Rh
+
+max 
+
+X 
+
+> Ω
+
+m− 
+
+> h
+
+, 1
+
+ . (25) The second gate deactivates the negative calibration term whenever the factual error is no greater than the counterfactual error. Within each sample–horizon–weighting comparison, the calibration penalty is evaluated at the anchor-selected candi-date. Other candidates are not included in that comparison, although shared parameters and interactions across candidates may propagate training effects. For neutral comparisons, both 6
+
+masks are zero, and neither calibration term contributes di-rectly. The two terms are averaged with equal weight, 
+
+LACUC = 12
+
+ L+ + L−. (26) Each term is averaged over its own active comparisons and is zero when none are active. This normalization accounts for differences in the numbers of beneficial and actively harmful comparisons. The calibration term is combined with the base regression and confidence objectives in Sec. IV-E. 
+
+E. Learning Objective and Inference 
+
+We combine supervision of clean-trajectory estimates and candidate confidence with contextual utility calibration at sam-pled flow states, without integrating the flow during training. 
+
+Base prediction objective. For each training sample, we draw τ ∼ ρ and ϵ ∼ P 0 and construct the candidate states 
+
+Zτ using the linear interpolation in Eq. (2). Context dropout selects the counterfactual view with probability pdrop and the factual view otherwise. Let rb ∈ { F, CF } denote the selected view. The base objective supervises this view, whereas utility calibration uses both views at the same flow states. The base objective also supervises counterfactual predictions used as calibration references. Winner-takes-all regression uses the task error in Eq. (15) with uniform full-horizon weights w(Tpred ) 
+
+> t
+
+= 1 /T pred to select the candidate with the lowest error in the original coordinates: 
+
+k⋆ 
+
+> b
+
+= arg min  
+
+> k∈{ 1,...,K }
+
+J rb
+
+> Tpred ,k
+
+. (27) Only the assigned candidate contributes directly to the base trajectory-regression term for each training sample. The as-signment is computed from the trainable predictor under the sampled view, independently of the anchor-based reference 
+
+k⋆h in Eq. (17). The two indices need not coincide, and the assignment is treated as fixed during backpropagation. The confidence logits in Eq. (9) define a categorical distri-bution over candidates, 
+
+prτ,k = exp  srτ,k 
+
+PKj=1 exp  srτ,j 
+
+ , (28) which is trained to identify the assigned candidate. The regression and confidence losses are 
+
+Lreg = Tpred E
+
+h
+
+J rb
+
+> Tpred ,k ⋆
+> b
+
+i
+
+,
+
+Lcls = −E
+
+h
+
+log prb
+
+> τ,k ⋆
+> b
+
+i
+
+,
+
+(29) where the expectations are over training samples, flow times 
+
+τ ∼ ρ, source noise, and context dropout, and are estimated by minibatch averages. The factor Tpred converts the average displacement error into the cumulative trajectory error. 
+
+Relation to conditional flow matching. The connection to standard CFM follows from the clean-trajectory parameteriza-tion. For a fixed candidate k, conditioning view r, and flow time τ < 1, the linear path in normalized coordinates gives 
+
+vrθ,k (τ ) − (yn − ϵ) 2F =
+
+ˆyr 
+
+> 1|τ,k
+
+− yn
+
+> 2F
+
+(1 − τ )2 . (30) Thus, the corresponding squared CFM objective applies an ex-plicit time-dependent weight (1 − τ )−2 to the clean-prediction error. This weight grows as τ approaches one. Our regression objective in Eq. (29) uses unsquared Eu-clidean displacements in the original trajectory coordinates, omits this explicit time-dependent weighting, and applies the best-candidate assignment in Eq. (27). It constitutes a task-specific training objective for the clean-trajectory flow parameterization. The velocity field is optimized through the clean predictions from which it is recovered. 
+
+Overall objective. We combine the base prediction losses with signed utility calibration: 
+
+L = λreg Lreg + λcls Lcls + λACUC LACUC , (31) where the nonnegative weights balance regression, confidence supervision, and calibration. Here λACUC denotes the cali-bration weight active at the current training stage, and its dependence on the training epoch is omitted for brevity. The base losses evaluate accuracy and confidence under the sampled view, whereas LACUC constrains the task-level effect of introducing context through paired comparisons. Stop-gradient acts only on counterfactual references inside the calibration objective. Consequently, when rb = CF , the counterfactual branch receives gradients from Lreg and Lcls .Candidate assignments and calibration masks are fixed during backpropagation, and no gradients enter the EMA anchor, which is updated by Eq. (13) after each optimization step. 
+
+Inference. At inference, generation follows the factual flow path of Sec. IV-C, yielding K candidate trajectories {ˆyk}Kk=1 
+
+with confidence scores pk = pF 
+
+> τS−1,k
+
+from the final predictor evaluation; when a single prediction is required, we select the candidate with the highest confidence. Inference requires nei-ther counterfactual predictions nor EMA anchor evaluations; utility estimation and calibration are confined to training. V. E XPERIMENTS 
+
+A. Setup 1) Datasets: We evaluate ACUC-FM on three trajectory prediction benchmarks: ETH/UCY [29], [30], the Stanford Drone Dataset (SDD) [31], and the NBA SportVU dataset [6]. ETH/UCY comprises five subsets: ETH, HOTEL, UNIV, ZARA1, and ZARA2. We adopt the leave-one-out proto-col. We use observation/prediction lengths of 8/12 steps for ETH/UCY and SDD and 10/20 steps for NBA. 
+
+2) Evaluation Metrics: Following prior work [6], [10], we adopt best-of-20 evaluation and report the minimum average displacement error (minADE 20 ) and minimum final displace-ment error (minFDE 20 ). For each test target, the two errors are minimized independently over the 20 candidates and then averaged across test targets. 
+
+3) Implementation Details: All experiments use one NVIDIA RTX PRO 6000 Blackwell GPU (96 GB), with Python 3.10, PyTorch 2.11, and CUDA 12.8. For ETH/UCY ablations, we use AdamW (batch size 128, weight decay 10 −2,initial learning rate 10 −4 to 2 × 10 −4 across subsets), training for 100 epochs on ETH and 50 on the remaining four subsets. Default settings are β = 0 .999 , δ = 0 .02 , and pdrop = 0 .2.7
+
+TABLE I COMPARISON WITH REPRESENTATIVE METHODS ON THE ETH / UCY BENCHMARK . R ESULTS ARE REPORTED AS minADE K /minFDE K IN meters , 
+
+> WHERE
+
+K DENOTES THE NUMBER OF CANDIDATE TRAJECTORIES EVALUATED . L OWER IS BETTER . BOLD : BEST ; UNDERLINE : SECOND BEST .
+
+Method ETH HOTEL UNIV ZARA1 ZARA2 AVG 
+
+K=20 K=1 K=20 K=1 K=20 K=1 K=20 K=1 K=20 K=1 K=20 K=1 
+
+Social-GAN [1] (CVPR’18) 0.87 / 1.62 1.13 / 2.21 0.67 / 1.37 1.01 / 2.18 0.76 / 1.52 0.60 / 1.28 0.35 / 0.68 0.42 / 0.91 0.42 / 0.84 0.52 / 1.11 0.61 / 1.21 0.74 / 1.54 STGCNN [18] (CVPR’20) 0.74 / 1.21 1.04 / 1.88 0.41 / 0.67 0.82 / 1.53 0.49 / 0.91 0.74 / 1.42 0.33 / 0.52 0.65 / 1.21 0.30 / 0.48 0.56 / 1.05 0.45 / 0.76 0.76 / 1.42 PECNet [21] (ECCV’20) 0.62 / 1.12 1.15 / 2.60 0.22 / 0.34 0.65 / 1.42 0.32 / 0.55 0.88 / 1.95 0.24 / 0.42 0.80 / 1.81 0.18 / 0.29 0.63 / 1.48 0.32 / 0.54 0.82 / 1.85 AgentFormer [5] (ICCV’21) 0.46 / 0.76 1.09 / 2.19 0.15 / 0.26 0.60 / 1.34 0.26 / 0.46 1.07 / 2.41 0.18 / 0.30 0.53 / 1.15 0.14 / 0.24 0.81 / 1.90 0.24 / 0.40 0.82 / 1.80 MID [32] (CVPR’22) 0.44 / 0.79 1.04 / 2.32 0.16 / 0.26 0.54 / 1.24 0.23 / 0.44 0.70 / 1.63 0.19 / 0.37 0.61 / 1.47 0.16 / 0.31 0.55 / 1.33 0.24 / 0.43 0.69 / 1.60 SocialVAE [33] (ECCV’22) 0.43 / 0.62 1.11 / 2.27 0.14 / 0.19 0.43 / 0.91 0.22 / 0.37 0.71 / 1.55 0.18 / 0.30 0.60 / 1.35 0.13 / 0.23 0.45 / 1.03 0.22 / 0.34 0.66 / 1.42 NPSN [34] (CVPR’22) 0.36 / 0.59 1.12 / 2.20 0.16 / 0.25 0.71 / 1.51 0.23 / 0.39 0.83 / 1.79 0.18 / 0.32 0.78 / 1.68 0.14 / 0.25 0.41 / 0.87 0.21 / 0.36 0.77 / 1.61 EqMotion [35] (CVPR’23) 0.40 / 0.61 0.96 / 1.92 0.12 / 0.18 0.30 / 0.58 0.23 / 0.43 0.50 / 1.10 0.18 / 0.32 0.39 / 0.86 0.13 / 0.23 0.30 / 0.68 0.21 / 0.35 0.49 / 1.03 TUTR [36] (ICCV’23) 0.45 / 0.61 1.42 / 2.80 0.13 / 0.20 0.34 / 0.66 0.24 / 0.45 0.61 / 1.33 0.19 / 0.36 0.47 / 1.02 0.15 / 0.26 0.34 / 0.74 0.23 / 0.38 0.64 / 1.31 EigenTrajectory [37] (ICCV’23) 0.36 / 0.53 0.95 / 2.09 0.12 / 0.19 0.31 / 0.60 0.24 / 0.43 0.57 / 1.21 0.19 / 0.33 0.47 / 1.03 0.14 / 0.24 0.35 / 0.76 0.21 / 0.34 0.53 / 1.14 SingularTrajectory [38] (CVPR’24) 0.35 / 0.42 0.72 / 1.23 0.13 / 0.19 0.27 / 0.50 0.25 / 0.44 0.57 / 1.12 0.19 / 0.32 0.44 / 0.93 0.15 / 0.25 0.35 / 0.73 0.21 / 0.32 0.47 / 0.90 
+
+MoFlow [10] (CVPR’25) 0.40 / 0.58 1.03 / 1.85 0.12 / 0.17 0.30 / 0.57 0.25 / 0.41 0.79 / 1.53 0.17 / 0.30 0.45 / 0.99 0.13 / 0.22 0.36 / 0.78 0.21 / 0.34 0.59 / 1.14 
+
+Ours (ACUC-FM) 0.36 / 0.55 0.93 / 1.84 0.11 / 0.16 0.32 / 0.56 0.22 / 0.39 0.57 / 1.23 0.16 / 0.29 0.43 / 0.94 0.12 / 0.22 0.32 / 0.72 0.19 / 0.32 0.51 / 1.06 
+
+We use K = 20 candidates, ς = 10 −6, and logit-normal flow-time sampling with location −0.5 and scale 1.5. Calibration uses H = {4, 8, 12 } for ETH/UCY and SDD and {5, 10 , 20 }
+
+for NBA, with λreg = λcls = 1 . We set λACUC = 1 for the first 20 epochs and 0 thereafter. Inference uses 10 flow integration steps; evaluation uses a predictor EMA separate from the utility anchor. All results are averaged over 3 runs. 
+
+B. Main Results 
+
+Evaluation on ETH/UCY. As detailed in Table I, we compare ACUC-FM with 12 representative methods under both best-of-20 ( K = 20 ) and single-trajectory ( K = 1 ) eval-uation. Under K = 20 , ACUC-FM achieves the best average performance ( 0.19/0.32 m), matching SingularTrajectory on average FDE at the reported precision; both metrics improve upon MoFlow’s 0.21/0.34 m. At the subset level, ACUC-FM achieves the best results on both metrics for HOTEL and ZARA1. It ties SocialVAE for the lowest ADE on UNIV and obtains the lowest ADE on ZARA2, where its FDE ties MoFlow. Under K = 1 , the top-ranked candidate of ACUC-FM yields an average ADE/FDE of 0.51/1.06 m, outperform-ing MoFlow, TUTR, and SocialVAE while trailing EqMotion and SingularTrajectory. These results show that ACUC-FM’s gains are most consistent in the multimodal setting. 
+
+Evaluation on NBA. To evaluate ACUC-FM in highly interactive scenarios, we further conduct experiments on the NBA dataset. Following prior work [10], [39], we observe 10 time steps and predict 20 time steps. As shown in Table II, ACUC-FM achieves the best or tied-best performance at 2.0 s (0.33 /0.46 ), 3.0 s ( 0.50 /0.67 ), and 4.0 s ( 0.69 /0.86 ), and is comparable to the best-performing NMRF at 1.0 s. At 4.0 s, MoFlow obtains 0.71/0.87 m. A possible explanation for these gains is that the proposed cross-horizon contextual utility cal-ibration mechanism mitigates the adverse impact of complex interactions on long-horizon prediction. 
+
+Evaluation on SDD. We further evaluate ACUC-FM on the SDD dataset [31], which contains diverse outdoor campus scenes. As reported in Table III, ACUC-FM achieves an ADE /FDE of 7.03 /11.07 pixels, outperforming all competitive baselines, including NMRF (7.10/11.11) and MoFlow (7.50 
+
+TABLE II COMPARISON WITH REPRESENTATIVE METHODS ON NBA. E ACH ENTRY REPORTS MIN ADE 20 / MIN FDE 20 IN METERS AT THE CORRESPONDING PREDICTION HORIZON . BOLD : BEST ; UNDERLINE : SECOND BEST .
+
+Method 1.0s 2.0s 3.0s 4.0s 
+
+Social-GAN [1] (CVPR’18) 0.41 / 0.62 0.81 / 1.32 1.19 / 1.94 1.59 / 2.41 STGCNN [18] (CVPR’20) 0.34 / 0.48 0.71 / 0.94 1.09 / 1.77 1.53 / 2.26 Trajectron++ [20] (ECCV’20) 0.30 / 0.38 0.59 / 0.82 0.85 / 1.24 1.15 / 1.57 MemoNet [40] (CVPR’22) 0.38 / 0.56 0.71 / 1.14 1.00 / 1.57 1.25 / 1.47 NPSN [34] (CVPR’22) 0.35 / 0.58 0.68 / 1.23 1.01 / 1.76 1.31 / 1.79 GroupNet [6] (CVPR’22) 0.26 / 0.34 0.49 / 0.70 0.73 / 1.02 0.96 / 1.30 MID [32] (CVPR’22) 0.28 / 0.37 0.51 / 0.72 0.71 / 0.98 0.96 / 1.27 LED [39] (CVPR’23) 0.18 / 0.27 0.37 / 0.56 0.58 / 0.84 0.81 / 1.10 MART [41] (ECCV’24) 0.18 / 0.26 0.35 / 0.50 0.54 / 0.71 0.73 / 0.90 NMRF [42] (ICLR’25) 0.16 / 0.24 0.34 / 0.50 0.53 / 0.75 0.75 / 0.97 MoFlow [10] (CVPR’25) 0.18 / 0.25 0.34 / 0.47 0.52 / 0.67 0.71 / 0.87 
+
+Ours (ACUC-FM) 0.17 / 0.24 0.33 / 0.46 0.50 / 0.67 0.69 / 0.86 
+
+TABLE III COMPARISON WITH REPRESENTATIVE METHODS ON SDD. E ACH ENTRY REPORTS MIN ADE 20 / MIN FDE 20 IN pixels OVER THE FULL PREDICTION HORIZON . L OWER IS BETTER . BOLD : BEST ; UNDERLINE : SECOND BEST .
+
+Method Venue Year ADE / FDE 
+
+Social-GAN [1] CVPR 2018 27.23 / 41.44 SoPhie [43] CVPR 2019 16.27 / 29.38 Trajectron++ [20] ECCV 2020 19.30 / 32.70 PECNet [21] ECCV 2020 9.96 / 15.88 GroupNet [6] CVPR 2022 9.31 / 16.11 MemoNet [40] CVPR 2022 8.56 / 12.66 NPSN [34] CVPR 2022 8.56 / 11.85 MID [32] CVPR 2022 9.73 / 15.32 LED [39] CVPR 2023 8.48 / 11.66 TUTR [36] ICCV 2023 7.76 / 12.69 EigenTrajectory [37] ICCV 2023 8.05 / 13.25 MART [41] ECCV 2024 7.43 / 11.82 NMRF [42] ICLR 2025 7.10 / 11.11 MoFlow [10] CVPR 2025 7.50 / 11.96 MoFlow-IMLE [10] CVPR 2025 7.85 / 12.86 
+
+Ours (ACUC-FM) – – 7.03 / 11.07 
+
+/11.96). Together with the ETH/UCY and NBA evaluations, this advantage underscores the applicability of ACUC-FM 8
+
+TABLE IV ABLATION OF THE PROPOSED COMPONENTS ON ETH / UCY ( MIN ADE 20 /MIN FDE 20 IN METERS , LOWER IS BETTER ). “–” INDICATES NOT APPLICABLE WHEN SIGNED UTILITY IS DISABLED . BOLD : BEST ; UNDERLINE : SECOND BEST .
+
+Variant CQC Signed Utility Performance EMA update Neg. Pos. Multi-H ETH HOTEL UNIV ZARA1 ZARA2 AVG 
+
+> 1
+
+⃝ Base ✗ – ✗ ✗ – 0.40 / 0.65 0.12 / 0.17 0.25 / 0.41 0.17 / 0.30 0.12 / 0.22 0.21 / 0.35 
+
+> 2
+
+⃝ w/o Signed Utility ✓ – ✗ ✗ – 0.39 / 0.63 0.11 / 0.17 0.23 / 0.41 0.17 / 0.30 0.12 / 0.22 0.20 / 0.34 
+
+> 3
+
+⃝ w/o CQC ✗ ✓ ✓ ✓ ✓ 0.38 / 0.62 0.11 / 0.17 0.24 / 0.41 0.17 / 0.31 0.12 / 0.22 0.21 / 0.35 
+
+> 4
+
+⃝ Frozen anchor ✓ ✗ ✓ ✓ ✓ 0.38 / 0.61 0.12 / 0.17 0.23 / 0.40 0.17 / 0.30 0.13 / 0.22 0.20 / 0.34 
+
+> 5
+
+⃝ w/o Negative ✓ ✓ ✗ ✓ ✓ 0.38 / 0.62 0.11 / 0.16 0.23 / 0.40 0.18 / 0.31 0.12 / 0.22 0.20 / 0.34 
+
+> 6
+
+⃝ w/o Positive ✓ ✓ ✓ ✗ ✓ 0.38 / 0.60 0.11 / 0.17 0.23 / 0.40 0.17 / 0.30 0.12 / 0.22 0.20 / 0.34 
+
+> 7
+
+⃝ Final-horizon only ✓ ✓ ✓ ✓ ✗ 0.37 / 0.58 0.12 / 0.17 0.23 / 0.40 0.17 / 0.30 0.13 / 0.23 0.20 / 0.34 
+
+> 8
+
+⃝ Ours (ACUC-FM) ✓ ✓ ✓ ✓ ✓ 0.36 / 0.55 0.11 / 0.16 0.22 / 0.39 0.16 / 0.29 0.12 / 0.22 0.19 / 0.32 Prediction horizon (s) Candidate index (a) Candidate-horizon contextual gains Epoch Density Contextual gain (m) (b) Distribution of contextual gains (c) Evolution of contextual gains Negative (m) Positive (m)             
+
+>        
+>      
+> Base w/o Signed Utility Ours
+>         
+> Ours w/o Signed Utility Ours w/o Signed Utility
+
+Fig. 3. Contextual utility analysis. (a) Candidate–horizon heatmap of contextual gains for ACUC-FM, averaged over the fixed validation targets. (b) Contextual-gain distributions for Base, w/o Signed Utility, and ACUC-FM, where positive and negative values indicate beneficial and harmful contextual effects, respectively. (c) Evolution of negative-gain magnitude ( top ) and positive-gain magnitude ( bottom ) during training for w/o Signed Utility and ACUC-FM. The dotted vertical line marks the end of signed-utility supervision after epoch 20. 
+
+across distinct trajectory-prediction settings. 
+
+C. Ablation Studies 
+
+Component Contributions. Base disables CQC and signed utility calibration while retaining shared contextual features, decoder candidate queries, context dropout, and the base prediction objectives. In the Frozen anchor variant, EMA updates are disabled and the anchor remains at the predictor’s random initialization. In Table IV, ACUC-FM achieves the best average performance ( 0.19/0.32 m). Removing signed utility yields 0.20/0.34 m, whereas removing CQC yields 0.21/0.35 m, matching Base at the reported precision. This suggests that signed utility provides limited average benefit without CQC in this setting. The benefit of the full model is particularly clear on ETH, where its final-step error ( 0.55 m) is lower than those of the variants without signed utility (0.63 m) and without CQC (0.62 m). Freezing the anchor, removing either signed-utility term, or restricting calibration to the final horizon yields an average error of 0.20/0.34 m, with little change on ZARA2. Overall, these comparisons support combining CQC and signed utility with an updated anchor, both calibration terms, and multi-horizon calibration. 
+
+Contextual Utility Analysis. To further analyze contextual utility, we randomly select 128 targets from the ETH leave-one-out validation split and keep them fixed across model variants and epochs. For each model, we pair factual and counterfactual trajectories by initial noise and candidate index. At each evaluated horizon, contextual gain is the counterfac-tual ADE minus the factual ADE. As shown in Fig. 3(a), the contextual gain of ACUC-FM, averaged over the valida-tion targets, varies across candidates and increases with the prediction horizon. Fig. 3(b) shows coexisting positive and negative gains for Base, w/o Signed Utility, and ACUC-FM, whose potential cancellation in the mean motivates measuring their magnitudes separately. Fig. 3(c) shows how the posi-tive and negative contextual effects evolve during training. The negative-gain (positive-gain) magnitude averages context-induced error increases (reductions) over all evaluated targets, candidates, and horizons, assigning zero to entries without the corresponding effect. Compared with w/o Signed Utility, ACUC-FM shows lower negative-gain and higher positive-gain magnitudes over most evaluated epochs; at epoch 100, the former remains approximately 19.2% lower, while the latter is comparable. And we observe a similar pattern on NBA and SDD datasets. The training curves show that signed utility calibration reduces harmful contextual effects and strengthens beneficial ones over most of training. 
+
+D. Qualitative Analysis 
+
+To qualitatively examine ACUC-FM in complex interactive scenarios, we visualize two NBA test scenes with long future trajectories. Fig. 4(a) compares the best-of-20 predictions from 9Ground Truth MoFlow Ours (a) Best-of-20 trajectory comparison (b) Diversity (ours) (1) 
+
+             
+
+(2) 
+
+Fig. 4. Qualitative results on the NBA dataset, with one scene per row. (a) Ground truth and best-of-20 predictions from MoFlow and ACUC-FM, with the best ADE candidate selected independently for each agent and method. Lighter and darker shades denote observed and future trajectories, respectively, and agent colors are consistent across columns. (b) All 20 candidates (gray) generated by ACUC-FM for one selected target per scene. Black denotes the ground truth, and the best ADE candidate uses the target’s color in (a). Larger markers indicate the endpoints of future trajectories.                  
+
+ADE (left) FDE (right) Calibration weight  
+
+> <latexit sha1_base64="j2JdnMO7ihGNWFq9dSyht928rSs=">AAAB/nicbVDLSsNAFJ34rPUVFVdugkVwFRLxtax047KCfUATwmQyaYdOJmHmRiyh4K+4caGIW7/DnX/jtM1CWw8MHM45l3vnhBlnChzn21haXlldW69sVDe3tnd2zb39tkpzSWiLpDyV3RArypmgLWDAaTeTFCchp51w2Jj4nQcqFUvFPYwy6ie4L1jMCAYtBeahx3U4woEH9BEAiptGqzEOzJpjO1NYi8QtSQ2VaAbmlxelJE+oAMKxUj3XycAvsARGOB1XvVzRDJMh7tOepgInVPnF9PyxdaKVyIpTqZ8Aa6r+nihwotQoCXUywTBQ895E/M/r5RBf+wUTWQ5UkNmiOOcWpNakCytikhLgI00wkUzfapEBlpiAbqyqS3Dnv7xI2me2e2lf3J3X6nZZRwUdoWN0ilx0heroFjVRCxFUoGf0it6MJ+PFeDc+ZtElo5w5QH9gfP4AVB+VrA==</latexit>
+
+ ACUC 
+
+(a) Effect of the calibration weight                   
+
+FDE (right) ADE (left) 
+
+Utility threshold  
+
+> <latexit sha1_base64="JAmJZjgtprjt4UVlswmUpEFM0uM=">AAAB7XicbVDLSgNBEOyNrxhfUY9eFoPgQcKu+DoGvHiMYB6QLGF2dpKMmZ1ZZnqFsOQfvHhQxKv/482/cZLsQRMLGoqqbrq7wkRwg5737RRWVtfWN4qbpa3tnd298v5B06hUU9agSijdDolhgkvWQI6CtRPNSBwK1gpHt1O/9cS04Uo+4DhhQUwGkvc5JWilZjdiAkmvXPGq3gzuMvFzUoEc9V75qxspmsZMIhXEmI7vJRhkRCOngk1K3dSwhNARGbCOpZLEzATZ7NqJe2KVyO0rbUuiO1N/T2QkNmYch7YzJjg0i95U/M/rpNi/CTIukxSZpPNF/VS4qNzp627ENaMoxpYQqrm91aVDoglFG1DJhuAvvrxMmudV/6p6eX9RqZ3lcRThCI7hFHy4hhrcQR0aQOERnuEV3hzlvDjvzse8teDkM4fwB87nD44ujxA=</latexit>
+
+  (b) Effect of the utility threshold                    
+
+FDE (right) ADE (left)  
+
+> <latexit sha1_base64="suQO03DjY0Q/eT2Mh3YFwFPQIuU=">AAAB7nicbVDLSgNBEOyNrxhfUY9eBoOQi2FXfB0DXjxGMA9IljA76U2GzM4uM7NCWPIRXjwo4tXv8ebfOEn2oIkFDUVVN91dQSK4Nq777RTW1jc2t4rbpZ3dvf2D8uFRS8epYthksYhVJ6AaBZfYNNwI7CQKaRQIbAfju5nffkKleSwfzSRBP6JDyUPOqLFS2zvvBWhov1xxa+4cZJV4OalAjka//NUbxCyNUBomqNZdz02Mn1FlOBM4LfVSjQllYzrErqWSRqj9bH7ulJxZZUDCWNmShszV3xMZjbSeRIHtjKgZ6WVvJv7ndVMT3voZl0lqULLFojAVxMRk9jsZcIXMiIkllClubyVsRBVlxiZUsiF4yy+vktZFzbuuXT1cVurVPI4inMApVMGDG6jDPTSgCQzG8Ayv8OYkzovz7nwsWgtOPnMMf+B8/gCZrI8G</latexit>
+
+1     (c) Effect of the EMA decay 
+
+Fig. 5. Parameter sensitivity of ACUC-FM on ETH / UCY: (a) calibration weight λACUC , (b) utility threshold δ, and (c) EMA anchor decay β. Each parameter is varied independently while the others remain at their default settings. The left and right axes report minADE 20 and minFDE 20 in meters, respectively, averaged over the five subsets. Cyan marks indicate the default settings ( λACUC = 1 , δ = 0 .02 , and β = 0 .999 ); in (c), the x-axis shows 1 − β.
+
+MoFlow and ACUC-FM, with the minimum-ADE candidate selected independently for each agent and method. In these scenes, the predictions of ACUC-FM lie closer to the ground-truth trajectories than those of MoFlow. The difference is most visible for the selected target in each scene: ACUC-FM shows smaller deviations along the future path. Fig. 4(b) further shows all 20 candidates for these targets. The candidate set spans different motion directions and endpoint locations and includes trajectories that closely follow the ground truth. 
+
+E. Parameter Sensitivity 
+
+Finally, we investigate the effects of the framework’s key parameters—the calibration weight λACUC , the utility thresh-old δ, and the EMA anchor decay β—on prediction per-formance on ETH/UCY. As shown in Fig. 5(a–c), the low-est average minADE 20 /minFDE 20 values are approximately 
+
+0.190 /0.320 m in all three panels, while the correspond-ing maxima in panels (a), (b), and (c) are 0.209 /0.349 m, 
+
+0.204 /0.343 m, and 0.207 /0.348 m, respectively. Overall, both average errors vary within limited absolute ranges across the plotted parameter settings, with maximum variations of approximately 0.019 m and 0.029 m, respectively. Overall, prediction performance varies little within the tested ranges. VI. C ONCLUSION 
+
+In this work, we present ACUC-FM, an anchored contextual utility calibration framework for interaction-aware multi-agent trajectory prediction. To isolate the effect of neighboring-agent context, ACUC-FM keeps the target agent’s motion history fixed and compares predictions with and without context at matched flow states and times. An EMA anchor then estimates contextual utility across prediction horizons by comparing its own prediction errors under the two conditions. These estimates guide a signed calibration objective that preserves beneficial gains, suppresses harmful responses, and applies no additional calibration penalty to neutral effects. Experiments on ETH/UCY, NBA, and SDD show that ACUC-FM achieves competitive prediction performance without additional calibra-tion overhead at inference. REFERENCES [1] A. Gupta, J. Johnson, L. Fei-Fei, S. Savarese, and A. Alahi, “Social gan: Socially acceptable trajectories with generative adversarial networks,” in 
+
+2018 IEEE/CVF Conference on Computer Vision and Pattern Recogni-tion . IEEE, 2018, pp. 2255–2264. [2] T. Salzmann, H.-T. L. Chiang, M. Ryll, D. Sadigh, C. Parada, and A. Bewley, “Robots that can see: Leveraging human pose for trajectory prediction,” IEEE Robotics and Automation Letters , vol. 8, no. 11, pp. 7090–7097, 2023. 10 
+
+[3] Y. Wang and S. Chen, “Multi-agent trajectory prediction with spatio-temporal sequence fusion,” IEEE Transactions on Multimedia , vol. 25, pp. 13–23, 2023. [4] A. Alahi, K. Goel, V. Ramanathan, A. Robicquet, L. Fei-Fei, and S. Savarese, “Social lstm: Human trajectory prediction in crowded spaces,” in Proceedings of the IEEE conference on computer vision and pattern recognition , 2016, pp. 961–971. [5] Y. Yuan, X. Weng, Y. Ou, and K. M. Kitani, “Agentformer: Agent-aware transformers for socio-temporal multi-agent forecasting,” in Proceedings of the IEEE/CVF international conference on computer vision , 2021, pp. 9813–9823. [6] C. Xu, M. Li, Z. Ni, Y. Zhang, and S. Chen, “Groupnet: Multiscale hypergraph neural networks for trajectory prediction with relational reasoning,” in 2022 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) . IEEE, 2022, pp. 6488–6497. [7] Y. Lipman, R. T. Chen, H. Ben-Hamu, M. Nickel, and M. Le, “Flow matching for generative modeling,” in International Conference on Learning Representations (ICLR) , 2023. [8] A. Tong, K. Fatras, N. Malkin, G. Huguet, Y. Zhang, J. Rector-Brooks, G. Wolf, and Y. Bengio, “Improving and Generalizing Flow-Based Generative Models with Minibatch Optimal Transport,” Transactions on Machine Learning Research , 2024. [9] X. Liu, C. Gong, and Q. Liu, “Flow straight and fast: Learning to gen-erate and transfer data with rectified flow,” in International Conference on Learning Representations (ICLR) , 2023. [10] Y. Fu, Q. Yan, L. Wang, K. Li, and R. Liao, “Moflow: One-step flow matching for human trajectory forecasting via implicit maximum likelihood estimation based distillation,” in 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) . IEEE, 2025, pp. 17 282–17 293. [11] Q. Yan, B. Zhang, Y. Zhang, D. Yang, J. White, D. Chen, J. Liu, L. Liu, B. Zhuang, S. Shi et al. , “Trajflow: Multi-modal motion prediction via flow matching,” in 2025 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) . IEEE, 2025, pp. 3923–3928. [12] L. Shi, L. Wang, C. Long, S. Zhou, M. Zhou, Z. Niu, and G. Hua, “Sgcn: Sparse graph convolution network for pedestrian trajectory prediction,” in Proceedings of the IEEE/CVF conference on computer vision and pattern recognition , 2021, pp. 8994–9003. [13] L. Shi, L. Wang, C. Long, S. Zhou, W. Tang, N. Zheng, and G. Hua, “Representing multimodal behaviors with mean location for pedestrian trajectory prediction,” IEEE transactions on pattern analysis and ma-chine intelligence , vol. 45, no. 9, pp. 11 184–11 202, 2023. [14] G. Chen, J. Li, J. Lu, and J. Zhou, “Human trajectory prediction via counterfactual analysis,” in Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , 2021, pp. 9824–9833. [15] Y. Liu, R. Cadei, J. Schweizer, S. Bahmani, and A. Alahi, “Towards robust and adaptive motion forecasting: A causal representation perspec-tive,” in 2022 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) . IEEE, 2022, pp. 17 060–17 071. [16] A. Tarvainen and H. Valpola, “Mean teachers are better role mod-els: Weight-averaged consistency targets improve semi-supervised deep learning results,” Advances in neural information processing systems ,vol. 30, 2017. [17] J.-B. Grill, F. Strub, F. Altch´ e, C. Tallec, P. Richemond, E. Buchatskaya, C. Doersch, B. Avila Pires, Z. Guo, M. Gheshlaghi Azar et al. ,“Bootstrap your own latent-a new approach to self-supervised learning,” 
+
+Advances in neural information processing systems , vol. 33, pp. 21 271– 21 284, 2020. [18] A. Mohamed, K. Qian, M. Elhoseiny, and C. Claudel, “Social-stgcnn: A social spatio-temporal graph convolutional neural network for human trajectory prediction,” in 2020 IEEE/CVF conference on computer vision and pattern recognition (CVPR) . IEEE, 2020, pp. 14 412–14 420. [19] C. Yu, X. Ma, J. Ren, H. Zhao, and S. Yi, “Spatio-temporal graph transformer networks for pedestrian trajectory prediction,” in European conference on computer vision . Springer, 2020, pp. 507–523. [20] T. Salzmann, B. Ivanovic, P. Chakravarty, and M. Pavone, “Trajectron++: Dynamically-feasible trajectory forecasting with heterogeneous data,” in 
+
+European conference on computer vision . Springer, 2020, pp. 683–700. [21] K. Mangalam, H. Girase, S. Agarwal, K.-H. Lee, E. Adeli, J. Malik, and A. Gaidon, “It is not the journey but the destination: Endpoint conditioned trajectory prediction,” in European conference on computer vision . Springer, 2020, pp. 759–776. [22] H. Zhang, G. Li, Z. Guan, J. Wu, S. Bu, and J. Chai, “A spatio-temporal flow matching framework for pedestrian trajectory prediction,” in NeurIPS 2024 Workshop on Behavioral Machine Learning , 2024. [23] Q. Ma, Z. Zhang, P. Qiao, Y. Wang, R. Ji, C. Liu, and J. Chen, “Dual-level masked semantic inference for semi-supervised semantic segmentation,” IEEE Transactions on Multimedia , vol. 27, pp. 4029– 4042, 2025. [24] K. He, H. Fan, Y. Wu, S. Xie, and R. Girshick, “Momentum contrast for unsupervised visual representation learning,” in 2020 IEEE/CVF conference on computer vision and pattern recognition (CVPR) . IEEE, 2020, pp. 9726–9735. [25] M. Caron, H. Touvron, I. Misra, H. J´ egou, J. Mairal, P. Bojanowski, and A. Joulin, “Emerging properties in self-supervised vision transformers,” in 2021 IEEE/CVF international conference on computer vision (ICCV) .IEEE, 2021, pp. 9630–9640. [26] A. Baevski, W.-N. Hsu, Q. Xu, A. Babu, J. Gu, and M. Auli, “Data2vec: A general framework for self-supervised learning in speech, vision and language,” in International conference on machine learning . PMLR, 2022, pp. 1298–1312. [27] Y. Song, P. Dhariwal, M. Chen, and I. Sutskever, “Consistency models,” in International conference on machine learning . PMLR, 2023, pp. 32 211–32 252. [28] M. Adiban, K. Stefanov, S. M. Siniscalchi, and G. Salvi, “S-hr-vqvae: Sequential hierarchical residual learning vector quantized variational autoencoder for video prediction,” IEEE Transactions on Multimedia ,vol. 27, pp. 4321–4332, 2025. [29] S. Pellegrini, A. Ess, K. Schindler, and L. Van Gool, “You’ll never walk alone: Modeling social behavior for multi-target tracking,” in 2009 IEEE 12th international conference on computer vision . IEEE, 2009, pp. 261–268. [30] A. Lerner, Y. Chrysanthou, and D. Lischinski, “Crowds by example,” 
+
+Computer Graphics Forum , vol. 26, no. 3, pp. 655–664, 2007. [31] A. Robicquet, A. Sadeghian, A. Alahi, and S. Savarese, “Learning social etiquette: Human trajectory understanding in crowded scenes,” in European conference on computer vision . Springer, 2016, pp. 549– 565. [32] T. Gu, G. Chen, J. Li, C. Lin, Y. Rao, J. Zhou, and J. Lu, “Stochas-tic trajectory prediction via motion indeterminacy diffusion,” in 2022 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) . IEEE, 2022, pp. 17 092–17 101. [33] P. Xu, J.-B. Hayet, and I. Karamouzas, “Socialvae: Human trajectory prediction using timewise latents,” in European Conference on Computer Vision . Springer, 2022, pp. 511–528. [34] I. Bae, J.-H. Park, and H.-G. Jeon, “Non-probability sampling network for stochastic human trajectory prediction,” in 2022 IEEE/CVF Con-ference on Computer Vision and Pattern Recognition (CVPR) . IEEE, 2022, pp. 6467–6477. [35] C. Xu, R. T. Tan, Y. Tan, S. Chen, Y. G. Wang, X. Wang, and Y. Wang, “Eqmotion: Equivariant multi-agent motion prediction with invariant interaction reasoning,” in 2023 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) . IEEE, 2023, pp. 1410–1420. [36] L. Shi, L. Wang, S. Zhou, and G. Hua, “Trajectory unified transformer for pedestrian trajectory prediction,” in 2023 IEEE/CVF International Conference on Computer Vision (ICCV) . IEEE, 2023, pp. 9641–9650. [37] I. Bae, J. Oh, and H.-G. Jeon, “Eigentrajectory: Low-rank descriptors for multi-modal trajectory forecasting,” in 2023 IEEE/CVF International Conference on Computer Vision (ICCV) . IEEE, 2023, pp. 9983–9995. [38] I. Bae, Y.-J. Park, and H.-G. Jeon, “Singulartrajectory: Universal trajec-tory predictor using diffusion model,” in 2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) . IEEE, 2024, pp. 17 890–17 901. [39] W. Mao, C. Xu, Q. Zhu, S. Chen, and Y. Wang, “Leapfrog diffusion model for stochastic trajectory prediction,” in 2023 IEEE/CVF Confer-ence on Computer Vision and Pattern Recognition (CVPR) . IEEE, 2023, pp. 5517–5526. [40] C. Xu, W. Mao, W. Zhang, and S. Chen, “Remember intentions: Retrospective-memory-based trajectory prediction,” in 2022 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) .IEEE, 2022, pp. 6478–6487. [41] S. Lee, J. Lee, Y. Yu, T. Kim, and K. Lee, “Mart: Multiscale relational transformer networks for multi-agent trajectory prediction,” in European conference on computer vision . Springer, 2024, pp. 89–107. [42] Z. Fang, D. Hsu, and G. H. Lee, “Neuralized Markov random field for interaction-aware stochastic human trajectory prediction,” in Inter-national Conference on Learning Representations , 2025. [43] A. Sadeghian, V. Kosaraju, A. Sadeghian, N. Hirose, H. Rezatofighi, and S. Savarese, “Sophie: An attentive gan for predicting paths compliant to social and physical constraints,” in 2019 IEEE/CVF conference on computer vision and pattern recognition (CVPR) . IEEE, 2019, pp. 1349–1358.
