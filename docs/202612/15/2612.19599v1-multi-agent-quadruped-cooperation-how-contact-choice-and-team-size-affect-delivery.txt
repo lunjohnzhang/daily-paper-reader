@@ -1,0 +1,1623 @@
+Multi-agent Quadruped Cooperation: How Contact
+Choice and Team Size Affect Delivery
+Shrish Choudhary
+MIT EECS
+Cambridge, USA
+shrishc@mit.edu
+Abstract—When a single robot struggles to push an object,
+an additional robot can help complete the task. While an
+additional robot can help, the way it is trained and the size
+of the team heavily influence the task performance. We explore
+this coordination through a quadruped manipulation task using
+ANYmal in simulation across twelve object shapes with position
+and heading targets. We test multi-agent learning methods
+and planning to evaluate the benefit of various coordination
+attempts. We find that at 20 kg, one quadruped delivered 89%
+of objects and a jointly trained pair delivered 90%, while when
+we increased to 60 kg, the pair delivered 53% versus 25% alone.
+We also found that object shapes greatly affect manipulation
+tasks, where assigning contacts explicitly raised success on a
+60 kg arch from 17.5% with traditional MAPPO methods to
+72.5%. Our multi-robot contact planner setup found its best
+completion percentage after extending the deadline from 80 to
+140 seconds, which raised delivery from 62.3% to 71.8% for the
+original planner and from 62.4% to 74.8% when the planner
+penalized repeated failed contacts. We then tested recruitment
+by completing tasks with and without a helper. Across our
+evaluations, we found that recruiting a third robot increased
+delivery by 8.8 percentage points, while recruiting a fourth
+reduced it by 7.2 points. After the fourth robot joined, the
+first three supplied 20 N less force toward the goal, and the
+newcomer contributed only 12 N.
+Code: github.com/ShrishChou/QuadCoop
+Fig. 1. Different groups of ANYmals pushing an 80 kg cube toward the
+green target. The solo pusher failed, the duo and trio succeeded, and the
+four-robot team timed out.
+I. INTRODUCTION
+Coordination comes in many forms and can greatly help or
+hinder progress if not learned properly. We choose the task of
+pushing an object to a goal position with a goal orientation,
+which tests not only translation, but additionally the ability
+for robots to accurately control orientation. This problem
+increases in complexity as more agents are added and requires
+multiple levels of coordination that are challenging. We study
+how much joint training improves cooperative pushing, which
+objects benefit from assigning contacts explicitly, and when a
+team gains from recruiting one more robot.
+We evaluate these choices in QuadCoop, where simulated
+ANYmal quadrupeds are tasked to bring an object within
+10 cm and 6◦of its target pose and hold it there for one second.
+Our main benchmark comprises 1,920 trials per system, which
+come from combinations of twelve shapes, four masses, ten
+starting positions, and four goal configurations. A single
+pusher uses maps of the object to command a learned walker.
+We compare it with pairs trained using independent or multi-
+agent proximal policy optimization (IPPO and MAPPO). We
+continue our comparison by introducing a contact planner
+system for scalability and aiming to create the expected
+behavior RL was not finding. Through this we were able
+to also evaluate different choices of the number of robots
+and the use of regret minimization to determine participation.
+We focused our evaluations on 12 distinctly shaped objects
+with different profiles. Through trying various approaches to
+a complex task, we evaluate the benefits and drawbacks of
+multiple different methods and suggest possible continuations
+of this exploration to be continued in the future.
+II. RELATED WORK
+A. Learning to push with legged robots
+Pushing objects is generally a friction challenge. We push an
+object by using the friction between our feet and the ground to
+apply a force forward. In the case of a quadruped, this requires
+a stable contact between certain legs and a way to contact
+and manipulate the object. Previous work done with FALCON
+establishes an approach using a humanoid embodiment by
+training a lower-body locomotion policy that works under
+heavy loads while keeping upper-body controls [1]. In an
+example, a humanoid’s hands are pulled while requiring a
+1
+arXiv:2612.19599v1  [cs.RO]  12 Dec 2026
+
+
+certain direction and velocity of walking. We use this idea
+to use force fields and objects in the training of the under-
+lying walkers for robust movement and control that higher
+abstractions can rely on. At the team level, Eoh and Park use
+curriculum learning for cooperative object transportation [2],
+and Yu et al. establish PPO as a competitive baseline across
+cooperative multi-agent games [3]. The closest quadrupedal
+pushing system is MAPush. Feng et al. use Unitree Go1
+quadrupeds and approach the task by using a planner focused
+on breaking down the path of the object to the goal by selecting
+intermediate goals in the trajectory [4]. MAPush, however,
+does not focus on a wide variety of objects and is restricted
+to 3 shapes: a cuboid, a cylinder, and a T shape. We look to
+evaluate harder objects where pushing the center of mass or
+simpler algorithms will struggle.
+B. Contact planning and team size
+For harder objects we expect RL may not be able to learn
+the intended actions. For this we use Lynch and Mason who
+characterize how contact location and push direction constrain
+planar object motion [5]. Lindzey et al. ask how many mobile
+robots suffice to move an object through an environment when
+robots must be able to reach suitable pushing positions [6].
+Tang et al. bring these choices together by searching over
+contact configurations and pushing forces, then using feedback
+control to track the resulting motion [7]. Xie et al. instead
+use a learned policy to choose a surface contact and a model
+predictive controller to execute the maneuver [8]. Our planner
+instead searches a finite set of predefined contacts which we
+created for each object as we show in Figure 9. We assume for
+a new object we can generate such contact profiles with the
+use of a simple rule-based approach or an LLM. We then use
+feedback and exploration to evaluate different pairs that can
+use locomotion to realize the best approaches. A high-scoring
+contact may struggle when some information is not available
+or if there is drift from the expectation of the underlying
+walker and the actual action. Having a system that penalizes
+stalling and repeated failures enables the robot to find solutions
+in adversarial cases and account for drift that may exist in
+the simulation-to-real gap or between its planner and walker
+policies.
+C. Learning when and how a helper should join
+With heavier objects, we humans often will ask for help
+from another person. We explore this same idea by exploring
+how policies can use information to decide whether to request
+help from an additional helper and how to integrate the helper.
+We look into two main methods by simulating different options
+and learning with partial and full information. We connect our
+dispatch experiments to prediction with expert advice [9] and
+to bandit methods such as EXP3 and EXP4, which update from
+the payoff of the selected action [10]. We look to answer if
+recruitment is strictly weight-based and if it always holds to
+add an additional helper for harder tasks. Simply accepting a
+helper also raises the question of the best way to integrate a
+helper as an extraneous agent or as a learned part of the team.
+As team size increases, we see that the actual approach to
+the object becomes a harder problem. Two robots may go to
+different contacts but run into each other. Meng et al. learn to
+generate schedules that resolve conflicts among robots moving
+through shared space [11]. Zheng et al. learn which robots
+should receive priority in a warehouse path planner [12]. Prior-
+ity serves as an interesting problem, especially in coordination.
+We see the idea of a leader-follower relationship which current
+planners seem to use. Priority establishes an implicit hierarchy
+that each agent is blind to, but prior work is yet to establish
+how priority shifts when team sizes shift and if teammates are
+introduced as movement is occurring. We explore the question
+of the importance of priority and how we can evolve a high-
+level planner to make use of other choices in walkers and
+pushers to complete tasks with differing levels of difficulty
+and information.
+III. SYSTEM AND TASK
+For our task we work with ANYmal-C quadrupeds in
+MuJoCo. We use a flat plane and place the robot in a start
+position with a set goal position and orientation on the XY
+plane. For success we require a delivery to remain within
+10 cm and 6◦of its target for one continuous second within an
+80 s episode. We set the outcome in 3 areas: 1. success, where
+the team moves the object into its success criteria; 2. timeout,
+where the team has not fallen but does not reach the goal; and
+3. fall, where one or more of the robots in the team tip over 90
+degrees. A timeout could very well result in a success if it is
+given more time, as we found when we extended the time limit
+to 140 seconds, which we go into in the Discussion section C.
+Our decision on the success criteria ensures the robots cannot
+simply force the objects through, especially in rolling cases,
+and has a small tolerance for error. The hold matters because
+an object can cross the goal while still rolling or turning. We
+use the same robot body and walking controller throughout
+the comparison.
+A. Four deliveries for each object
+Figure 2 shows the four different goal configurations where
+A focuses on simple translation, B focuses on translation with
+rotation, C introduces backward movement, and D requires the
+longest transport and the largest nominal turn. We vary the
+robot’s initial bearing and gap between repeats. An important
+consideration is that we allow symmetric objects to have either
+correct orientation as long as it meets the profile while the
+sphere has no heading requirement.
+B. Objects and loads
+The solo pusher trains on seven objects: cube, long rect-
+angular block, sphere, horizontal cylinder, arch, dumbbell,
+and T shape. Figure 3 shows why shape matters to a robot
+pushing with its body. For example, the center of the arch is
+empty at contact height, making a general center of the object
+push wrong. A sphere can roll in any horizontal direction
+while a horizontal cylinder rolls most readily across its axis,
+making rolling contacts a hard task. A narrow beam offers
+2
+
+
+Fig. 2. Using the example of the T object we show four different end points.
+The blue object shows the initial robot placement range while the green object
+shows the target pose. A goes 3 m forward, B goes left, C goes behind and
+right, and D goes 5 m forward with a turn.
+leverage far from its center, but also rotates when pushed off
+center, requiring different leanings. We use the beam, L shape,
+U channel, plus shape, and split-friction block for keeping
+diversity of contact points as well as interesting profiles for
+the robots to learn. These objects were chosen with multi-
+agent coordination in mind to test expected edge cases and to
+extend to harder coordination objects [4].
+Fig. 3. Renderings of the twelve objects used in evaluation. Floor squares are
+0.5 m. The narrow beam, L shape, U channel, plus shape, and split-friction
+block only show up in evaluation and not training. We later removed the
+beam and split-friction block since the push position was not able to properly
+manipulate low objects and there was insufficient information for split-friction
+objects.
+We test every object at 20, 40, 60, and 80 kg. We hypothe-
+size that single-pusher policies will work well on lower masses
+but heavier masses will require cooperation and have better
+performance with the team. For each mass we use ten separate
+robot placements for each of the four deliveries and twelve
+objects to test different approaches and movements. This gives
+40 trials per object and mass, 480 per mass, and 1,920 per
+controller. Of the 3 criteria, timeouts and falls make up the
+failure cases and success makes up the completed case.
+IV. WALKING UNDER LOAD
+To decrease the amount of information the policy has to
+learn, we provide an abstraction that takes an input as a
+velocity and outputs the joint positions the robot needs to
+move to. This lower-level walker observes velocity, turn, and
+lateral moving commands along with body velocities, joint
+positions and velocities, and its previous joint action. We froze
+the walkers for the training of the policies that built on them
+(solo object pusher, MAPPO, IPPO, contact planner).
+We trained the walker with proximal policy optimization
+(PPO). We trained this by first training a walker policy with
+rewards on gait and how closely it followed commanded
+velocity and direction. We kept 25% of episodes training on
+the walker so the walker kept its ability to perform normally
+rather than the jitter we found when only testing on pushing
+objects. In the remaining episodes, we introduced different
+objects (cylinder, cube, sphere, long bar) so that the robot
+could learn to push various objects and keep a reliable posture
+for its end use case with planners. We then took motivation
+from work in [1] and introduced force fields to resist a force
+rather than an object profile or simple walk. Together, these
+enabled us to make the policy learn basic walking, resist
+different forces, and physically push objects. In each test,
+64 simulated robots ran for 10 s. Under a forward command
+of 0.5 m/s, ANYmal averaged 0.54 m/s on clear ground and
+0.25 m/s under a backward force of one quarter of its body
+weight, with no falls in either condition. The important finding
+is that pushing is not only a multi-agent issue but also an
+underlying push problem that needed solving first.
+Figure 4 shows the contact test with a heavier cube.
+Fig. 4. ANYmal following a forward velocity command into a 30 kg cube.
+This isolates the walker before introducing a policy that chooses where to
+push.
+3
+
+
+V. SINGLE-ROBOT PUSHING
+A. Representing a contact surface
+The solo policy observes its own body motion and tilt, the
+object’s relative position, heading and motion, the direction
+and heading error to the goal, and the command history. It also
+receives a compact object description, including its footprint,
+center of mass, symmetry, ability to roll, and how long it
+has held the goal. During training, the critic gets privileged
+information like mass and friction. The actor issues body
+velocity commands from its own observations which use the
+underlying frozen walkers from Section IV.
+These scalar inputs describe the overall object but can miss
+the distinction between a place to push and empty space. We
+saw this especially in the case of the arch, which is hard to
+capture in a single word or description. For this we added a
+robot-centered map of the surfaces at body height and a front
+profile that shows how the shape changes with height just
+like LiDAR. We evaluated the map-equipped policy on the
+same twelve objects across three masses (10, 25, and 40 kg)
+with various directions and movements as well as commanded
+rotations. The maps and their encoders raised success from
+72.7% to 78.8% while on only 40 kg, they raised success from
+48.3% to 55.0%. A convolution applies a learned filter across
+the profiles of each object we keep in our library. This allows
+us to use more concrete information rather than just a simple
+description we had earlier with a center of mass and corner
+description. This use of perception allows us to account for
+unique profiles like our dumbbell and arch. We see an example
+of this with the arch where the top view shows the gap between
+the pillars while the front view shows the bar above them
+(Fig. 5). Separate encoders combine the two views with body,
+object and goal state to select a walker command.
+Top view
+Front view
+Strided convolutions
+Pushing
+policy
+Body, object
+and goal state
+Forward
+lateral
+turn rate
+Separate filters for each view
+Fig. 5.
+Two views of the arch fed to the solo pusher. The colored panels
+are crops of the simulator map exports. Stacks represent convolution layers at
+decreasing spatial resolutions. The network combines their output with scalar
+observations and commands the frozen walker.
+We initialized the mapped policy from the scalar-input
+pusher and trained it with PPO over varying object dimensions
+and masses. We reward progress towards the target position
+and heading as well as contacting and manipulating an object.
+We tried a variety of rewards focusing on an idea of work
+which establishes if the robot is pushing the object in the
+correct direction but found that this limited interesting abilities.
+TABLE I
+SINGLE ANYMAL DELIVERY SUCCESS (%). EACH OBJECT–MASS CELL
+POOLS FOUR GOALS AND TEN PLACEMENTS PER GOAL. THE LAST ROW
+POOLS 480 TRIALS PER MASS.
+Object
+20
+40
+60
+80
+Cube
+100
+97.5
+55
+5
+Long block
+100
+90
+25
+0
+Sphere
+100
+100
+97.5
+95
+Cylinder
+60
+65
+37.5
+25
+Arch
+57.5
+37.5
+17.5
+2.5
+Dumbbell
+95
+47.5
+10
+0
+T shape
+100
+85
+20
+2.5
+Beam
+80
+27.5
+0
+0
+L shape
+100
+82.5
+25
+0
+Split-friction block
+97.5
+12.5
+0
+0
+U channel
+100
+80
+5
+0
+Plus
+77.5
+47.5
+10
+0
+All objects
+89
+64.4
+25.2
+10.8
+Specifically, in the arch we see that the robot does not always
+push on the contact face but instead sometimes uses its back
+leg to wedge the pillar and use it to manipulate it. We did
+not find incredibly new findings with RL, which was a major
+motivator for the integration of the contact planner we see in
+later sections. Physics runs at 200 Hz while the policy and
+walker are at 50 Hz and the robot-centered map updates at
+10 Hz.
+B. What one robot can deliver
+Table I uses the four deliveries in Fig. 2. At 80 kg, the sphere
+accounted for 38 of the solo robot’s 52 successes. The robot
+struggled on heavier weights as expected but importantly,
+turning objects like the cylinder proved challenging with
+only 25% success. The performance of our best solo policy
+motivated the question of whether multiple agents could work
+together to push harder objects without losing individual
+work and whether certain shapes require cooperation to be
+moved.
+Figure 6 shows examples of the evaluated deliveries.
+VI. LEARNING TO PUSH TOGETHER
+A. Adding a robot and training a pair
+For beginning multi-agent training, we started by keeping
+each robot separate but simply enabling it to see the other.
+Each ANYmal has its own pushing policy and the same
+frozen walker. Each actor begins as a copy of the solo actor.
+In addition to its solo inputs, it sees its teammate’s relative
+position, heading, planar velocity, and most recent walker
+command. The partner’s footprint is also represented on its
+top-down map when the partner-map input is enabled. The new
+inputs initially have zero weight, preserving the solo behavior
+at initialization. Both robots receive reward for moving the
+object toward the common goal. Each chooses its own action
+at execution.
+We compare two ways of estimating during training how
+well a push is going [3]. We use independent PPO (IPPO)
+4
+
+
+Fig. 6. Solo evaluation episodes. Left: a 40 kg arch with the goal behind and right. Right: an 80 kg sphere with the distant goal. Rolling allows one robot to
+deliver the sphere even at the largest mass. Below: solo pushes on the 40 kg beam and split-friction block.
+where each robot has its own critic while rewards are given
+based on the object progress in relation to the goal and
+observations give the other robots’ positions and velocities.
+With multi-agent PPO (MAPPO), one critic sees both robots’
+observations and predicts a value for each. For our setup,
+the IPPO critics inherit the solo robot push critic while the
+joint MAPPO critic starts fresh since there is no previous
+joint critic. This required a warm-up for the MAPPO critic
+that can be seen in the code which needed time to provide
+meaningful estimates that failed in multiple initial runs. Thus,
+centralized information changes how the actors learn, while the
+information available for choosing an action remains local.
+A companion test on ten shapes compares one pusher with
+two unmodified copies and with the trained pairs. It covers the
+same four masses and goals, three placements per combina-
+tion, and two evaluation runs per controller (480 distinct tasks).
+The beam and split-friction block are excluded from this
+comparison since the push on the beam required a low push
+that the walker struggled on. For the split-friction block, our
+information setup was not sufficient to distinguish the split-
+friction block from a normal block. The single robot delivered
+52.4%, two solo copies delivered 46.1%, and the jointly trained
+IPPO and MAPPO pairs delivered 65.1% and 65.0%. At least
+one robot fell in 37.3% of two-copy episodes, compared with
+11.7% for IPPO and 13.5% for MAPPO. Deploying a second
+copy of a single push policy decreased completion while a
+jointly trained policy improved delivery and decreased falls.
+B. Preserving solo pushing during joint training
+Warm-starting preserved the solo policy at the first update,
+but subsequent team rewards could move an actor far from its
+starting behavior. We saw this when runs began to collapse and
+additional reward tuning led to worse and worse performance
+dropping to under 25%. To account for this we added a
+Kullback–Leibler (KL) penalty to each actor’s PPO loss that
+discouraged actors from moving far away from the solo pol-
+icy’s velocity commands. On each observation it compares the
+actor’s distribution of velocity commands with the distribution
+from a frozen solo actor seeing the corresponding solo inputs.
+The strength β defines the amount of reliance the policy has
+on the solo pusher and keeps it grounded and keeps it from
+collapsing. Both distribution means are clipped before the
+comparison because the walker limits the commands it can
+take.
+At iteration 3,000, increasing β through 0, 0.02, 0.05, and
+0.20 on the same seed gave delivery rates of 35.1%, 55.9%,
+57.8%, and 49.7% respectively. Each setting used the same
+576 trials (12 objects, four masses, four goals and three
+placements). The gain at a β of 0.05 compared to a β of zero
+was 22.7 points with a 95% confidence interval of [18.6, 26.9].
+In a separate continuation, keeping the anchor gave 65.0%
+delivery versus 22.9% when it faded to zero, showing the
+importance of the KL grounding. This strong improvement
+led to a new incumbent which we kept for the rest of our
+evaluations with the KL regularization factor of 0.05.
+5
+
+
+Fig. 7. Left: MAPPO turns a 40 kg long block on a 5 m delivery. Right: IPPO pushes an 80 kg L shape. Table II also counts failures. Below: MAPPO on the
+dumbbell and IPPO on the plus, both at 80 kg.
+C. Where joint training helped
+On the full twelve-object benchmark, IPPO and MAPPO
+delivered 62.2% and 61.4%, respectively. The clearest benefit
+of a teammate appeared as the load increased (Fig. 8). At 20 kg
+the solo pusher and both trained pairs were already close to
+90%. At 60 kg, MAPPO and IPPO completed around 255 of
+480 deliveries each, versus 121 for the solo pusher. Table II
+shows where that gain came from. On the 60 kg long block
+MAPPO completed 30 of 40 trials, versus 10 of 40 trials for
+the solo pusher. On the arch, MAPPO completed only seven
+while IPPO completed only 11, and both struggled to find the
+cooperation needed for this more complex object. Our initial
+response was to increase training on the failed objects, which
+also still included low performance on the cylinder. However,
+after much training we found little success in trying to sample
+more of the failing objects which motivated rethinking the
+method for cooperation. This gap motivated a new, more
+scalable approach that involved assigning the robots explicit
+places to push.
+Figure 7 shows where the trained robots position themselves
+during successful deliveries.
+20
+40
+60
+80
+Object mass (kg)
+0
+25
+50
+75
+100
+Delivery success (%)
+Solo
+IPPO
+MAPPO
+Planner
+Fig. 8. Delivery success by mass on the full twelve-object benchmark. Each
+point pools 480 trials per system. Table II breaks the three pair curves down
+by object.
+VII. PLANNING CONTACTS FOR TWO ROBOTS
+A common choice for a planner trying to push an object
+is to push at the center of mass. For an arch, this means
+often walking straight through the middle and through the
+6
+
+
+TABLE II
+DELIVERY SUCCESS (%) BY OBJECT AND MASS. EACH PANEL COMPARES THE THREE CONTROLLERS AT ONE MASS. EACH OBJECT USES 40 TRIALS PER
+MASS. ONE DELIVERY CHANGES A CELL BY 2.5 POINTS.
+20 kg
+Object
+IPPO
+MAPPO
+Planner
+Cube
+97.5
+100
+90
+Long block
+97.5
+100
+87.5
+Sphere
+92.5
+95
+100
+Cylinder
+62.5
+65
+42.5
+Arch
+55
+72.5
+92.5
+Dumbbell
+100
+100
+67.5
+T shape
+97.5
+97.5
+65
+Beam
+95
+77.5
+52.5
+L shape
+100
+95
+72.5
+Split-friction block
+95
+92.5
+50
+U channel
+100
+100
+87.5
+Plus
+85
+87.5
+62.5
+All objects
+89.8
+90.2
+72.5
+40 kg
+Object
+IPPO
+MAPPO
+Planner
+Cube
+97.5
+92.5
+90
+Long block
+100
+100
+75
+Sphere
+90
+92.5
+95
+Cylinder
+67.5
+50
+32.5
+Arch
+52.5
+57.5
+92.5
+Dumbbell
+82.5
+65
+65
+T shape
+97.5
+95
+70
+Beam
+67.5
+52.5
+35
+L shape
+95
+95
+82.5
+Split-friction block
+67.5
+65
+27.5
+U channel
+97.5
+92.5
+75
+Plus
+75
+80
+67.5
+All objects
+82.5
+78.1
+67.3
+60 kg
+Object
+IPPO
+MAPPO
+Planner
+Cube
+55
+57.5
+65
+Long block
+70
+75
+60
+Sphere
+90
+92.5
+97.5
+Cylinder
+30
+35
+32.5
+Arch
+27.5
+17.5
+72.5
+Dumbbell
+45
+52.5
+65
+T shape
+72.5
+77.5
+65
+Beam
+15
+15
+2.5
+L shape
+65
+77.5
+42.5
+Split-friction block
+37.5
+32.5
+10
+U channel
+77.5
+57.5
+52.5
+Plus
+52.5
+47.5
+30
+All objects
+53.1
+53.1
+49.6
+80 kg
+Object
+IPPO
+MAPPO
+Planner
+Cube
+10
+12.5
+12.5
+Long block
+35
+42.5
+45
+Sphere
+95
+95
+95
+Cylinder
+30
+27.5
+27.5
+Arch
+7.5
+2.5
+50
+Dumbbell
+15
+15
+30
+T shape
+27.5
+20
+35
+Beam
+2.5
+0
+0
+L shape
+12.5
+27.5
+25
+Split-friction block
+5
+2.5
+0
+U channel
+10
+15
+40
+Plus
+32.5
+27.5
+37.5
+All objects
+23.5
+24
+33.1
+doorway. Instead, the planner considers contact candidates
+on the object’s physical surfaces by generating candidate
+contact points from its shape. Given the remaining position
+and heading error, it computes the translation and rotation it
+wants next. It searches ordered pairs of contacts, one per robot,
+subject to stance separation. For each feasible assignment a,
+the planner minimizes
+J(a) = r(a) + wt max{t1(a), t2(a)} + wsnleave(a).
+(1)
+We set r as the predicted mismatch between the motion
+requested and the push the pair can produce. For example, if
+the object is near the goal but off in orientation and a candidate
+pair will push the object straight, it will get a high r(a), while
+a pair that turns the object will get a low r(a). ti is robot
+i’s estimated travel time to the contact placements which we
+take the max over since we are limited by the slowest robot.
+nleave counts robots leaving an active contact. We charge for
+departure since it most likely adds to time and also leads to
+less cooperation if a single robot is pushing and the other is
+replanning.
+The search evaluates the best contacts to choose where
+to send each robot to push. A learned controller must still
+get each robot there and maintain pressure, which is the
+abstraction our walkers give. Its contact information includes
+its assigned point, push direction and leverage about the
+object’s center of mass, and the other robot’s assigned point.
+The planner outputs velocities that each robot follows via its
+trained walker, which keeps a clear abstraction and allows
+for future iteration on walkers and planners. Figure 9 shows
+the distinction between candidate contacts and a pair actually
+executing a delivery. An important consideration here is that
+we assume we know the shape of the object previously. For a
+real-world application, this could start naive with a mapping
+from Gaussian splatting which we could imagine the robots
+can jointly reconstruct using their positions and cameras to
+create a full view of the object. We assume this as privileged
+information but this could very well be accessed in the real
+world and raises a possible continued experiment where robots
+only see part of an object and have to create candidate pairs
+from what they can see. We propose this as a future extension
+more for real-world deployment.
+7
+
+
+Fig. 9. Left: candidate contact locations and directions on the arch. Right: the pair executes an 80 kg far turn. A useful push must be physically reachable
+from the robots’ starting positions. Below: full evaluation frames for the 80 kg T shape (12 s) and U channel (21 s). The colored arrows show the planner
+assignments for the two robots.
+A. Where explicit contacts helped and where they failed
+At 60 kg the planner delivered the arch in 29/40 trials,
+compared with 11/40 for IPPO and 7/40 for MAPPO. At the
+same mass the ranking reversed on the split-friction block,
+where the planner delivered 4/40, IPPO 15/40, and MAPPO
+13/40. An assumption we make is the lack of information or a
+strong representation may have caused this. Averaged over the
+full benchmark, the planner delivered 55.6%, which came out
+to be lower than the MAPPO and IPPO outcomes. However,
+at 80 kg it led with 159/480 deliveries, against 113 for IPPO
+and 115 for MAPPO. At 60 kg, at least one robot fell in 8%
+of planner trials, versus 24% for IPPO and 22% for MAPPO
+(Fig. 10). The decrease in falls shows that at 60 kg, the planner
+does not necessarily fail but times out more often, which likely
+means the performance is better than MAPPO and IPPO since
+the unrealized timeouts can turn to successes with more time.
+We discuss this further in Section IX, part C. The planner
+performs best at higher weights, where it outperforms MAPPO
+and IPPO and at medium weights has fewer falls by about 15
+percentage points.
+For the horizontal cylinder we changed the planner’s model
+to make rolling across the cylinder’s axis easier than sliding
+along it. At a force budget of 250 N per robot, the fraction of
+Solo
+IPPO
+MAPPO
+Planner
+0
+25
+50
+75
+100
+Episodes (%)
+20 kg
+Solo
+IPPO
+MAPPO
+Planner
+40 kg
+Solo
+IPPO
+MAPPO
+Planner
+60 kg
+Solo
+IPPO
+MAPPO
+Planner
+80 kg
+Delivered
+Fell
+Timed out
+Fig. 10.
+Outcome of every episode on the twelve-object benchmark, split
+by mass. Each bar pools 480 trials (twelve objects, four goals and ten
+placements). A fall means at least one robot fell. At 60 and 80 kg, most
+of the planner’s failures are timeouts rather than falls, while the trained pairs
+fall in roughly a quarter of episodes.
+workable test pushes that produced the intended motion under
+directly applied forces rose from 75% to 100%. With actual
+robots walking to the contacts, the modified planner delivered
+38% and 23% on two placement seeds, versus 31% and 38%
+originally (four masses, four goals, three placements per seed).
+The robots pushed simultaneously only about 15–19% of the
+8
+
+
+time. Improving the model of the object alone did not yield a
+consistent delivery gain. For these cases, the next question is
+whether the team can reach and sustain the selected contacts.
+B. Recovering from failed contacts during final alignment
+Two tests show why a plausible contact can still fail. We set
+a test that focused on turning the long block by keeping it at the
+goal and only offsetting its heading. On ten 80 kg clockwise
+turns of 81◦, the original planner repeatedly detected a stall
+and never switched contacts. We use information on failed
+or stalled contacts to penalize pairs that fail. The delivery
+version acts near the goal after two 2 s windows with both
+robots pressing and little heading gain. We focused our testing
+on development turns where we found the exact-pair memory
+gained 10.9 points, penalizing similar pushes gained 11.2, and
+forcing one switch gained 5.0. We also test between mirrored
+turns to verify that our policy does not have a bias since many
+objects are symmetric and can be pushed in 2 legal orientations
+(dumbbell, beam, etc.), while some even have 4 (plus). On
+fresh mirrored turns spanning the arch and long block (two
+objects, two masses, four turns, ten placements), success rose
+from 72.5% to 86.2%. On the 160 basic turns, success rose
+from 80.0% to 86.9%. On ordinary ten-shape deliveries, two
+repeats of the 480-task benchmark yielded 62.3% and 62.4%
+for the original and modified planners at 80 s and 71.8% and
+74.8% at 140 s (Fig. 12). This contact-penalizing setup proved
+effective as time horizons increased since the biggest gains
+were in the small turns that came at the end of the movement
+which greatly improved performance.
+The penalty adds the recent failure of a contact pair to its
+cost in the same search that compares travel time and predicted
+object motion. Within 0.5 m of the goal, with more than 15◦
+left to turn, the planner measures how much heading error the
+team removes while both robots press for two seconds. We
+found that many of the failed movements were simply because
+the robots continued to try the same movements, which led to
+timing out, while realistically a repositioning or other selection
+could have resulted in completion. For this we define a failure
+as a push with no gain towards the objective while minor
+turns are counted as a partial failure. We use these failures to
+try a new candidate after two failures. Since in our objective
+we had symmetric objects which meant that objects could be
+turned either direction and still make it to the goal position, we
+had the contact planner plan pushes in the counterclockwise
+direction and then try it reversed to check if performance
+changed and were surprised to find a measurable difference
+we had not taken into account in the improvement for the
+two-failure case by going clockwise (Fig. 11).
+Extra time gives a team that changes contacts near the
+goal a chance to walk into its new stance and finish turning.
+In the first repeat, the penalty changed a decision on 12%
+of deliveries at 80 s and 15% at 140 s. The mean number
+of changed decisions per start rose from 0.29 to 0.66. Both
+planners gained about 15–17 points on the 60 and 80 kg
+loads with the longer deadline. At 140 s the clearest advantage
+specifically from the penalty was at 40 kg, where delivery
+0
+10
+20
+Gain over original planner (points)
+Penalize exact pair
+Penalize similar pairs
+Force one switch
+Wait for two failures
+As requested
+Direction reversed
+Fig. 11. What should the planner do when both robots press but the object
+barely turns? From top to bottom, it can penalize the exact contact assignment,
+also penalize nearby assignments on the same faces, force one switch to
+a different assignment, or wait for two failures’ worth of evidence before
+penalizing the exact assignment. Each point compares against the original
+planner on 160 matched starts, using either the original angles or their
+opposites. Whiskers show paired 95% intervals. Zero means equal success.
+rose from 78.8% to 87.1% (paired gain 8.3 points, 95%
+interval 2.5 to 14.2). The T shape showed the largest gain
+by object (Table III). These results support a benefit during
+final alignment. How much of the deadline gain comes from
+switching contacts, as opposed to allowing a slow push to
+finish, remains uncertain. Falls were recorded in 7.7% and
+6.2% of the two 140 s penalty runs, compared with 5.4% and
+5.8% for the original planner. This possible cost was not tested
+separately.
+TABLE III
+DELIVERY SUCCESS (%) ON THE TEN-SHAPE DEADLINE BENCHMARK.
+EACH OBJECT CONTRIBUTES 48 TASKS (FOUR MASSES, FOUR GOALS AND
+THREE PLACEMENTS), EACH RUN TWICE PER PLANNER AND DEADLINE.
+80 seconds
+140 seconds
+Object
+Original
+Penalty
+Original
+Penalty
+Arch
+71.9
+68.8
+83.3
+77.1
+Cube
+75.0
+80.2
+79.2
+85.4
+Cylinder
+34.4
+34.4
+38.5
+44.8
+Dumbbell
+60.4
+60.4
+75.0
+66.7
+L shape
+60.4
+67.7
+71.9
+79.2
+Long block
+46.9
+52.1
+70.8
+76.0
+Plus
+46.9
+43.8
+57.3
+67.7
+Sphere
+89.6
+88.5
+92.7
+87.5
+T shape
+67.7
+59.4
+71.9
+83.3
+U channel
+69.8
+68.8
+77.1
+80.2
+All objects
+62.3
+62.4
+71.8
+74.8
+Figure 13 shows the specific contact change behind the
+turning result.
+C. Can two robots learn where to push from experience?
+Consider two robots pushing an arch toward a goal on the
+left. Pushing on opposite pillars gives the robots room to
+work, but each robot still has to choose which face or corner
+9
+
+
+20
+40
+60
+80
+Object mass (kg)
+0
+25
+50
+75
+100
+Deliveries (%)
+Original planner
+80 s
+140 s
+20
+40
+60
+80
+Object mass (kg)
+Failed-contact penalty
+80 s
+140 s
+Fig. 12. Delivery with 80 or 140 seconds to finish. Each point includes ten shapes, four goals and three placements at one mass, run twice. The extra time
+helped both planners most at 60 and 80 kg. At 140 s, the penalty’s largest gains over the original were at 20 and 40 kg.
+Fig. 13. A long block at 80 kg starts at the target position with 60◦of heading error. The original planner retains the diagonal corners and times out (left).
+After two failed windows one robot moves to a long face and the block turns (right).
+to push. Using our collection of differently shaped objects,
+we set out to find if the robots could discover a useful pair
+of contacts by trying different combinations. We asked how
+much it mattered whether each robot could see what its other
+choices would have earned. The chosen contact points were
+held fixed for the delivery and allowed the robots to adjust their
+walking commands as the objects moved. In our main delivery
+experiment we allowed the planner to change its positions by
+repeating its search.
+We recorded the outcomes of 3,139 simulated pushes across
+60 combinations of shape, goal, and mass (40 or 80 kg).
+We built one table per shape, goal, and mass combination.
+Rows gave the first robot’s contact, columns gave the second
+robot’s contact, and each entry was the pair’s mean score
+across starting placements. Half the episode score came from
+successful delivery and half from how close the object finished
+to its target position and heading. On each of the tasks and
+random seeds, we had each algorithm play 2,000 rounds using
+recorded outcomes.
+We looked into three methods that could see how the team
+would have scored if one robot had changed contact while its
+partner kept the same contact. Regret matching made a contact
+more likely when switching to it would have improved the
+team’s score over previous rounds. Regret matching plus used
+the same comparison but reset negative accumulated regret to
+zero after each round. Hedge gave more weight to contacts that
+had earned higher scores against the partner’s past choices [9].
+EXP3 used a bandit setup with less information where each
+robot observed only the shared score of the pair actually tried,
+simulating many real interactions.
+The difference was clearest during learning, where the most
+frequently played pair was the highest-scoring pair in the
+recorded table in 88–93% of runs for the three full-feedback
+methods, versus 52% for EXP3, the bandit method. A full-
+feedback robot could compare several alternatives after one
+round while EXP3 had to try an alternative to obtain evidence
+about it. However, in fresh starting placements of the same
+tasks, the selected pairs earned similar mean scores with 0.32
+for each full-feedback method and 0.31 for EXP3. On the
+other hand, a rule that focused on spreading the robots apart
+10
+
+
+scored 0.2, and 0.19 for a rule that chose a random usable
+pair (Fig. 14). The random and spaced options give us a
+baseline and point to whether our options are substantially
+better than uninformed cases. Thus even feedback from only
+the attempted push was enough to find useful contacts on
+familiar tasks. In a separate test on unseen shapes, a predictor
+trained on the other shapes averaged 0.19, the same score as
+the random-pair baseline.
+0.0
+0.1
+0.2
+0.3
+0.4
+Mean contact score
+Regret matching
+Regret matching +
+Hedge
+EXP3
+Spread robots apart
+Random usable pair
+0.32
+0.32
+0.32
+0.31
+0.20
+0.19
+Fig. 14. Can experience improve where a pair pushes? Each method picks
+two contacts and faces new starts for the same tasks. The score gives equal
+weight to delivery and final pose accuracy (maximum 1). Methods that learned
+from previous pushes scored 0.31–0.32, compared with 0.19–0.20 for the two
+fixed rules. EXP4 was evaluated separately on whether to recruit a helper in
+efforts towards our k + 1 idea, which we go into in our recruitment section.
+VIII. WHEN SHOULD THE TEAM RECRUIT ANOTHER
+ROBOT?
+A. When Do Two Robots Need Help?
+A pair pushing a heavy object may need more force. A third
+robot can supply that force only if it can reach a useful surface
+while the other two continue pushing. We use the motivation
+for adding a second robot to explore the benefit and drawback
+of recruiting an additional robot to complete tasks.
+B. Does increasing to three robots improve delivery?
+The first question we had was whether simply increasing the
+number of robots always helps. We test this by starting every
+delivery with three robots. We compared separately trained
+two- and three-robot policies on the same tasks. Each mass
+group contained 360 deliveries across ten shapes, four goals,
+three starting placements, and three masses. We saw firsthand
+how more robots were most helpful in the heavier case, so we
+report the lighter and heavier loads separately.
+At lighter loads, both trained pairs completed roughly three
+quarters of their deliveries, and both trios completed fewer. At
+heavier loads, where the pairs succeeded less than one time
+in five, only the MAPPO trio improved on its pair (Table IV).
+We see that there is no discrete point where a trio properly
+outperforms a duo and raise the idea of recruiting a “helper”
+when needed. Previously, our trainings were focused on set
+team sizes from initialization, which brings problems in setting
+TABLE IV
+DELIVERY SUCCESS WHEN ALL ROBOTS START TOGETHER. WITHIN EACH
+ROW, THE PAIR AND TRIO FACE THE SAME 360 TASKS.
+Training method
+Object mass
+Two robots
+Three robots
+MAPPO
+20–60 kg
+76.7%
+58.1%
+IPPO
+20–60 kg
+78.3%
+55.6%
+MAPPO
+80–120 kg
+19.2%
+24.7%
+IPPO
+80–120 kg
+18.3%
+16.4%
+rewards. We run into the issue of a lazy helper where a robot
+stalls doing movements not actually contacting the objects.
+However, when we try to bring robots to work by introducing
+work-based rewards, we run into issues with robots doing little
+useful work or at times working against other robots. For this
+we evaluate the value of an added helper to an ongoing push.
+C. What should the helper do when it arrives?
+In a custom team example, the robots can decide from the
+start what each will do. However, in the case of a recruited
+robot, the robot needs to have a clear way to help the push
+as the robots continue to perform as a duo. We tested two
+ways for a third robot to join a pair after 10 s. In the first, the
+two robots kept their assigned contacts and the helper took
+the highest-scoring vacant contact. The idea behind this was
+an extraneous group approach where the helper entity is not
+considered part of a team but rather an external helper meant
+to work around the team. In the second, the planner evaluated
+assignments for all three robots together. This brings the helper
+robot as a member of the team, which, unlike the extraneous
+helper case, brings an explicit integration into the team.
+On the 80 kg tasks, the choice changed whether recruitment
+helped at all. Assigning the helper a vacant contact reduced
+delivery success relative to continuing with two robots, by 2.6
+and 4.5 percentage points on two sets of starting placements.
+Planning the three contacts together increased success by 18.4
+and 10.0 percentage points on those same sets. From this we
+saw that the integration of the helper robot into the team was
+the best option. However, the extraneous robot question still
+deserves more investigation since we view this as an incredibly
+scalable system. It allows an inductive increase in teams where
+each helper k + 1 is focused on helping the team of size k
+which could also introduce an interesting mix of objectives.
+For example, could an odd helper have a different focus like in
+our case evaluating rotational focuses while even robots focus
+on improving translational objectives? This could possibly
+optimize multiple objectives over multiple robots rather than
+a single objective over multiple robots.
+D. How do we tell whether a particular push needed help?
+A successful three-robot delivery is ambiguous since the
+original pair might have finished on its own. To measure what
+the helper contributed, we saved the state of an ongoing push
+and ran two continuations (Fig. 15). In the first we let the pair
+continue while in the second, the team requested a third robot.
+For realism we penalize the addition of the third robot since
+11
+
+
+recruitment means the robot needs time to get to its position
+and actually provide helpful work. Since the robot does not
+start with the group, we model this wasted time that the pair
+would not have had as a penalty.
+If only the recruited team finished, we counted a rescue.
+If only the original pair finished, we counted a disruption. If
+both finished or both failed, recruitment made no difference
+to the delivery outcome. The net gain from requesting help
+is therefore the fraction of rescues minus the fraction of
+disruptions. We tested this across simulators to test seed
+differences and validate effectiveness. This gives us the target
+of introducing a helper in an otherwise failing process while
+holding back help in tasks that could complete without it.
+Same ongoing push at 20 s
+Keep current team
+Continue replanning
+Request one helper
+Replan team contacts
+Compare delivery by the same deadline
+Fig. 15.
+The dispatcher chooses whether to request one more robot. The
+contact planner chooses where each robot should push. Only simulation
+supplies both delivery outcomes for the same decision.
+Write Y0 for delivery after staying and Y1 for delivery after
+requesting help. The difference Y1 −Y0 is +1 for a rescue,
+−1 for a disruption, and zero when both branches agree. We
+fit two logistic models to predict delivery under each of the
+decisions, which would be additional robot or base group.
+At deployment both see the same current push h: remaining
+distance and heading, object motion, progress, contact force,
+and time since progress. The confirmed pair rule also receives
+the mass and object identity. Its estimate of the benefit of
+calling is
+ˆ︁∆(h) = ˆ︁P(Y1 = 1 | h) −ˆ︁P(Y0 = 1 | h).
+(2)
+An important part here is not simply adding a robot in a
+process that would fail with or without help. Learning a system
+that adds a robot only if it would truly help is important
+since, realistically, a failed team could hurt more robots than
+a smaller failed team.
+E. What the pair learned
+In a separate learned solo-to-pair test, help at 8 s gained 9.0
+delivery points over all starts [6.7, 11.5]. We set the experiment
+by starting with a single robot and allowing the addition of
+robot 2 at 8 s and adding robot 3 at 20 s. This scripted solo
+pusher delivered only about 8%, so its first decision offers little
+information about when to continue alone. Table I evaluates
+the trained solo policy.
+We therefore tested the decision for pairs still pushing at
+20 s. We tested across ten shapes, five masses (20–100 kg), four
+goals, and three placements for 600 tasks per seed. Of 3,600
+starts on six seeds, 3,388 reached an eligible pair decision.
+Table V reports the three pre-specified tests. Within each
+mass, the higher-ranked half gained 11.9 points more from
+the helper than the lower half. For our runs we set a cost
+of 0.1 delivery units per helper request and found that the
+learned rule recruited on 49% of decisions versus 80% for the
+mass-only rule. Their delivery rates were 63.4% and 65.0%,
+respectively. The learned push rule found a similar delivery
+rate while saving robots through a smarter push-based rule
+saving pushes by recruiting around 40% less than a mass-
+based rule.
+TABLE V
+FROZEN PAIR RULE ON SIX FRESH PLACEMENT SEEDS. INTERVALS ARE
+PAIRED 95% BOOTSTRAP INTERVALS OVER TASKS.
+Comparison
+Estimate
+95% interval
+Extra deliveries per 100 requests vs
+mass and object, 10% budget
++3.1
+[−3.7, 10.0]
+Higher vs lower ranked halves, differ-
+ence in helper gain (points)
++11.9
+[9.0, 15.2]
+Payoff vs mass rule per 100 decisions,
+cost 0.1
++1.5
+[0.7, 2.4]
+F. Full feedback and bandit feedback
+Branching lets us hide outcomes to test what a team could
+learn when it sees only the action it took. In full information
+cases, the planner sees all outcomes but in reality, deployments
+do not have the luxury of knowing what would have happened
+with or without help. For this we set each candidate rule to
+decide whether or not to recommend continuing or sending a
+helper. For example, a rule can compare the remaining time
+with the time needed at the current rate of progress and decide
+that an additional robot is needed. We score a rule by delivery
+minus λ times robots added, using λ ∈{0, 0.05, 0.1, 0.2}.
+Recruitment hedge updates each rule using all recorded out-
+comes with knowledge of all branch outcomes. Recruitment
+EXP3 samples one whole rule and sees its payoff. Recruitment
+EXP4 combines the rules’ advice at each decision and updates
+from the path actually taken. Multiple rules can share credit
+when they recommend the same action [9], [10].
+We report regret as the average payoff lost per task relative
+to the best rule on the same training sequence. Across reported
+settings, regret was 0.010–0.018 for Hedge, 0.055–0.090 for
+recruitment EXP4, and 0.077–0.190 for recruitment EXP3.
+Sharing the rules’ advice reduced the cost of partial feedback.
+The delivery rates in Table V come from the separately trained
+two-outcome predictor. In a mass-blind comparison at cost 0.1,
+a fitted predictor trailed the known-mass table by 1.3 payoff
+points [−3.4, 0.9]. Those data do not establish that the team
+inferred the mass.
+12
+
+
+Fig. 16. A fourth robot rescues a 40 kg cylinder delivery. The trio times out (left). After robot 4 joins at 20 s, the matched continuation finishes at 27.1 s
+(right). This illustrates a rescue despite the negative average effect.
+G. Does the rule transfer to a fourth robot?
+A separate tree begins with two robots and permits a third
+at 8 or 20 s and a fourth at 20 s. Two untouched seeds yielded
+941 pair decisions and 920 trio decisions on the corrected
+implementation. Among pairs, always requesting the third
+robot raised delivery by 12.1 points [9.1, 15.1]. However,
+among trios, always requesting a fourth robot reduced delivery
+by 10.3 points [−13.4, −7.3]. Repeating the stay decision
+changed it by only −0.2 points.
+The transferred ranking gave an improvement of −1.8
+points [−8.2, 4.5]. Its threshold requested help on 44% of
+eligible trios and lost 8.5 payoff points per 100 decisions
+compared with never asking. A threshold trained on four-robot
+data chose to stay at three. Figure 16 shows why even that
+result admits individual exceptions.
+IX. DISCUSSION AND CONTINUATION
+Through this project we created multiple tests across various
+different methods and were able to push the ability of teams
+through the choices in our objects. However, a goal we set
+out to prove was the point of the additional help of a single
+robot. We tried enlarging the objects at fixed mass to give the
+robots more surface to share to test if the issue was crowding
+and size of objects. Across enlarged-object trials at 20, 60 and
+100 kg, delivery averaged 29% with two robots, 53% when a
+third was requested, and 46% when a fourth was also requested
+(Table VI). More room alone did little to make a fourth pusher
+useful on average. In a separate development study of 1,417
+eligible trios, a persistent fourth robot delivered 53.3% versus
+63.5% for staying at three. Withdrawing it within 0.75 m of the
+goal recovered delivery to 59.6%. A hypothesis we had was
+that crowding of the planner and robots walking into each
+other resulted in the “too many chefs in the kitchen” issue.
+To test this we allowed the planner to teleport robots to see if
+issues in coordination and planning were the bottlenecks or if
+the actual task was the issue.
+A. Does placing the fourth robot at its contact help?
+For testing our idea on the addition of a helper in larger
+groups, we tested the comparison on ten shapes at 20, 60
+and 100 kg. We kept our four starting configurations, three
+repeats and five placement seeds for a total of 1,800 tasks
+at each object size. We tested with an A/B setup with the
+trio continuing their push alone and comparing it with robot
+4 walking to its assigned stance. The navigation served as
+a challenge as we found that the more robots there were,
+the more collisions came and the higher a need for priority
+was. We also evaluated a teleport option, which we put as
+“place if clear,” to remove the navigation part to see if delivery
+improved when skipping its approach.
+TABLE VI
+DELIVERY SUCCESS (%) ON THE COMPLETED PLACEMENT EXPERIMENT.
+EACH COLUMN USES THE SAME 1,800 STARTS FOR ALL FOUR
+CONDITIONS. THE LAST ROW PLACES ROBOT 4 DIRECTLY AT ITS CONTACT
+WHEN SPACE PERMITS.
+Team and entry
+Original size
+1.5× size
+Two robots
+55
+29
+Three robots
+63
+53
+Four, walk in
+56
+46
+Four, place if clear
+57
+46
+We found that drafting an additional robot cost 7.2 delivery
+points relative to staying at three on the original objects (95%
+interval −9.1 to −5.4) and 6.6 points on the larger ones (−8.4
+to −4.8). Placement was feasible for 242 of 1,057 joins at
+original size and 721 of 1,425 at the larger size. Even on the
+feasible joins at larger sizes, skipping the approach changed
+delivery by only +0.8 points.
+The force measurements showed that on original objects the
+first three robots supplied 89 N along the goal direction when
+they continued alone and 69 N after robot 4 joined (Fig. 17).
+The newcomer supplied 12 N, which left a net decrease of
+around 8 N in total useful force. On larger objects the first
+three went from 72 to 63 N and robot 4 supplied only 2 N.
+While the helper could reach its assigned contact, a group of
+four often resulted in a reduced team’s push.
+Four robots delivered where three failed on 4.9% of original-
+size starts and 4.6% of enlarged starts. The reverse occurred
+on 12.1% and 11.1%. We believe that this is a result of a
+combination of two main factors, shape and the learning of
+13
+
+
+Original size
+1.5 × size
+0
+20
+40
+60
+80
+100
+Force toward goal (N)
+89 N
+81 N
+72 N
+65 N
+Three robots, robot 4 not called
+Original three, after robot 4 joins
+Robot 4
+Fig. 17.
+Force toward the goal in matched continuations with and without
+robot 4. On original-size objects, the three incumbents supply 89 N on their
+own but 69 N once robot 4 joins, and robot 4 adds 12 N. On objects enlarged
+1.5×, the incumbents drop from 72 to 63 N and robot 4 adds 2 N.
+higher-level interactions. A reason we introduced a sphere
+and cylinder was to find if a robot could realize that pushing
+incredibly hard can make use of rolling with a robot that can
+act as a catcher. To see if this behavior would emerge, we
+rewarded quicker completion of tasks. We also tried using a
+curriculum where at first robots were randomized in positions
+around the object. This way the robots could learn either
+a leader-servant relationship or possibly find these implicit
+behaviors. While we did not find successful behaviors that we
+intended, we believe with more time and compute we could
+possibly reward shape and find ways to elicit these intended
+behaviors.
+B. How does coordination across different types of robots
+work?
+We spent a lot of time working on training a walker for both
+ANYmal and Spot from Boston Dynamics. Spot was a weaker
+robot overall and showed less success in the underlying walker
+policy and in the same MAPPO and IPPO setups and tasks.
+However, Spot brought an interesting extension of having an
+attached arm. We have seen multiple videos from RAI of how
+Spot has been able to find interesting behaviors in pushing
+tires and truly benefits from RL. We spent a portion of this
+project focusing on low weight objects with different centers of
+mass and shapes. Our goal was to find if IPPO and MAPPO
+could find interesting coordination that used the quadruped
+arm combo to interact with the object or even possibly with
+each other. An interesting finding we had was that Spot with an
+arm performed better in push tasks than without by swinging
+its arm to gain momentum and help push the object. Due to
+limited time we were not able to explore further down this
+area but it raises the question of how we could use different
+robots that have different behaviors to interact. An example of
+this would be an unstable object with a high center of mass
+and heavy weight. One could imagine a setup where a planner
+can infer latent information of the object and enlist the help
+of two Spot robots and two ANYmal robots. The ANYmal
+robots, which are heavier and have better walkers, could focus
+on the locomotion of the object while the Spot robots could
+focus on the control of the objects by using their arms to
+keep it standing. This experiment can be tested further with
+humanoids like the Unitree G1 forcing a planner to understand
+the strengths and weaknesses of different embodiments and
+smartly delegate work.
+C. Can smarter termination give better evaluations?
+Across two repeats, extending the deadline from 80 to 140 s
+gained 9.5 delivery points [5.9, 12.9] for the original planner
+and 12.4 [9.2, 15.7] for the penalty planner. The penalty gained
+0.1 points [−2.9, 3.2] over the original at 80 s and 3.0 [0.1, 6.0]
+at 140 s. We set a max cap to the trajectory of 140 seconds due
+to timing limits on the Engaging Cluster but acknowledge the
+evaluations are not completely concrete. Especially on heavier
+weights, the robots are trending toward completing a task and
+with more time could improve as we saw from 80 s to 140 s,
+but could also get worse. An extension to this would be to
+train a validator that can reason through the robot execution
+and intent to determine whether to terminate or continue with
+an episode rather than our hard cutoff.
+X. CONCLUSION
+In this paper, we studied two ways to improve cooperative
+pushing. Firstly, we tested how changing where robots push
+on different objects affects task completion and general perfor-
+mance. We then followed this up by testing how performance
+changes as teams get larger and when teams are allowed to
+recruit help. Jointly trained IPPO and MAPPO pairs delivered
+the most objects overall, while explicit contact planning helped
+on shapes that required more specific contacts for coordination.
+On the 60 kg arch, assigning contacts raised delivery success
+from 17.5% with MAPPO to 72.5% with the planner. Across
+the full twelve-shape benchmark, however, MAPPO delivered
+61.4% of objects and the planner delivered 55.6%. The ad-
+vantage of explicit coordination depended on the object but
+also gives a variety of routes to explore. We also changed
+limitations on timing cutoffs and found the planners were on
+the right path. On the ten-shape benchmark, giving each team
+another minute raised delivery by 9.5 points for the original
+planner and 12.4 points for the penalty planner. Both gained
+most on heavy objects but importantly the penalizing stalling
+contacts added a further 3.0 points over the original planner.
+For this we believe an extension creating a more concrete
+termination condition could improve performance and find that
+our policy works better than our reported values.
+The value of another robot also depended on how the team
+could use it. On the original-size objects, adding a third robot
+increased delivery success by 8.8 percentage points, while
+adding a fourth reduced it by 7.2 points. After the fourth robot
+joined, the first three robots produced 20 N less force toward
+the goal, and the newcomer supplied only 12 N, showing that
+the fourth robot hindered pushing ability. Even placing the
+fourth robot directly at an available contact did little to recover
+that loss. For the objects and controllers tested, three robots
+gave the best average result. This shows a simple weight-
+based decision is not sufficient for deciding when to find
+14
+
+
+help. A planner deciding when to recruit should consider the
+object’s shape, the space available for contact, and whether
+an additional robot can contribute force while its teammates
+sustain their push.
+DISCLOSURE OF AI USE
+We used generative AI tools, primarily Claude (Anthropic),
+including Claude Opus 5.5, as a chat assistant and as a coding
+agent on our repository and compute cluster. Prompts were
+written by both humans and AI, and AI-assisted work was
+reviewed by both humans and AI before we relied on it. We
+take full responsibility for all content of this paper, including
+text, claims, code and figures produced with AI assistance.
+Research design and analysis. The research questions, hy-
+potheses, task definition, contact game, recruitment framing
+and experimental design are our own, and the evaluation
+harnesses (matched starts, branching continuations and abla-
+tion arms) were built by hand. AI was not used to generate
+synthetic data, to develop theoretical models, to produce math-
+ematical claims or proofs, or for translation. When MAPPO
+and IPPO performance stalled, we tested whether Claude
+Opus 5.5 could propose next steps for reward shaping on
+the underlying walker policy; the agent alternated between
+blaming the MAPPO rewards and the walker for three days,
+and none of its proposals were adopted. We also tried AI
+for qualitative review of long evaluation videos and found it
+unreliable, so all qualitative judgments of robot behavior in
+this paper are ours. Interpretations of the results are ours.
+Implementation and data processing. AI was used substan-
+tially to implement and debug the MuJoCo environment inte-
+gration, cluster job setup, training scripts and code branches
+for the walker, pusher, MAPPO, IPPO and planner experi-
+ments. AI also wrote the scripts that aggregate evaluation
+logs into the tables and figures, produced evaluation videos,
+formatted the references and the LATEX layout, and suggested
+grammar and clarity edits to text we wrote.
+Verification. We reviewed all AI-written code before using
+it, checked the statistics we report against the per-episode
+evaluation logs in our repository, and regenerated AI-made
+figures from those logs. After the reward-shaping episode
+above, we limited AI agents to bounded tasks with explicit
+stopping criteria rather than open-ended iteration.
+REFERENCES
+[1] Y. Zhang, Y. Yuan, P. Gurunath, I. Gupta, S. Omidshafiei, A.-a. Agha-
+mohammadi , M. Vazquez-Chanlatte, L. Pedersen, T. He, and G. Shi,
+“FALCON: Learning force-adaptive humanoid loco-manipulation,” in
+Learning for Dynamics and Control Conference, 2026, pp. 265–281.
+[2] G. Eoh and T.-H. Park, “Cooperative object transportation using
+curriculum-based deep reinforcement learning,” Sensors, vol. 21, no. 14,
+p. 4780, 2021, doi: 10.3390/s21144780.
+[3] C. Yu, A. Velu, E. Vinitsky, J. Gao, Y. Wang, A. Bayen, and Y. Wu,
+“The surprising effectiveness of PPO in cooperative multi-agent games,”
+in Advances in Neural Information Processing Systems, 2022, vol. 35.
+[4] Y. Feng, C. Hong, Y. Niu, S. Liu, Y. Yang, W. Yu, T. Zhang, J. Tan,
+and D. Zhao, “Learning multi-agent loco-manipulation for long-horizon
+quadrupedal pushing,” arXiv:2411.07104, 2024.
+[5] K. M. Lynch and M. T. Mason, “Stable pushing: Mechanics, controlla-
+bility, and planning,” The International Journal of Robotics Research,
+vol. 15, no. 6, pp. 533–556, 1996.
+[6] L. Lindzey, H. Choset, S. Srinivasa, and R. A. Knepper, “Multirobot
+pushing—how many robots are sufficient?” Robotics Institute, Carnegie
+Mellon University, Tech. Rep. CMU-RI-TR-12-15, 2012.
+[7] Z. Tang, Y. Feng, and M. Guo, “Collaborative planar pushing of
+polytopic objects with multiple robots in complex scenes,” in Robotics:
+Science and Systems, 2024, doi: 10.15607/RSS.2024.XX.063.
+[8] Z. Xie, Y. Xiang, M. Posa, and W. Jin, “Where to touch, how to
+contact: A hierarchical RL-MPC framework for geometry-aware sim-
+to-real manipulation,” arXiv:2601.10930, 2026.
+[9] Y. Freund and R. E. Schapire, “A decision-theoretic generalization of
+on-line learning and an application to boosting,” Journal of Computer
+and System Sciences, vol. 55, no. 1, pp. 119–139, 1997.
+[10] P. Auer, N. Cesa-Bianchi, Y. Freund, and R. E. Schapire, “The non-
+stochastic multiarmed bandit problem,” SIAM Journal on Computing,
+vol. 32, no. 1, pp. 48–77, 2002.
+[11] Y. Meng, N. Majcherczyk, W. Liu, S. Kiesel, C. Fan, and F. Pecora,
+“Reliable and efficient multi-agent coordination via graph neural net-
+work variational autoencoders,” in IEEE International Conference on
+Robotics and Automation, 2025.
+[12] H. Zheng, Y. Ma, B. Araki, J. Chen, and C. Wu, “Learning-guided
+prioritized planning for lifelong multi-agent path finding in warehouse
+automation,” Journal of Artificial Intelligence Research, 2026, doi: 10.
+1613/jair.1.20611.
+15

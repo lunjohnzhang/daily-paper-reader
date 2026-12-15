@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-14</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-15</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 7 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 8 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>5</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-14 08:29:24 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-15 15:08:05 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日筛选7篇机器人多智能体论文，精读4篇，聚焦多机器人协同操作与异构团队无地图协调。最值得看的是NetVLA的网络化视觉-语言-动作模型（8.0/10）和异构机器人团队异步协调的强化学习方案（8.0/10）。普通读者可先浏览这两篇精读，再按需速读轨迹预测与推理时搜索方向。</p>
+<p>今日精选8篇多智能体与群体机器人论文，精读5篇、速读3篇，聚焦路径规划与协同决策。最值得关注的是两篇9.0分多智能体路径规划研究：一篇用“场景演化”学习该在哪里学习，另一篇提出预算约束下的引导刷新控制，并以配对吞吐—调用实验进行验证。建议普通读者先从这两篇精读入手，重点关注它们如何用动态调整替代一次性规划，再按需延伸至群体认知与边缘具身智能方向。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">4 篇</strong>
+    <strong class="dpr-home-dashboard-count">5 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="NetVLA: Networked Vision-Language-Action Models for Coordinated Multi-Robot Manipulation">NetVLA: Networked Vision-Language-Action Models for Coordinated Multi-Robot Manipulation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Mapless Asynchronous Coordination of Heterogeneous Robot Teams via Multi-Agent Reinforcement Learning">Mapless Asynchronous Coordination of Heterogeneous Robot Teams via Multi-Agent Reinforcement Learning</span></li><li><span class="dpr-home-dashboard-paper-title" title="CoSeek: Belief-Guided Regional Coordination for Decentralized Multi-Robot Target Search under Limited Communication">CoSeek: Belief-Guided Regional Coordination for Decentralized Multi-Robot Target Search under Limited Communication</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Learning Where to Learn: Scenario Evolution for Multi-Agent Pathfinding">Learning Where to Learn: Scenario Evolution for Multi-Agent Pathfinding</span></li><li><span class="dpr-home-dashboard-paper-title" title="Budgeted Guidance Refresh Control: A Paired Throughput--Call Study in Lifelong Multi-Agent Path Finding">Budgeted Guidance Refresh Control: A Paired Throughput--Call Study in Lifelong Multi-Agent Path Finding</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-agent Quadruped Cooperation: How Contact Choice and Team Size Affect Delivery">Multi-agent Quadruped Cooperation: How Contact Choice and Team Size Affect Delivery</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>5</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -94,7 +94,7 @@
     <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="ACUC-FM: Anchored Contextual UtilityCalibrated Flow Matching for Multi-Agent Interactive Trajectory Prediction">ACUC-FM: Anchored Contextual UtilityCalibrated Flow Matching for Multi-Agent Interactive Trajectory Prediction</span></li><li><span class="dpr-home-dashboard-paper-title" title="DiffusionPack: Offline Bin Packing with Custom Human Preferences">DiffusionPack: Offline Bin Packing with Custom Human Preferences</span></li><li><span class="dpr-home-dashboard-paper-title" title="Coordinating RL Agents through Scalable Inference-Time Search">Coordinating RL Agents through Scalable Inference-Time Search</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Swarm Robotics through Distributed Swarm Cognition">Swarm Robotics through Distributed Swarm Cognition</span></li><li><span class="dpr-home-dashboard-paper-title" title="FRAME: Fact-Grounded Reasoning and Arbitration for Multiple Embodied Agents on Edge Devices">FRAME: Fact-Grounded Reasoning and Arbitration for Multiple Embodied Agents on Edge Devices</span></li><li><span class="dpr-home-dashboard-paper-title" title="Bi-level Trajectory Optimization and Robustness Evaluation">Bi-level Trajectory Optimization and Robustness Evaluation</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
 </section>

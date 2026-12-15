@@ -1,0 +1,298 @@
+Title: Bi-level Trajectory Optimization and Robustness Evaluation
+
+URL Source: https://arxiv.org/pdf/2612.16277v1
+
+Published Time: Fri, 11 Dec 2026 02:15:51 GMT
+
+Number of Pages: 13
+
+Markdown Content:
+> Proceedings of Machine Learning Research vol vvv:1–13, 2027
+
+# Bi-level Trajectory Optimization and Robustness Evaluation 
+
+Ying Zhang ZYING @STU .PKU .EDU .CN 
+
+School of Advanced Manufacturing and Robotics, Peking University, Beijing, China 
+
+An T. Le AN @ROBOT -LEARNING .DE 
+
+College of Engineering and Computer Sciences, VinUniversity, Hanoi, Vietnam Intelligent Autonomous Systems, TU Darmstadt, Darmstadt, Germany 
+
+Lars Lindemann LLINDEMANN @CONTROL .EE .ETHZ .CH 
+
+Automatic Control Laboratory, ETH Zurich, Zurich, Switzerland 
+
+Meng Guo MENG .GUO @PKU .EDU .CN 
+
+School of Advanced Manufacturing and Robotics, Peking University, Beijing, China 
+
+Abstract 
+
+Trajectory planning in adversarial environments must account for how other robots choose to re-spond. Response opportunities depend on prior actions and can change during execution. However, existing methods often neglect dependencies between responses by aggregating changes as a cost, or assume exact execution of the derived trajectory. This paper formulates a bi-level problem in which a robot selects a feasible timed trajectory to minimize the cumulative effectiveness of opti-mal response schedules. The proposed method embeds response optimization in a batched search over sparse trajectory guides. It finds contact intervals between support points and uses dynamic programming to optimize responses across the full trajectory, allowing many guides to be scored in parallel. The same evaluator reoptimizes responses under expanded detection regions, while an early-passage penalty accounts for execution lag. The resulting score guides the search and the selection of smoothed and retimed trajectories. The batched method takes 55% less time than the fastest baseline. Across 30 environments, spatial and temporal margins reduce closed-loop response effectiveness by up to 16.49% on average and 31.83% in the worst 20% of runs. 
+
+Keywords: Bi-level trajectory optimization, batched search, response scheduling, spatial and tem-poral robustness 
+
+1. Introduction 
+
+Robot motion planning becomes a strategic problem when other robots can adapt their responses; treating their behavior as fixed can overlook these interactions (Burger et al., 2022). Consider testing a robotic monitoring system illustrated in Fig. 1: a mobile robot as the red side must reach a destination while minimizing the measurements collected by stationary sensing robots as the blue side. Each sensing robot can respond only within its sensing range and at or after its initial readiness time, with a recovery interval between responses. The red side seeks a feasible route and timing that minimize the effectiveness of accumulative best responses from the blue side. Recovery constraints make routing depend on previous encounters, as recognized in planning with recovering hazards (Kaczmarczyk et al., 2026). Each responder chooses when to act: an early response can exclude a more effective later one. Execution uncertainty adds a second difficulty: spatial and timing deviations can alter interactions between robots (Rodionova et al., 2023; Sch¨ on and Lindemann, 2026). A position deviation can create contact, while a delay can postpone the exit until after a blue robot becomes ready, as shown in Fig. 1. The blue side can then change its schedule and sharply increase response effectiveness. Spatial and temporal robustness analyses must therefore assess changes in the optimal response under execution errors.    
+
+> © 2027 Y. Zhang, A.T. Le, L. Lindemann & M. Guo. arXiv:2612.16277v1 [cs.RO] 10 Dec 2026 ZHANG LELINDEMANN GUO
+
+Figure 1: (a) The red robot plans a trajectory to minimize the effectiveness of optimal blue re-sponses; (b) Position errors and delays during execution can change the response and effectiveness drastically; (c) 4 candidate trajectories illustrate the trade-offs between nom-inal effectiveness and robustness. 
+
+1.1. Related Work Routing with spatial and temporal costs. Risk-aware routing minimizes accumulated exposure or detection costs (Zabarankin et al., 2006; Royset et al., 2009). Time-dependent shortest paths and safe-interval planning account for changing travel costs and temporal motion feasibility (Orda and Rom, 1990; Phillips and Likhachev, 2011; He et al., 2021). These approaches provide tools for reasoning about where and when to move. However, accumulated costs or prescribed availabil-ity intervals do not by themselves represent a responder that chooses its actions and whose later availability depends on its earlier responses. 
+
+Strategic motion planning. Game-theoretic motion planning represents opposing objectives through reach-avoid and dynamic games (Zhou et al., 2018; Banik and Bopardikar, 2022). Stackelberg formulations embed the follower’s optimal decisions in the planner’s optimization (Burger et al., 2022). Recovery periods have also been modeled on graphs where hazards act automatically on contact (Kaczmarczyk et al., 2026). However, these formulations do not directly capture the choice of how many responses to make and when to make them across separate visits along a continuous timed trajectory. Recovery links these decisions across visits, so deferring an eligible response can preserve a more effective one later. 
+
+Batched trajectory optimization. GPUs accelerate trajectory optimization by evaluating sampled trajectories in parallel for model predictive control (Bhardwaj et al., 2022) or by refining multi-ple initial guesses concurrently for collision-free motion generation (Sundaralingam et al., 2023). GATO parallelizes constrained trajectory optimization both within and across solves (Du et al., 2026). Motion Planning via Optimal Transport (MPOT) batches directional cost probes and applies Sinkhorn updates without requiring objective gradients (Le et al., 2023). Nonetheless, these meth-ods leave open how to score each candidate against an optimal response schedule under recovery constraints. This requires recovering contact intervals between support points and optimizing re-sponses across visits. Smoothing and retiming can change both contact intervals and admissible response times, so the resulting trajectories must be reevaluated. 
+
+Spatial and temporal robustness. Robustness semantics for temporal logic quantify spatial mar-gins to specification violation (Fainekos and Pappas, 2009; Donz´ e and Maler, 2010; Lindemann and Dimarogonas, 2019), while temporal and joint spatiotemporal semantics characterize tolerance to   
+
+> 2SPATIAL AND TEMPORAL ROBUSTNESS
+
+timing and combined perturbations (Rodionova et al., 2023; Sch¨ on and Lindemann, 2026). How-ever, a margin to specification violation does not directly quantify the change in optimal cumulative response effectiveness. Spatial deviations and timing delays can change which responses are feasi-ble under the recovery constraints and which schedule is optimal. Assessing this sensitivity therefore requires reoptimizing the blue-side response schedule for each evaluated perturbation. 
+
+1.2. Our Method 
+
+The proposed framework combines sparse trajectory search with batched evaluation of blue-side re-sponses and execution robustness. For each timed polyline guide, analytic intersections recover con-tact intervals between support points, and dynamic programming optimizes response times subject to recovery constraints across visits. The same evaluator quantifies increases in optimal response effectiveness under the expanded detection regions. An early-passage penalty evaluates execution lag via the same contacts. The nominal response cost and robustness penalties guide a polytope search adapted from our earlier work MPOT. Each iteration scores directional probes across multiple guides in parallel, with response evaluations also batched across robots. This parallelism supports fast evaluation and guide updates despite the repeated response optimizations required for robust-ness assessment. Retained guides are fitted with cubic splines at multiple smoothing levels and retimed under the motion constraints. The resulting trajectories are reevaluated before reference selection because smoothing and retiming can change contact intervals and admissible response times. The user specifies the spatial and temporal margin fractions, and the planner selects the feasible candidate with the lowest task overall cost for that setting. The contributions are: (I) an efficient bi-level trajectory planner , which evaluates sparse guides in parallel and provides a reusable evaluator for comparing trajectories from different plan-ners under the same recovery constraints; and (II) the spatial and temporal robustness measures for adversarial scenarios , which distinguish trajectories with similar nominal costs by quantifying how much optimal response effectiveness fluctuates under execution uncertainties and delays. 
+
+2. Problem Formulation 
+
+2.1. Red-side Kinematics and Constraints 
+
+Consider a red-side robot moving from a given initial position xS to a goal position xG in a planar region X ⊂ R2. Its trajectory γr : [0 , T ] → X , heading θ, and speed v satisfy the following: 
+
+˙γr(t) = v(t)[cos θ(t), sin θ(t)] ⊤, ˙θ(t) = ω(t), ˙v(t) = u(t); (1) where u and ω denote the tangential acceleration and angular velocity inputs, respectively, and T > 
+
+0 is a finite trajectory duration selected by the planner. The states are absolutely continuous, and the dynamics hold almost everywhere. The terminal conditions are γr(0) = xS and γr(T ) = xG.Moreover, the motion constraints are given by: 
+
+0 ≤ v(t) ≤ vmax , −a− ≤ u(t) ≤ a+, |v(t)ω(t)| ≤ alat , t ∈ [0 , T ]; (2) where vmax > 0 is the speed limit, a+, a − > 0 are the acceleration and deceleration limits, respec-tively, and alat > 0 is the lateral acceleration limit. Define ˆ︁ Γr as the set of trajectories γr admitting the duration T with the states and inputs satisfying the endpoint conditions and (1)–(2).    
+
+> 3ZHANG LELINDEMANN GUO
+
+2.2. Blue-side Model and Strategy 
+
+Consider a team of stationary blue-side robots B ≜ {1, · · · , N b}. Each blue robot i ∈ B locates at position ci with detection radius Ri > 0 and recovery interval τi > 0. Its detection region is Di ≜ {x ∈ X : ∥x − ci∥2 ≤ Ri}. Given γr ∈ˆ︁ Γr, its occupancy set is Ti(γr) ≜ {t ∈ [0 , T ] : 
+
+γr(t) ∈ D i}. Robot i first becomes ready at time βi ≥ 0. A response schedule si ≜ (ti, 1, · · · , t i,n i )
+
+with ni ≥ 0 is admissible if and only if every ti,k belongs to Ti(γr) ∩ [βi, ∞) and every con-secutive pair satisfies ti,k +1 − ti,k ≥ τi, including across separate visits. The set Si(γr) in-cludes all such schedules. For t ∈ Ti(γr), the response effectiveness of robot i is given by 
+
+qi(t, γr) ≜ ρi(∥γr(t) − ci∥2), where ρi : [0 , R i] → R≥0 is continuous and nonincreasing. With full preview of γr, robot i chooses an admissible schedule to maximize its cumulative effective-ness Ji(γr, si) ≜∑︁ ni 
+
+> k=1
+
+qi(ti,k , γr). Consequently, the whole team B selects the joint sched-ule sb ≜ (si)i∈B from Sb(γr) ≜∏︁ i∈B Si(γr) to maximize the total cumulative effectiveness: 
+
+Jb(γr, sb) ≜∑︂ 
+
+> i∈B
+
+Ji(γr, si), (3) where the local schedule si is independent across robots and simultaneous responses are allowed. 
+
+2.3. Overall Bi-level Optimization Problem 
+
+The red-side robot selects a feasible trajectory γr ∈ˆ︁ Γr to minimize the cumulative effectiveness Jb
+
+of the optimal joint blue-side response sb ∈ S b(γr), i.e., 
+
+min 
+
+> γr∈ˆ︁ Γr
+
+max  
+
+> sb∈S b(γr)
+
+Jb(γr, sb), (4) which results in a bi-level min–max formulation of a zero-sum Stackelberg game, with the leader– follower structure used in game-theoretic motion planning (Burger et al., 2022; Zhao et al., 2025). The above problem is challenging due to two aspects: (I) For a fixed trajectory, each blue-side robot chooses how many times to respond and when, within the possibly disconnected set 
+
+Ti∩[βi, ∞). These schedule choices preclude direct use of the KKT reformulation of the convexified follower problem in Burger et al. (2022) or the convex follower model in Zhao et al. (2025). In the graph-based recovery model of Kaczmarczyk et al. (2026), hazards act automatically on contact, so they cannot skip an eligible response to preserve a later one; (II) A small change in geometry or timing can move a contact before βi or bring two response opportunities less than τi apart. The optimal response value can then jump, limiting the direct use of functional gradients and local convex approximations from Zucker et al. (2013); Schulman et al. (2014). 
+
+3. Proposed Solution 
+
+The proposed method constructs a feasible reference trajectory that limits blue-side response effec-tiveness under spatial deviations and execution lag, as summarized in Fig. 2. In Sec. 3.1, intersec-tions between guide segments and detection disks identify contact intervals. Dynamic programming then evaluates response schedules while accounting for recovery across visits. The spatial and tem-poral robustness evaluation in Sec. 3.2 characterizes how the expanded detection regions with a temporal penalty might change the blue-side response and the effectiveness. This score guides the batched polytope search in Sec. 3.3 via GPU acceleration. The retained guides are smoothed with   
+
+> 4SPATIAL AND TEMPORAL ROBUSTNESS
+
+Figure 2: Left : Sampled entry and exit points define the sparse polyline guides; Middle : Batched optimization scores the guide perturbations in parallel, using dynamic programming to account for recovery constraints in the response scheduling; Right : Selected guides are connected to the start and goal, smoothed and re-timed. The resulting feasible trajectories are colored by task cost as a combination of effectiveness and robustness. multiple parameter settings and retimed to satisfy the motion constraints. The feasible trajectories are then rescored to select the final reference. 
+
+3.1. Blue-side Response Evaluation for Timed Polylines 
+
+This subsection approximates the inner maximization in (4) for a given red-side guide. Contact intervals along the timed polyline guide are sampled at or after each robot’s initial readiness time, and dynamic programming optimizes the response schedule subject to recovery intervals. 
+
+Timed Polyline Representation. The red-side guide P ≜ (p0, · · · , pN ) is a polyline with fixed endpoints and guide points. A complete guide connects xS to xG. To assign times along the polyline, each nonzero segment is traversed at vmax from (2), yielding the arrival times tj+1 ≜ tj + ∥pj+1 −
+
+pj ∥2/v max . The arrival times are measured from t0 = 0 . Moreover, linear interpolation through the guide points pj at their arrival times tj yields the denser timed polyline γr.
+
+Contact Intervals and Candidate Times. Given the timed waypoints in γr, each segment is intersected with the detection region Di of blue-side robot i ∈ B . Linear interpolation of the waypoint times maps each intersection to a contact interval. Merging overlapping intervals gives an interval representation of the occupancy set Ti(γr) as defined in Sec. 2.2. Each interval is restricted to times t ≥ βi and sampled with spacing at most δ > 0, retaining endpoints and singleton contacts. The output for robot i is the candidate set of response time instances ˆ︁ Ti ≜ {ˆ︁ ti,k }Ki−1 
+
+> k=0
+
+⊆Ti(γr)∩[βi, ∞), containing Ki distinct time instances indexed in increasing order. When no eligible contact occurs, ˆ︁ Ti = ∅ and Ki = 0 .
+
+Response Schedule Optimization. The objective for blue-side robot i ∈ B is to maximize Ji over schedules si ∈ S i(γr) whose response time instances belong to its candidate set ˆ︁ Ti. The product structure of Sb and the additive objective in (3) allow one dynamic program per robot. For robot i,the ordered candidates determine the recovery index k+ ≜ min {j : k < j < K i,ˆ︁ ti,j ≥ˆ︁ ti,k + τi}
+
+when such an index exists, and k+ = Ki otherwise. This index identifies the next eligible instance after a response at ˆ︁ ti,k and can lie in a later detection. Let Vi,k denote the maximum effectiveness obtainable from instance k onward when robot i is ready. The choice to skip or respond gives the    
+
+> 5ZHANG LELINDEMANN GUO
+
+backward recurrence from Kleinberg and Tardos (2006, Chap. 6) 
+
+Vi,k = max {︁ Vi,k +1 , q i(ˆ︁ ti,k , γr) + Vi,k +}︁ , Vi,K i = 0; (5) where the first term skips instance k and the second adds its response effectiveness before resuming at k+. Evaluating (5) backward gives the optimal value Vi, 0, where Vi, 0 = 0 holds when Ki = 0 .The maximization above recover a schedule ˆ︁ si ∈ S i(γr) by backtracking with Ji(γr,ˆ︁ si) = 
+
+Vi, 0. Combining these schedules yields ˆ︁ sb ≜ (ˆ︁ si)i∈B and the approximated effectiveness ˆ︁ Jb(γr) ≜
+
+Jb(γr,ˆ︁ sb) = ∑︁ i∈B Vi, 0. Binary search constructs the recovery indices in O(Ki log(2 + Ki)) time per robot, followed by a linear pass and backtracking. Such evaluations can be batched across trajectories and robots. Note that the joint schedule ˆ︁ sb maximizes (3) over admissible joint sched-ules restricted to each robot’s candidate response times. Since every such schedule is also feasible in continuous time, the resulting effectiveness ˆ︁ Jb(γr) is a lower bound on the continuous inner maximum in (4) for the same timed polyline γr.
+
+3.2. Spatial and Temporal Robustness Evaluation 
+
+Given a timed polyline trajectory γr and the response evaluator from Sec. 3.1, this part accounts for the spatial deviations and temporal delays during execution that might change the actual effective-ness. The spatial evaluation computes the response effectiveness under expanded detection regions, and the temporal evaluation penalizes the exits shortly before robots’ initial readiness times. These terms form the overall augmented cost for the given trajectory γr.
+
+Spatial Robustness Evaluation. Let δs ≥ 0 be the desired spatial margin. Given the timed tra-jectory γr, a prescribed fraction μs ∈ [0 , 1] of this margin is applied to expand each detection radius Ri + μsδs for each blue-side robot i ∈ B . Segment intersections then yield the expanded oc-cupancy sets, thus extending the current contact intervals or introducing new ones. At each contact time t, the response effectiveness is adjusted to ρi(max {∥ γr(t) − ci∥2 − μsδs, 0}). Applying (5) to the resulting contacts with these adjusted values yields the updated response schedule and the cumulative effectiveness Jδ 
+
+> b
+
+under the prescribed spatial margin. 
+
+Temporal Robustness Evaluation. Let η(·) be the nonnegative margin for the delay that might occur during execution, which can be calibrated from historical data. Let ei be the last expanded contact time of robot i before restricting contacts to t ≥ βi. Then, the margin ∆i ≜ βi −ei measures the time between this exit and the initial readiness time βi. Similar to the spatial case, a prescribed fraction μt ∈ [0 , 1] is applied to the delay margin ηi ≜ μtη(ei). To penalize exits shortly before readiness, a penalty Jτi ≜ ρi(Ri)(1 − ∆i/η i)2 is applied for 0 < ∆i < η i and zero otherwise. Summing these penalties yields Jτ
+
+> b
+
+(γr).
+
+Task Overall Cost. For the prescribed robustness fractions, the task overall cost combines the response value and temporal penalty on the expanded geometry: 
+
+Jb(γr) ≜ Jδ
+
+> b
+
+(γr) + Jτ
+
+> b
+
+(γr), (6) where both terms account for the same updated response schedule under the spatial deviations and execution delay. Note that the setting μs, μ t to zero recovers the nominal objective ˆ︁ Jb, while setting both to one yields maximum uncertainty. Thus, the red-side planner can minimize this cost to limit the fluctuation of effectiveness under the prescribed spatial deviations and execution delay.   
+
+> 6SPATIAL AND TEMPORAL ROBUSTNESS
+
+3.3. Batched Optimization and Smoothing 
+
+This subsection searches for a reference trajectory γr that minimizes blue-side response effective-ness while increasing spatial and temporal robustness. Batched search first optimizes sparse polyline guides according to the task overall cost Jb(γr). The retained guides are then smoothed with cubic splines and retimed to satisfy the motion constraints. Finally, the feasible candidates are reevaluated, and the trajectory with the lowest task overall cost is selected as the reference. 
+
+Batched Optimization. The batched optimizer for the red-side polylines adapts the polytope search from our earlier work MPOT (Le et al., 2023). Multiple guides are initialized to explore alternative passages through the detection regions. Let D ≜⋃︁ i∈B Di be the union of blue-side detection regions. Assume that the start xS and goal xG lie outside D. If they belong to the same connected component of X \ D , a guide is initialized within it. Otherwise, entry and exit points are sampled uniformly along ∂D bordering the start and goal components, and middle guides are sampled from a Gaussian process conditioned on each entry–exit pair. An A ⋆ connection from xS to each entry point is cached, and its travel time offsets arrival times on the middle guide. Let L denote the number of initialized guides, each containing N + 1 points, and collect them at iteration k as ˆ︁ Pk ≜ (Pk 
+
+> 1
+
+, · · · , PkL) ∈ RL×(N +1) ×2. Each guide P is timed as in Sec. 3.1 to obtain the timed polyline γr, with the search cost c(P) ≜ Jb(γr)+ λtr ctr (P), where λtr ≥ 0 and 
+
+ctr (P) ≜∑︁ N −1 
+
+> j=1
+
+(1 −cos ϕj ) penalizes the turning angle ϕj between consecutive nonzero segments. The H ≜ L(N − 1) internal points are indexed by h ∈ { 1, · · · , H }. Each pkh ∈ R2 is probed along M unit directions dkhm ∈ R2 of a randomly rotated regular polygon, where m ∈ { 1, · · · , M }.Replacing pkh with pkh + ϱkdkhm gives the scalar probe cost Ckhm ∈ R after recomputing the arrival times and response schedules. The resulting update of each free support point pkh, based on the normalized directional weights, is given as follows: 
+
+wkhm ≜ exp (−Ckhm /ε w)∑︁  
+
+> Mq=1
+
+exp (−Ckhq /ε w) , pk+1  
+
+> h
+
+≜ pkh + αkϱkM∑︂ 
+
+> m=1
+
+wkhm dkhm ; (7) where wkhm ∈ (0 , 1) are scalar weights satisfying ∑︁ Mm=1 wkhm = 1 , and αk, ϱ k, ε w > 0 are design parameters. The probe directions follow our earlier MPOT framework and form positive spanning sets in the direct search, see Le et al. (2023); Audet and Dennis (2006). However, the weights are computed independently for each point via softmax instead of Sinkhorn iterations. After ter-mination, refined start and goal connectors complete the timed polylines, whose overall costs are recomputed. The output is a set of candidate polylines Γr with the K > 0 lowest Jb(γr) values. 
+
+Smoothing and Re-timing. Each timed polyline γr in Γr is further re-sampled by arc length and fitted with a cubic B-spline σ(ζ) with fixed endpoints from Piegl and Tiller (1997, Chap. 3). Note that ζ ∈ [0 , 1] is the geometric curve parameter. The fitting is repeated with several prescribed smoothing factors to generate multiple candidates with larger values allowing more deviations from the guide polyline. Only candidates that preserve the endpoints and stay within the workspace while avoiding self-intersections proceed to the next stage of re-timing. Each retained spline is re-timed via the forward–backward velocity-profile algorithm from the work in Heilmeier et al. (2020) to impose the constraints in (2) at arc-length samples. Let vj denote the speed at sample sj , with ∆sj ≜ sj+1 − sj > 0. The initial speed is set to the maximum feasible value under the current motion. The initial heading is aligned with the path tangent, and the terminal speed is free. Candidates incompatible with these conditions are discarded. Under piecewise-constant tangential acceleration, the interval duration is given by ∆tj ≜ 2∆ sj /(vj +   
+
+> 7ZHANG LELINDEMANN GUO
+
+Figure 3: Left : Planned trajectories for μ ∈ { 0, 0.3, 0.7, 1} in one environment. Crosses mark responses, diamonds mark readiness, and hatching marks the detection region of an ini-tially unready robot; Middle : Execution delay creates an additional response opportunity at μ = 0 . The trajectory at μ = 1 leaves more clearance for tracking errors; Right :Response effectiveness versus lateral deviation and delay for μ = 0 and μ = 1 (top ), and samples, means, and ranges for all four settings ( bottom ). Both μ = 0 .7 and μ = 1 yield lower means and narrower ranges than μ = 0 .
+
+vj+1 ). Accumulating these durations gives the arrival times at the arc-length samples. Let s(t)
+
+denote the distance traveled along the spline under the piecewise-constant acceleration profile, and let ℓ(ζ) denote the spline arc length from its start to parameter ζ. The timed trajectory is γr(t) ≜
+
+σ(ζ(t)) , where ζ(t) ≜ ℓ−1(s(t)) . The candidates passing the geometric and sampled motion checks form the reduced set of candidate trajectories ˜︁ Γr, as illustrated in Fig. 2. 
+
+Reference Selection. Each γr ∈˜︁ Γr is re-evaluated as smoothing and retiming can change its occupancy sets, response schedule, and robustness. Among the generated feasible candidates, the trajectory with the lowest overall cost (6) is selected as the final reference. If ˜︁ Γr = ∅, no reference candidate is returned. By varying the fractions μs, μ t and re-running the planner, the user can com-pare different red-side trajectories obtained under different spatial and temporal planning margins. More examples are given in the numerical studies in the sequel. 
+
+4. Experiments 
+
+For numerical validation, the proposed method is implemented in Python3 using PyTorch for trajectory vectorization and optimization. The experiments are conducted on a computer with an Intel Core i9-14900KF CPU and an NVIDIA RTX 4080 GPU. 
+
+4.1. Simulation Setup 
+
+The 5 km × 4 km workspace has start xS = [0 .2, 0.2] ⊤ km and goal xG = [4 .8, 3.8] ⊤ km . The motion limits are vmax = 50 m /s, a+ = a− = 2 m /s2, and alat = 4 m /s2. 30 environments are sampled, 10 each with 5, 10 , or 15 blue robots, with no detection-free start-to-goal path. Responses follow ρi(d) = Qi(1 − d/ (2 Ri)) within Ri, where Qi is the center effectiveness.                        
+
+> 8SPATIAL AND TEMPORAL ROBUSTNESS
+> (a) Normalized Effectiveness (b) Paired Comparisons
+> μPaired win rate (%, N/R) Winning gap ↑
+> (N/R)
+> 0.345 .13 /54 .87 0.1551 /0.6921 0.745 .71 /54 .29 0.1974 /0.7231 149 .42 /50 .58 0.2719 /0.7121
+
+Figure 4: (a) Relative to nominal planning at μ = 0 , μ = 0 .3 yields the lowest overall mean re-sponse effectiveness, and μ = 0 .7 yields the lowest mean in the worst 20% of runs. (b) 
+
+Under matched disturbances, robust planning wins slightly more often and by larger mar-gins. N and R denote nominal and robust planning, respectively. The winning gap is the mean absolute difference in response effectiveness across pairs in which the correspond-ing planner achieves the lower value. During simulated execution, planned trajectories are tracked by a controller with noisy state observations, first-order acceleration lag, and correlated acceleration disturbances. The control and integration period is 0.02 s ; blue responses are replanned every 1 s . In 600 calibration runs separate from evaluation, spatial deviation is measured from a continuous local projection onto the reference, and the margin is set to the 95 th percentile of per-run maxima, δs ≈ 53 .47 m . The lag margin 
+
+η(t) ≈ max {0, 0.9735 + 0 .08171 t} is fitted by least squares to the maximum lag across calibration runs as a function of reference time t, measured in seconds. 
+
+4.2. Planning Results and Ablation Study 
+
+Four settings μs = μt = μ ∈ { 0, 0.3, 0.7, 1} compare Nominal at μ = 0 with Robust at μ > 0.Each uses five shared planning seeds per environment, with one reference selected per run as in Sec. 3.3 and executed 30 times under matched disturbances across settings. Guide search uses at least 300 initial candidates and at most 60 iterations; up to 20 valid guides with the lowest task costs are completed and fitted at five smoothing levels. Typical stage times are approximately 1.71 s for batched optimization, 0.32 s for start/goal path completion, and 0.33 s jointly for smoothing and selection. The last stage generates up to 100 candidates and selects one feasible reference. 
+
+Trajectory Characteristics. Larger margins increase clearance and reduce reliance on early pas-sage, as illustrated in Fig. 3. At μ = 0 , the reference exits the hatched detection region before readiness, but execution lag creates an additional response opportunity. Small lateral deviations also create extra contact near the first detection boundary at μ = 0 , whereas the μ = 1 trajectory leaves more clearance from this boundary. These trajectory differences are reflected in the 30 ex-ecution samples per reference: Nominal attains the lowest individual effectiveness, 1.85 , but also reaches 4.42 . The larger margins at μ = 0 .7 and μ = 1 reduce mean response effectiveness from Nominal’s 2.64 to 2.35 and 2.42 , respectively. Both settings yield tighter effectiveness distributions, with fewer exceptionally high values across repeated executions. 
+
+Performance Trade-offs. Robust planning improves average and upper-tail performance, while smaller margins preserve the potential for exceptionally low effectiveness. A margin of μ = 0 .3
+
+gives the largest mean reduction of 16 .49% . For the worst 20% of executions, μ = 0 .7 gives the largest mean reduction of 31 .83% in Fig. 4(a). Percentages are calculated relative to Nominal. Nominal retains an advantage in the best executions. The mean of the best 20% of executions is    
+
+> 9ZHANG LELINDEMANN GUO
+
+Table 1: Comparison with baselines under Nominal and Robust settings.                                                  
+
+> Nominal Robust Method T(s) ↓SR (%) ↑∆E(%) ↓T(s) ↓SR (%) ↑∆E(%) ↓
+> Ours 2.47 100.00 +26 .70 2.48 100.00 —MPOT 9.36 92.69 +73 .27 17.68 94.42 +77 .81
+> VP-STO 4.92 99.53 +48 .90 5.53 99.82 +17 .31
+> MINLP-L 72.90 99.80 +101 .79 88.18 97.38 +67 .80
+> GBS 66.97 99.40 +77 .15 91.03 99.98 +59 .61
+
+13 .81% higher at μ = 1 than under Nominal planning. Robust’s gains when it wins outweigh its losses when Nominal wins. It attains lower effectiveness in 50 .58 –54 .87% of matched pairs, and its mean absolute advantage in winning pairs is 2.62 –4.46 times Nominal’s in Fig. 4(b). 
+
+Effect of Middle Guide Optimization. Separating middle guide optimization from connector com-pletion as in Sec. 3.3 reduces both runtime and execution effectiveness. It uses 12 guide points and 
+
+6 per connector; full guide optimization updates 24 points directly. With all other steps unchanged, planning time decreases from 3.042 to 2.481 s and execution effectiveness from 1.5502 to 1.4851 .
+
+4.3. Comparison with Baselines 
+
+Four baselines are compared: MPOT from Le et al. 2023 directly optimizes trajectory points us-ing Sinkhorn updates and a GP smoothness cost, then retimes without smoothing. VP-STO from Jankowski et al. 2023 optimizes B-spline via-points using CMA-ES from multiple initializations. 
+
+MINLP-L embeds the blue-side response DP as value constraints following Bui et al. 2026, then uses multistart local optimization with fixed contact branches. GBS uses beam search on an eight-connected grid, retaining response histories and pruning labels following Irnich and Desaulniers 2005, then smooths and retimes the paths. MPOT and VP-STO run on the GPU, while MINLP-L and GBS run on the CPU. Hereafter, Nominal and Robust use μs = μt = 0 and 0.7.
+
+Method Comparison. Our method achieves the shortest planning times and lowest response ef-fectiveness in both settings, as shown in Table 1. Mean planning time T is 2.47 s for Nominal and 
+
+2.48 s for Robust, 49 .80% and 55 .15% below those of VP-STO, the fastest baseline. All 4,500 
+
+executions per setting satisfy the constraints and reach the goal with SR = 100% . For successful executions, ∆E averages each environment’s percentage increase in mean effectiveness relative to our Robust setting. Even the closest Robust baseline, VP-STO, yields 17 .31% higher effectiveness. 
+
+Benefit of Robustness. Robust settings lower mean response effectiveness for Ours and three of the four baselines. The mean reduction relative to each method’s Nominal setting is 18 .95% for Ours and reaches 19 .95% for VP-STO, the largest improvement among the baselines. MPOT shows a slight rise in mean effectiveness while its success rate improves. 
+
+5. Conclusion 
+
+The bi-level planner embeds recovery-constrained response scheduling in a batched search over sparse trajectory guides. It recomputes optimal schedules over candidate response times under position deviations and execution delays. In simulation, robust planning takes 55% less time than the fastest baseline, and robustness margins reduced mean response effectiveness in the worst 20% of runs by up to 32% relative to nominal planning. Future work will address multi-robot coordination and online replanning in dynamic environments.   
+
+> 10 SPATIAL AND TEMPORAL ROBUSTNESS
+
+References 
+
+Charles Audet and Jr. Dennis, John E. Mesh adaptive direct search algorithms for constrained optimization. SIAM Journal on Optimization , 17(1):188–217, 2006. doi: 10.1137/040603371. Sandeep Banik and Shaunak D. Bopardikar. Attack-resilient path planning using dynamic games with stopping states. IEEE Transactions on Robotics , 38(1):25–41, 2022. doi: 10.1109/TRO. 2021.3123896. Mohak Bhardwaj, Balakumar Sundaralingam, Arsalan Mousavian, Nathan D. Ratliff, Dieter Fox, Fabio Ramos, and Byron Boots. STORM: An integrated framework for fast joint-space model-predictive control for reactive manipulation. In Proceedings of the Conference on Robot Learning ,volume 164 of Proceedings of Machine Learning Research , pages 750–759. PMLR, 2022. Quang Minh Bui, Margarida Carvalho, and Jos´ e Neto. Solving combinatorial pricing problems using embedded dynamic programming models. INFORMS Journal on Computing , 38(2):548– 567, 2026. doi: 10.1287/ijoc.2024.0686. Christoph Burger, Johannes Fischer, Frank Bieder, ¨Omer S ¸ ahin Tas ¸, and Christoph Stiller. Interaction-aware game-theoretic motion planning for automated vehicles using bi-level opti-mization. In 2022 IEEE 25th International Conference on Intelligent Transportation Systems (ITSC) , pages 3978–3985, 2022. doi: 10.1109/ITSC55140.2022.9922600. Alexandre Donz´ e and Oded Maler. Robust satisfaction of temporal logic over real-valued signals. In Formal Modeling and Analysis of Timed Systems , volume 6246 of Lecture Notes in Computer Science , pages 92–106. Springer, 2010. doi: 10.1007/978-3-642-15297-9 9. Alexander Du, Emre Adabag, Gabriel Bravo-Palacios, and Brian Plancher. GATO: GPU-accelerated and batched trajectory optimization for scalable edge model predictive control. In 2026 IEEE International Conference on Robotics and Automation , pages 21823–21830, 2026. URL https: //arxiv.org/abs/2510.07625 .Georgios E. Fainekos and George J. Pappas. Robustness of temporal logic specifications for continuous-time signals. Theoretical Computer Science , 410(42):4262–4291, 2009. doi: 10.1016/j.tcs.2009.06.021. Edward He, Natashia Boland, George L. Nemhauser, and Martin W. P. Savelsbergh. Time-dependent shortest path problems with penalties and limits on waiting. INFORMS Journal on Computing , 33(3):997–1014, 2021. doi: 10.1287/ijoc.2020.0985. Alexander Heilmeier, Alexander Wischnewski, Leonhard Hermansdorfer, Johannes Betz, Markus Lienkamp, and Boris Lohmann. Minimum curvature trajectory planning and control for an au-tonomous race car. Vehicle System Dynamics , 58(10):1497–1527, 2020. doi: 10.1080/00423114. 2019.1631455. Stefan Irnich and Guy Desaulniers. Shortest path problems with resource constraints. In Guy Desaulniers, Jacques Desrosiers, and Marius M. Solomon, editors, Column Generation , pages 33–65. Springer, Boston, MA, 2005. doi: 10.1007/0-387-25486-2 2.    
+
+> 11 ZHANG LELINDEMANN GUO
+
+Julius Jankowski, Lara Bruderm¨ uller, Nick Hawes, and Sylvain Calinon. VP-STO: Via-point-based stochastic trajectory optimization for reactive robot behavior. In 2023 IEEE Inter-national Conference on Robotics and Automation , pages 10125–10131. IEEE, 2023. doi: 10.1109/ICRA48891.2023.10160214. Andrzej Kaczmarczyk, ˇ Simon Schierreich, Nicholas Axel Tanujaya, and Haifeng Xu. Optimal path planning in hostile environments. In Proceedings of the Thirty-Sixth International Conference on Automated Planning and Scheduling , volume 36. AAAI Press, 2026. doi: 10.1609/icaps.v36i1. 42821. Jon Kleinberg and ´ Eva Tardos. Algorithm Design . Pearson Addison-Wesley, Boston, MA, 1 edition, 2006. ISBN 9780321295354. An Thai Le, Georgia Chalvatzaki, Armin Biess, and Jan Peters. Accelerating motion planning via optimal transport. In Advances in Neural Information Processing Systems 36 , volume 36, pages 78453–78482. Neural Information Processing Systems Foundation, 2023. doi: 10.52202/ 075280-3430. Lars Lindemann and Dimos V. Dimarogonas. Robust control for signal temporal logic spec-ifications using discrete average space robustness. Automatica , 101:377–387, 2019. doi: 10.1016/j.automatica.2018.12.022. Ariel Orda and Raphael Rom. Shortest-path and minimum-delay algorithms in networks with time-dependent edge-length. Journal of the ACM , 37(3):607–625, 1990. doi: 10.1145/79147.214078. Mike Phillips and Maxim Likhachev. SIPP: Safe interval path planning for dynamic environments. In 2011 IEEE International Conference on Robotics and Automation , pages 5628–5635. IEEE, 2011. doi: 10.1109/ICRA.2011.5980306. Les Piegl and Wayne Tiller. The NURBS Book . Springer, Berlin, Heidelberg, 2 edition, 1997. ISBN 978-3-540-61545-3. doi: 10.1007/978-3-642-59223-2. Al¨ ena Rodionova, Lars Lindemann, Manfred Morari, and George J. Pappas. Temporal robustness of temporal logic specifications: Analysis and control design. ACM Transactions on Embedded Computing Systems , 22(1):1–44, 2023. doi: 10.1145/3550072. Johannes O. Royset, W. Matthew Carlyle, and R. Kevin Wood. Routing military aircraft with a constrained shortest-path algorithm. Military Operations Research , 14(3):31–52, 2009. doi: 10.5711/MORJ.14.3.31. Oliver Sch¨ on and Lars Lindemann. Spatiotemporal robustness of temporal logic tasks using multi-objective reasoning. In Computer Aided Verification , volume 16684 of Lecture Notes in Computer Science , pages 432–456. Springer, 2026. doi: 10.1007/978-3-032-32537-2 21. John Schulman, Yan Duan, Jonathan Ho, Alex Lee, Ibrahim Awwal, Henry Bradlow, Jia Pan, Sachin Patil, Ken Goldberg, and Pieter Abbeel. Motion planning with sequential convex optimization and convex collision checking. The International Journal of Robotics Research , 33(9):1251– 1270, 2014. doi: 10.1177/0278364914528132.   
+
+> 12 SPATIAL AND TEMPORAL ROBUSTNESS
+
+Balakumar Sundaralingam, Siva Kumar Sastry Hari, Adam Fishman, Caelan Garrett, Karl Van Wyk, Valts Blukis, Alexander Millane, Helen Oleynikova, Ankur Handa, Fabio Ramos, Nathan Ratliff, and Dieter Fox. CuRobo: Parallelized collision-free robot motion generation. In 2023 IEEE International Conference on Robotics and Automation , pages 8112–8119, 2023. doi: 10.1109/ ICRA48891.2023.10160765. Michael Zabarankin, Stan Uryasev, and Robert Murphey. Aircraft routing under the risk of detec-tion. Naval Research Logistics , 53(8):728–747, 2006. doi: 10.1002/nav.20165. Junwu Zhao, Ting Qu, and Yunfeng Hu. Interactive decision-making for autonomous vehicles: A layered game-theoretic framework with situational awareness. Proceedings of the Institution of Mechanical Engineers, Part D: Journal of Automobile Engineering , 239(8):3293–3313, 2025. doi: 10.1177/09544070241252480. Zhengyuan Zhou, Jerry Ding, Haomiao Huang, Ryo Takei, and Claire J. Tomlin. Efficient path planning algorithms in reach-avoid problems. Automatica , 89:28–36, 2018. doi: 10.1016/j. automatica.2017.11.035. Matt Zucker, Nathan Ratliff, Anca D. Dragan, Mihail Pivtoraiko, Matthew Klingensmith, Christo-pher M. Dellin, J. Andrew Bagnell, and Siddhartha S. Srinivasa. CHOMP: Covariant hamiltonian optimization for motion planning. The International Journal of Robotics Research , 32(9–10): 1164–1193, 2013. doi: 10.1177/0278364913488805.

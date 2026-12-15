@@ -1,0 +1,311 @@
+Title: SHAPE: Scaling Collaborative Planning in LLM-Powered Heterogeneous Multi-Robot Systems
+
+URL Source: https://arxiv.org/pdf/2612.19615v1
+
+Published Time: Tue, 15 Dec 2026 01:48:43 GMT
+
+Number of Pages: 9
+
+Markdown Content:
+# SHAPE: Scaling Collaborative Planning in LLM-Powered Heterogeneous Multi-Robot Systems 
+
+Hanqing Yang 1, Zixuan Weng 1, Junjia Guo 2, Jingdi Chen 2, and Carlee Joe-Wong 1
+
+Abstract — Planning in heterogeneous robot teams requires agents to coordinate work allocation based on task require-ments and their capability compositions. Adding robots to heterogeneous teams can enable concurrent work and combine complementary capabilities, but coordination overhead may limit performance gains. Understanding this trade-off requires distinguishing opportunities within a task from how effectively a planning method uses them. We systematically study how collaboration scales across task configurations, collaboration patterns, and team compositions. We characterize tasks with two measures: parallel participation, which captures opportunities for additional robots to work concurrently; and heterogeneous participation, which captures the need for contributions from different robot types. These measures guide the construction of eight embodied tasks across four configurations and two scenarios. We propose SHAPE (SHared Asynchronous Planning with Evolving tasks), which supports adaptive, asynchronous multi-robot planning through a shared, evolving, agent-built task graph and selective notifications. The graph provides a shared task-level representation that agents update as they plan and execute. We evaluate teams of 3, 9, and 15 robots, comparing SHAPE with Individual, Centralized, and Chain in task performance and coordination overhead. Results highlight a trade-off: shared task understanding and timely agreement support effective collaboration, but synchronization costs can limit scaling. SHAPE achieves higher average completion with lower overhead across scales. A shared-channel ablation exam-ines the role of structured task state, and a case study assesses the effect of grouping robots by type. The project web page is available at: https://happyeureka.github.io/shape .
+
+I. I NTRODUCTION 
+
+Heterogeneous multi-robot systems can distribute work across a team and combine capabilities to accomplish tasks beyond the ability of any single robot [1]–[3]. LLMs offer flexible task planning and coordination for such teams [4]–[6]. However, adding more robots does not necessarily improve task performance and may instead increase collaboration overhead [7], [8]. Scaling collaborative planning in LLM-powered heterogeneous robot teams presents two challenges: 
+
+evaluating the capacity additional robots offer and how effectively it is used, and designing mechanisms to coordinate agents’ plans without excessive overhead. 
+
+Evaluation of heterogeneous collaboration. Heteroge-neous collaboration is shaped by interacting factors whose effects are difficult to disentangle: task demands, team com-position, and collaboration patterns. First, tasks differ in how 
+
+Conference on Robot Learning (CoRL 2026) Workshop: Learning Effective Abstractions for Planning (LEAP). 
+
+> 1
+
+Hanqing Yang, Zixuan Weng, and Carlee Joe-Wong are with the Depart-ment of Electrical and Computer Engineering, Carnegie Mellon University, Pittsburgh, PA 15213, USA. Contact: hanqing3@andrew.cmu.edu .
+
+> 2
+
+Junjia Guo and Jingdi Chen are with the School of Electrical, Computing, and Software Engineering, University of Arizona, Tucson, AZ 85721, USA. RidgebackUr        
+
+> Crazyflie
+> Jackal
+> Task configuration Team Composition
+> Parallel Heterogeneity
+> Collaboration Pattern
+> Evaluation
+> Individual centralized Broadcast Chain SHAPE
+> Task Performance Collaboration overhead
+> I'm working on task 1.
+> I'll work on task 2 at the same time to
+> speed up.
+> I can’t start task 3 -- it only becomes
+> available once task 1 is done.
+> Let's move this object to the destination together.
+> We can’t -- our base locks while holding. We need a Jackal as carrier.
+> We complete 10/10 tasks within the time and step limit!
+> We hit the env step limit at 6/10 tasks and have to stop.
+> Let me help you
+> carry the object!
+> ···
+
+Fig. 1. Overview of scaling collaborative planning in heterogeneous robot teams. We vary team composition, task demands, and collaboration patterns to understand the benefits and collaboration costs of adding robots. Tasks vary in parallel and heterogeneous participation (Sec. IV-A). We compare Individual, Centralized, Chain, and SHAPE in terms of task performance and collaboration overhead (Secs. III-D and IV-C). 
+
+capability requirements are distributed across sequential and parallel work [10]. Additional robots may have little useful work to undertake or lack required capabilities; independent task branches may compete for eligible robots; and depen-dency constraints may prevent concurrent progress, causing agents to idle. Second, team composition, the distribution and possible combinations of robot types, determines whether the required capabilities and sufficient parallel capacity are available. More robots of the same type may increase parallel capacity; robots with different capabilities may enable complex work requiring joint capabilities. Third, collaboration patterns determine how agents collaborate through roles and communication, potentially introducing duplicate effort, waiting, and synchronization costs. Task completion rate alone can hardly reveal whether scaling benefits arise from task opportunities, team capabilities, or effective coordination; evaluation must consider both task performance and collabo-ration overhead [10]–[12]. Existing scaling studies examine reasoning and tool-use benchmarks [12]–[15] or simplified embodied settings [16], [17]. However, it remains unclear how task demands and robot-type composition shape the benefits of scaling under embodied constraints. To support interpretable comparisons of embodied het-erogeneous robot collaboration, we represent each task as a typed directed acyclic graph (DAG) and characterize its demands using two quantifiers: parallel participation, which captures how much work can proceed concurrently; and heterogeneous participation, which captures demands of different robot types along sequential paths and within layers. These measures guide the construction of tasks with controlled arXiv:2612.19615v1 [cs.RO] 12 Dec 2026 edit  update  update                            
+
+> join
+> Task Identity  open
+> split
+> join
+> Time
+> Environment Steps
+> tt1 t3
+> A1 RWXIWX
+> A2 RXRWX
+> A3 RWXX
+> Reasoning Waiting Execution Interruption
+> I
+> I
+> Cognitive Time
+> t2
+> A2
+> A1
+> A3
+> Notify 1 (N1): Hey A1, you
+> might want to think again.
+> Notify 2 (N2): Hey A2 and A3, you might want to think again.
+> Identity: id
+> Definition : goal, evaluation
+> State : current state
+> Evidence : source, payload
+> Navitage to arm so it can load object on me
+> Carrier is nearby so I load object on it
+> N1 N2 Fig. 2. Asynchronous multi-robot planning with SHAPE. Agents create and update a shared task representation to track task progress, revise their own plans, and coordinate work within and across robot teams. Selective notifications let agents interrupt one another to synchronize promptly when needed with minimal overhead. Left: the agent-built Task Activity Graph (TAG) represents evolving tasks through task versions (circles) and actions (squares); dashed lanes denote persistent task identities [9]. Right: interactions among agents and with the environment are tracked through transitions among four stages: reasoning (R), waiting (W), execution (X), and interruption (I) [10].
+
+demands in BEHAVIOR [18], [19], a benchmark for embodied household activities in simulated 3D environments. Robots must coordinate under spatial and capability constraints: adding robots may increase collision risk and complicate navigation and co-location, while moving objects requires eligible robots to be within reach of target objects or one another. These requirements extend the evaluation beyond reasoning and message exchange to account for embodied uncertainties, allowing us to evaluate task performance and collaboration overhead across team sizes, compositions, and collaboration patterns. 
+
+Heterogeneous collaboration across scales. Scaling heterogeneous collaboration requires balancing shared task understanding and timely agreement against synchronization costs. Insufficient coordination can cause duplicate effort or incompatible plans, while excessive synchronization can introduce waiting and repeated interruptions. Effective col-laboration, therefore, requires distributing work and adapting collaboration patterns as task, environment, and agent states evolve. Traditional approaches often rely on predefined protocols or policies trained for specific domains and team configurations [20], [21], while LLMs offer flexible coordi-nation through reasoning, communication, and tool use [22], [23]. Recent embodied studies explore different collaboration patterns in LLM-powered multi-robot systems, including structured dialogue among robots and centralized planning for task decomposition, allocation, and feedback-driven multi-stage execution [4]–[6], [24]–[26]. These patterns coordinate agents by exchanging messages about the current state through communication structures; however, communication overhead can increase as teams grow, while fixed communication structures may also limit adaptation to changing coordination needs as immediate task demands change. We introduce SHAPE (SHared Asynchronous Planning with Evolving tasks), which builds on TEA [9] to support multi-robot planning by letting agents asynchronously create and revise a shared, evolving, agent-built task graph and selectively notify others. This makes current task state structurally visible while allowing agents to choose when further coordination is needed. SHAPE achieves higher average completion with lower collaboration overhead across tasks than the baselines, motivating collaboration mechanisms that adapt to evolving task demands while balancing the benefits of shared task understanding, diverse perspectives, and timely agreement with collaboration costs. 
+
+Our contributions. We make three main contributions. 
+
+(1) Evaluating heterogeneous collaboration. We charac-terize task demands through parallel and heterogeneous participation, enabling interpretable scaling comparisons and the controlled construction of eight tasks spanning four configurations across two scenarios. (2) SHAPE for scalable collaboration. We propose an asynchronous planning method in which LLM agents coordinate robot teams through a shared, evolving, agent-built task graph. Each agent plans for one team, updates shared task state, and selectively notifies others. 
+
+(3) Scaling study. We evaluate teams of N ∈ { 3, 9, 15 } robots, with equal numbers of RidgebackUr mobile manipulators, Jackal mobile robots, and Crazyflie quadrotors. We compare SHAPE with Individual, Centralized, and Chain in task performance and collaboration overhead, including a shared-channel ablation and a case study of teams grouped by type. The remainder of this paper is organized as follows. Section II reviews multi-robot collaboration, agent scal-ing, and collaborative task design. Section III presents our asynchronous planning method, Section IV introduces our task characterization and evaluation methodology for heterogeneous robot teams, and Section V reports the results. II. R ELATED WORK 
+
+We outline the relationship between our scaling study and asynchronous planning method with prior work on methods for LLM-based robot collaboration, prior scaling studies of LLM agent systems, and existing evaluation frameworks for multi-agent collaboration in general. 
+
+A. LLM-Based Multi-Robot Collaboration Methods 
+
+LLM-powered multi-robot systems may follow centralized, decentralized, or hybrid collaboration patterns [8]. Centralized methods such as SMART-LLM and COHERENT [5], [6] use an orchestrator to coordinate robots directly or through robot agents. CoELA, RoCo, and DAMCS [4], [24], [27] use decentralized agents that coordinate with one another. DR. WELL [28] further supports decentralized planning through role negotiation and a shared symbolic world model. Continual planning revises plans as the world changes [29]. LiP-LLM [30] optimizes allocation over an LLM-generated dependency graph, while OSDAG [31] schedules tasks online over a graph fixed before execution. In our method, each LLM agent plans for a robot team and coordinates asynchronously with other agents through a shared, evolving, evidence-grounded task graph and selective notifications, enabling agents to adopt more adaptive and task-specific collaboration patterns between robots and across teams. 
+
+B. Scaling LLM Agent Systems 
+
+Increasing the number of LLM agents in a given system can improve performance but also increase collaboration overhead. LLM-agent scaling is commonly evaluated on reasoning, mathematics, coding, and browser-, tool-, or terminal-use tasks [12]–[15]. These studies show that scaling effects depend on task structure, agent capability, and collaboration pattern; and that coordination overhead may offset the benefits of larger teams. However, most of these studies use non-embodied tasks, often with homogeneous agents, and offer limited insight into planning and coordination under heterogeneous robot capabilities and embodied constraints. Embodied work evaluates different collaboration patterns as robot count grows in simplified 2D scenarios and a 3D manip-ulation task [16], while CUBE scales a homogeneous agent population together with environment size and workload [10], [17]. We evaluate scaling across heterogeneous robot types in two realistic scenarios within BEHAVIOR. 
+
+C. Tasks and Evaluation for Multi-Agent Collaboration 
+
+Classical formulations of multi-robot task allocation and their heterogeneous extensions characterize capabilities, coali-tions, task dependencies, decomposability, and coalition-size flexibility [2], [32], [33]. Interactive and embodied benchmarks study these requirements in different settings. For example, Collab-Overcooked gives two agents asymmetric re-sources, actions, and task knowledge [11], while Moving Out studies physically constrained two-agent collaboration [34]. RoCo uses heterogeneous teams of two or three robots [4], and CUBE requires agents to push blocks in a grid world under joint capability constraints [17]. COOP 2 [10] further formalizes embodied collaboration requirements to make the collaboration process evaluable. Prior work has also explored structural representations of agent interactions [35], [36]. BDDL specifies the goal conditions used to evaluate task completion [18], [19], which the Embodied Agent Interface uses for evaluating single-agent embodied decision-making [37]. We quantify task demands for heterogeneous robot teams and design our scaling evaluation tasks in BEHAVIOR using BDDL. III. M ULTI -R OBOT PLANNING AND COLLABORATION 
+
+Our method supports asynchronous multi-robot planning through a shared, evolving, agent-built task graph. Agents plan for their own robot teams, create and revise tasks, record progress and evidence, and selectively notify others. We build on the TEA representation to define the shared task graph [9] and the COOP 2 interaction loop as a framework for asynchronous agent collaboration [10]. 
+
+A. Shared Task State 
+
+We instantiate TEA as DT = ( GD, GT , Z,U), coupling the 
+
+Dynamic Interaction Graph (DIG) GD, the Task Activity Graph (TAG) GT , environment state Z, and tool set U. The two graphs are 
+
+GD = ( E, H, LD), GT = ( Q, A, Φ, LT ). (1) In the DIG, E contains information events, H LLM-agent activations, and LD their information-flow edges. Each ac-tivation records its available inputs, ordered tool calls, and returned events. In the TAG, Q contains task versions, A
+
+task actions (shown in Table I), LT their relationships, and 
+
+Φ evidence attachments.                                   
+
+> TABLE I TASK ,EVIDENCE ,AND NOTIFICATION TOOLS WITH AGENT -SUPPLIED ARGUMENTS .
+> Tool call Description
+> OPEN (δ,σ)Create a task with a fresh identity.
+> EDIT (q,δ′)Revise a goal or evaluation rule.
+> UPDATE (q,σ′)Update the current state.
+> SPLIT (q,{(kj,δj,σj)}mj=1)Create subtasks or branch out.
+> JOIN ({qj}mj=1,k′,δ′,σ′)Combine input task versions.
+> CLOSE (k)Mark the identity as closed.
+> ATTACH (s,x,q)Attach evidence to task version q.
+> NOTIFY (Jj)Interrupt agents in Jj.
+
+Agents create and revise tasks using the TEA tools (Table I). Each task version q = ( k, δ , σ ) ∈ Q records a persistent identity k, a specification δ containing its goal and evaluation rule, and a state σ . EDIT and UPDATE revise δ and σ
+
+by appending new versions with the same task identity. An attachment φ = ( s, x, q) ∈ Φ links a source s and payload 
+
+x to an exact task version q. Agents attach evidence to task versions to indicate task status and inform subsequent decisions. For example, evidence may come from BDDL evaluation results or agent-generated messages. 
+
+B. Asynchronous Planning and Execution 
+
+Let J index the LLM agents. The Multi-Agent Environ-ment Interaction Loop (MAEIL) from COOP 2 [10] tracks the agents asynchronously and separates cognitive time ˆ tFig. 3. Interaction traces make collaboration overhead visible during planning and execution. Each LLM agent plans its robot team’s actions and may exchange messages with other agents. Rows show team planning and robot activity. Transitions among four stages capture interactions among agents and with the environment. Colors distinguish reasoning, waiting, execution, and interruption periods; arrows indicate messages between agents. 
+
+from environment steps t. For each LLM agent j ∈ J, the trace records a stage q j,ˆt ∈ { R, W, X, I}, denoting reasoning, waiting, execution, or interruption stages, with duration ∆ˆt j,ˆt .
+
+C. Agent collaboration with SHAPE 
+
+SHAPE (SHared Asynchronous Planning with Evolving tasks) enables asynchronous collaboration through a shared task graph [9]. Each agent can observe the task graph, so at each activation, agent j ∈ J runs a tool-calling loop to update its plan using environment observations oE, j and task observations oGT , j. The task observations oGT , j contain the latest versions of open tasks, agent work histories, and structural relationships among tasks. Each agent j has a notification budget b j ∈ Z≥0, which resets after each environment step. Within this budget, the agent may call 
+
+notify to send a notification message containing the sender’s name to each selected recipient, causing the recipient to enter the interruption stage I and giving it a chance to revise its decisions. The environment advances only when all agents have actions ready for the next step. For each planning decision, agent j produces a tuple with three components: 
+
+(uT, j, ˆπ j, Jj) ← LLM (oE, j, oGT , j). (2) Here, uT, j specifies a TAG tool (Table I) and its arguments, ˆπ j is the proposed execution plan, and Jj ⊆ J \ { j} contains the selected recipients. Both uT, j and Jj may be empty, and no notification budget is consumed when Jj = ∅. The TAG effect is realized before notify is called. 
+
+D. Robot Teams and Collaboration Patterns 
+
+Let J = {0, . . . , M − 1} and K = {0, . . . , N − 1} denote the index sets of M LLM agents and N robots, respectively. Each agent j ∈ J is responsible for one robot team Kj ⊆ K, with the teams partitioning K. It generates a plan for each robot 
+
+k ∈ Kj and, unless interrupted, resumes planning once all robots in its team complete their current plans. Collaboration patterns can affect performance and scalabil-ity [12], [16]. We compare our method with three representa-tive patterns. In Individual , agents plan independently without communicating. In Centralized , agent 0 ∈ J also serves as coordinator, and other agents exchange messages with it. In 
+
+Chain , agents communicate in index order: each considers earlier messages, broadcasts its own message to all following agents, and then plans for its team. In our method, agent j
+
+selects a recipient subset Jj ⊆ J \ { j} for each notify call. 
+
+Eind = /0, Ecen = {(0, j), ( j, 0) : j̸ = 0},
+
+Echain = {( j, j′) : j < j′}, Eours = {( j, j′) : j′ ∈ Jj}.
+
+(3) IV. E VALUATING HETEROGENEOUS MULTI -R OBOT 
+
+COLLABORATION 
+
+We study how heterogeneous robot collaboration changes with task collaboration demands, team size and composition, and collaboration method. We use BEHAVIOR’s BDDL language to specify task initial and goal conditions and OmniGibson for simulation and robot execution. Team size and composition determine available capabilities and capacity, while task demands determine how many robots can contribute and which capabilities are needed. The collaboration method determines how effectively the team can use these resources without excessive coordination overhead. 
+
+A. Quantifying Task Demands for Heterogeneous Teams 
+
+To systematically evaluate collaboration in heterogeneous robot teams, we characterize tasks using two measures: 
+
+parallel participation P (T ), which captures opportunities to use larger teams, and heterogeneous participation C (T ),which captures the need for different robot capabilities. Crossing low and high levels of these measures yields four task configurations, each instantiated in two embodied scenarios, for 8 tasks in total. 
+
+Typed evaluation task graph. Let R be the set of robot types. We represent each task as a typed DAG T = ( V, E, ρ)
+
+for evaluation. Each node v ∈ V represents a task goal, and 
+
+ρv ⊆ R contains the robot types eligible to complete it. Each directed edge (u, v) ∈ E represents a dependency, such that the completion of v is counted only after u has been completed. We instantiate the typed DAG T as evaluation criteria in BEHAVIOR and translate it into a task description containing task context and completion conditions. Based on this description, agents develop their own plans and use the agent-generated TAG GT to maintain and revise a shared understanding of tasks and progress during execution. 
+
+Two quantifiers. (1) Parallel Participation P(T ) estimates the average amount of task work that can be performed concurrently, assuming sufficient eligible robots and resources. Fig. 4. Example trajectory for transporting a light object. The RidgebackUr manipulator first navigates within reach of the object, and the Jackal carrier moves alongside it. The manipulator then grasps the object and loads it onto the waiting carrier. The manipulator cannot navigate while holding an object. After transport, it unloads the object and places it on the target. Each navigation spans multiple environment steps, with duration proportional to distance. TABLE II             
+
+> SYMBOLIC TOOLS .R, J, AND CDENOTE THE RIDGEBACK UR MANIPULATOR , J ACKAL CARRIER ,AND CRAZYFLIE QUADROTOR . S TEPS DENOTES EACH TOOL CALL ’S DURATION IN ENVIRONMENT STEPS . M ANIPULATION REQUIRES TARGETS WITHIN DISTANCE r,REACHED VIA N A V I G A T E T O WHEN NEEDED . F AILED ACTIONS RETURN A TYPED ERROR CODE INSTEAD OF THE EXPECTED EFFECT .
+
+Action Argument Steps R J C Expected effect 
+
+navigate to object id / robot id 10 d ✓ ✓ ✓ Teleport near the target, carrying held and loaded objects; 10 steps per meter of travel distance d.
+
+grasp object id (light) 1 ✓ × ✓ Pick up an object into the hand; distance ≤ r.
+
+object id (heavy) 1 ✓ × ×
+
+place on top object id (surface) 1 ✓ × ✓ Put the held object on the target’s surface; distance ≤ r.
+
+load onto robot id (J only) 1 ✓ × ✓ Move the held object onto the carrier’s back; distance ≤ r.
+
+unload from robot id (J only, light cargo) 1 ✓ × ✓ Take the object riding on the carrier into the hand; 
+
+robot id (J only, heavy cargo) 1 ✓ × × distance ≤ r.
+
+wait t ∈ [1, 600 ] t ✓ ✓ ✓ Hold the current configuration for t steps. 
+
+To construct dependency layers, we add a dummy source node v0, representing a starter task with no meaningful work, and connect it to every task node that originally has no predecessor. Let ℓ(v) denote the number of edges in the longest directed path from v0 to v, with ℓ(v0) = 0. The number of dependency layers is K = max v∈V ℓ(v), and the width of layer k is bk = |{ v ∈ V : ℓ(v) = k}| . (2) Heterogeneous Participation C(T ) measures the average fraction of robot types required by each subtask. Let R denote the set of robot types in the team and ρe ⊆ R the types required by edge 
+
+e ∈ E. The fraction required by edge e is δ (e) = |ρe|/|R|.
+
+P(T ) = 1
+
+K
+
+> K
+
+# ∑
+
+> k=1
+
+bk, C(T ) = 1
+
+|E| ∑
+
+> e∈E
+
+δ (e). (4) LL LH HL HH 
+
+P(T ) 1 1 5 5
+
+C(T ) 0.33 0.66 0.33 0.66 
+
+Task Configurations. 
+
+We cross low and high levels of parallel participation P(T )
+
+and heterogeneous participation C(T ) to form the four configurations shown. The first and second letters denote the levels of P(T ) and C(T ), respectively. All tasks have a similar total workload, with the same numbers of nodes |V | and edges |E|.
+
+B. Team Scale and Composition 
+
+We vary team size while maintaining balanced robot-type composition to study scaling. We group robots into teams of three, with one robot of each type per team. Each LLM agent plans for one team. We evaluate 3, 9, and 15 robots, corresponding to 1, 3, and 5 LLM agents, respectively. 
+
+C. Performance and Collaboration Overhead 
+
+Task performance is measured by task completion rate (CR) and environment steps (ES). CR is the fraction of task-graph nodes completed by the end of a run, CR = |Vdone |/|V |.ES is the number of environment steps used to complete all nodes, up to a maximum. 
+
+Collaboration overhead is measured by aggregate agent waiting time (WT), interruption time (IT), and message load (ML). From the LLM agents’ MAEIL traces, WT =
+
+∑a ∑ˆt 1[qa,ˆt = W]∆ˆta,ˆt , IT = ∑a ∑ˆt 1[qa,ˆt = I]∆ˆta,ˆt , and ML =
+
+| ˆM|, where a ranges over all LLM agents controlling the robot teams. WT and IT aggregate time spent waiting and handling interruptions, respectively, while ML counts one message per recipient for each send, including the dummy messages sent by notify .V. R ESULTS 
+
+Agents interact with the environment using the symbolic tools in Tab. II. These tools abstract low-level motion planning and control, while robots and objects still occupy physical space in a shared embodied environment. Concurrent actions can still lead to collisions or race conditions. For example, two robots may teleport to overlapping locations or attempt to grasp the same object, with one robot’s grasp failing if the other picks up the object first. Fig. 5. Embodied evaluation scenarios and task configurations. Left: RidgebackUr mobile manipulators, Crazyflie quadrotors, and Jackal mobile robots form balanced teams of N ∈ { 3, 9, 15 }, with equal numbers of each type. Center: scene and task examples from Merom 1 int and Beechwood 0 int. Right: typed evaluation task graphs span low and high P(T ) (rows) and C(T ) (columns), yielding four configurations per scene and eight tasks in total. TABLE III 
+
+RESULTS BY SCENARIO , TASK CONFIGURATION , AND TEAM SIZE . ENTRIES AVERAGE THREE RUNS IN EACH OF TWO SCENARIOS . M ETRICS ARE TASK COMPLETION RATE (CR) AND ENVIRONMENT STEPS (ES), MEASURING PERFORMANCE ; AND AGENT WAITING TIME (WT), INTERRUPTION TIME (IT),  
+
+> AND MESSAGE LOAD
+
+(ML), MEASURING OVERHEAD . ES IS THE EPISODE ’S STEP COUNT WHETHER IT COMPLETED OR RAN OUT ; WT, IT AND ML ARE UNDEFINED WITH A SINGLE TEAM (N = 3) AND THUS OMITTED . S HADING SEPARATES THE FOUR TASK CONFIGURATIONS .
+
+LL LH HL HH 
+
+N Method CR ↑ ES ↓ WT ↓ IT ↓ ML ↓ CR ↑ ES ↓ WT ↓ IT ↓ ML ↓ CR ↑ ES ↓ WT ↓ IT ↓ ML ↓ CR ↑ ES ↓ WT ↓ IT ↓ ML ↓
+
+> S1:Merom 1 int
+
+3 Individual 1.0 2707.0 – – – 0.8 5301.7 – – – 1.0 2267.7 – – – 0.8 5642.7 – – –Centralized 1.0 1859.0 – – – 0.8 5916.3 – – – 1.0 1623.0 – – – 0.7 5954.0 – – –Chain 1.0 3326.0 – – – 0.9 5228.7 – – – 1.0 3021.7 – – – 1.0 4561.0 – – –SHAPE 1.0 3296.3 – – – 1.0 5221.7 – – – 1.0 1485.3 – – – 1.0 4484.0 – – –9 Individual 1.0 2000.3 38.2 - – 0.2 5963.7 27.2 – – 1.0 1553.0 26.0 – – 1.0 3210.0 36.2 – –Centralized 1.0 3213.7 222.1 97.3 26.7 0.6 4817.7 484.3 211.6 44.0 1.0 1233.3 149.1 93.6 28.0 0.8 2768.3 427.6 309.8 48.0 Chain 1.0 2007.7 654.9 166.5 28.7 0.3 3353.3 1248.9 308.6 42.0 1.0 796.0 643.6 176.8 20.3 0.8 2230.7 1178.9 313.7 37.3 SHAPE 1.0 3314.0 125.0 22.3 10.3 1.0 4563.0 231.9 39.5 15.7 1.0 1259.7 117.1 39.5 6.3 1.0 2431.3 114.4 26.8 5.3 15 Individual 1.0 1973.0 73.9 – – 0.2 4669.7 87.7 – – 1.0 1223.7 66.5 – – 0.7 2196.3 159.6 – –Centralized 1.0 3237.7 441.7 205.7 58.7 0.2 3453.3 1075.1 310.5 74.0 1.0 602.3 139.0 69.6 21.3 0.9 1551.3 771.7 259.1 53.3 Chain 0.8 1846.3 2255.2 559.5 110.0 0.2 2223.3 2128.6 540.4 109.7 1.0 458.0 1182.2 281.5 57.3 0.6 731.7 2154.9 439.2 72.3 SHAPE 1.0 3275.0 339.9 95.8 36.3 0.8 5066.3 587.0 122.7 39.3 1.0 1226.0 354.8 103.4 21.3 0.8 2146.3 469.1 153.5 28.7 S2:Beechwood 0 int 3 Individual 1.0 2077.0 – – – 0.9 5555.7 – – – 0.9 4676.3 – – – 0.9 5089.3 – – –Centralized 0.9 3089.3 – – – 0.9 5722.0 – – – 1.0 3733.7 – – – 0.9 5208.7 – – –Chain 1.0 1522.3 – – – 0.9 4928.0 – – – 1.0 2445.7 – – – 0.9 5202.3 – – –SHAPE 1.0 1043.0 – – – 0.9 5192.7 – – – 1.0 1744.3 – – – 0.7 5397.0 – – –9 Individual 0.9 2616.3 29.6 – – 0.6 5953.7 36.8 – – 1.0 1530.3 15.6 – – 0.9 3479.7 39.9 – –Centralized 1.0 4506.0 216.9 110.0 33.3 0.4 4505.7 544.1 222.8 40.0 1.0 1403.7 87.7 73.3 20.0 1.0 2878.0 560.5 314.3 49.3 Chain 0.9 2453.7 852.7 240.7 38.3 0.6 3914.0 1108.9 283.4 40.3 0.9 2232.0 828.7 215.8 35.0 0.7 1930.7 1219.5 311.5 37.3 SHAPE 0.9 3556.7 226.1 68.8 17.7 1.0 4714.3 196.5 48.3 9.7 1.0 2716.3 170.4 40.2 10.3 0.9 3829.3 238.0 54.7 9.7 15 Individual 1.0 1256.0 44.7 – – 0.2 4316.0 124.4 – – 1.0 1438.3 53.3 – – 0.7 2491.0 56.0 – –Centralized 1.0 4041.3 493.1 222.3 64.0 0.2 3477.0 821.7 250.9 56.0 0.9 4802.7 508.4 273.6 82.7 0.8 2425.3 895.3 401.2 80.0 Chain 1.0 1551.0 2394.1 574.1 109.3 0.4 1802.3 2250.1 549.7 96.3 1.0 1143.0 1788.3 407.0 79.0 0.7 888.0 2640.0 537.3 97.7 SHAPE 1.0 1655.3 294.0 120.8 38.3 0.4 5105.0 442.6 91.3 31.7 1.0 1296.0 373.4 92.5 24.0 0.9 2376.7 355.6 127.6 27.7 We use gpt-5.6-terra as the underlying LLM for all experiments. We evaluate each setting over three runs per task with N ∈ { 3, 9, 15 } robots, controlled by one, three, and five LLM agents, respectively. Tab. III reports task performance (CR and ES) and collaboration overhead (WT, IT, and ML). Fig. 7 additionally reports timeout rate (TO), the percentage of runs that terminate before full completion because they reach either the environment-step limit or the wall-clock time limit. We organize the results around three themes: shared task understanding, agent perspectives, and synchronization costs. We conclude with a shared-channel ablation and a case study of teams grouped by robot type. 
+
+A. Shared Task Understanding 
+
+An agent’s interpretation of task state, including completed goals, ongoing work, and remaining dependencies, directly shapes its future plans. Individual forms this understanding independently. Centralized and Chain exchange task informa-tion through messages, while SHAPE maintains an explicit, evolving task state through asynchronous contributions from all agents. Tab. III shows that Individual retains high comple-tion as teams grow when heterogeneous demand is low (LL and HL). With high heterogeneous demand (LH and HH), completion declines as the robot count increases from 3 to 15. SHAPE achieves a higher mean completion rate than Individual at N = 15 in both settings with high heterogeneous demand: 0 .60 versus 0 .20 in LH and 0 .85 versus 0 .70 in HH. 
+
+Shared task understanding becomes especially valuable as teams scale on tasks with high heterogeneous demands. B. Agent Perspectives        
+
+> Fig. 6. Mean CR versus team size over all settings (two scenarios, four task configurations, and three runs per setting). Shading indicates standard de-viation across runs. Baselines decline with scale; SHAPE peaks at N=9 and remains highest at N=15.
+
+Different collaboration patterns determine how agents contribute their perspectives to planning. We compare Centralized, which relies on a leader, Chain, which incorporates agents’ perspectives sequentially, and SHAPE, which allows agents to asynchronously revise shared tasks. At N = 15, Tab. III shows that Chain and SHAPE achieve higher LH completion than Centralized (CR 0 .30 and 0.60 versus 0.20), while Centralized and SHAPE achieve higher HH completion than Chain (CR 0 .85 versus 0.65). Fig. 6 shows the same advantage across all tasks: all baselines’ CR decline with team size, while SHAPE achieves the highest mean CR at N = 9 and N = 15. These differences show that the value of agent perspectives depends on task structure: multiple perspectives can help resolve task dependencies, while centralized decisions can help allocate work. SHAPE integrates these perspectives through a shared, revisable task graph. Uncertainty-aware fusion [38]  
+
+> Fig. 7. Mean message load, interruption time, waiting time, and timeout frequency versus team size. Shading indicates standard deviation across runs. WT and IT sum time over LLM agents; ML counts messages per recipient. TO is the percentage of runs terminated before completion by environment-step or wall-clock limits.
+
+could further help agents reconcile conflicting perspectives. 
+
+Diverse perspectives become more valuable as teams grow, task dependencies become more complex, and effective plans are harder to identify, but they must be effectively integrated to improve task completion. C. Timely Agreement and Synchronization Costs 
+
+Synchronization aligns agents’ plans but can delay ex-ecution as teams grow. Fig. 7 reports waiting time (WT), interruption time (IT), message load (ML), and timeout rate (TO) across team sizes. Individual has low overhead because its LLM agents do not communicate. Chain requires sequential responses, which can delay execution, and has the highest timeout rate. As the robot count increases from 9 to 15, Centralized and Chain incur increasing WT, IT, and ML. At 
+
+N = 15, averaging across task configurations and scenarios, SHAPE’s WT, IT, and ML are roughly 37 .5%, 54 .5%, and 49 .5% lower than Centralized’s, respectively, and all are lower than Chain’s. SHAPE’s shared task state and asynchronous notifications support coordination as teams grow, enabling timely agreement with low collaboration overhead. D. Shared-Channel Ablation 
+
+We ablate SHAPE’s structured task graph to isolate its contribution to collaboration. We replace it with an unstructured shared channel that provides full message history while retaining notify , referred to as Shared-Channel. In Merom, SHAPE improves completion on low-parallelism, high-heterogeneity tasks at N = 9 (1 .0 versus 0.7) and reduces environment steps on high-parallelism, low-heterogeneity tasks at both N = 9 (1259 .7 versus 3515 .0) and 
+
+N = 15 (1226 .0 versus 1431 .0). The methods are otherwise comparable, except on high-parallelism, high-heterogeneity tasks at N = 15, where Shared-Channel achieves higher completion (0 .9 versus 0 .8). These mixed results highlight the potential of structured task state over full message histories and motivate further study of structured representations for task selection, dependency resolution, and synchronization. 
+
+TABLE IV CASE STUDY FOR N = 9 ROBOTS GROUPED INTO THREE TEAMS BY ROBOT TYPE , WITH ONE LLM AGENT PER TEAM .Task Method CR ↑ ES ↓ WT ↓ IT ↓ ML ↓
+
+LH Individual 0.17 5744.0 34.2 – –Chain 0.33 5126.7 871.8 273.2 52.7 Centralized 0.43 4889.0 618.8 231.5 61.3 SHAPE 0.37 5504.0 408.0 115.9 24.0 HH Individual 0.57 5716.7 43.5 – –Chain 0.40 5289.7 752.4 270.9 42.7 Centralized 0.77 4722.3 576.1 243.1 62.7 SHAPE 0.80 5265.3 521.3 156.6 27.0 
+
+E. Case study 
+
+We study collaboration when robot capabilities are dis-tributed across agents, making cross-agent coordination necessary. We regroup N = 9 robots into three teams by robot type, with each team controlled by one LLM agent. We select high C(T ) tasks, which require contributions from different robot types and thus cross-agent coordination. Tab. IV shows that SHAPE reduces WT, IT, and ML compared with Centralized. Its completion rate is lower in LH (0 .37 versus 0 .43), but higher in HH (0 .80 versus 0 .77), where more parallel opportunities exist. SHAPE reduces collaboration overhead even when task completion requires coordination across agents with different robot capabilities. 
+
+VI. C ONCLUSION 
+
+We studied how parallel and heterogeneous participation shape scaling in LLM-powered robot teams across eight embodied tasks. SHAPE achieves higher average completion with lower overhead than Centralized and Chain across scales. These findings motivate adaptive multi-robot planning that maintains shared task understanding, integrates agent perspec-tives, and balances timely agreement against synchronization costs. We identify three directions for future work. First, let-ting agents request robot types would make team composition part of the collaboration problem. Multi-task learning [39] could guide team composition by jointly predicting task performance and collaboration overhead. Second, effective methods for encoding task attributes, including capability requirements and dependencies, could reduce synchronization costs. Third, using task structure to retrieve and compose context could support larger teams on long-horizon and distributed tasks. ACKNOWLEDGMENTS 
+
+This work was supported in part by the National Science Foundation under grant CNS-2312761 and the Office of Naval Research under grant N000142412073. We also acknowledge support from the NVIDIA Academic Grant Program using NVIDIA RTX PRO 6000 Max-Q Workstation Edition GPUs. Any opinions, findings, and conclusions or recommendations expressed in this material are those of the authors and do not necessarily reflect the views of the National Science Foundation, the Office of Naval Research, or NVIDIA. REFERENCES [1] G. A. Cardona and C.-I. Vasile, “Planning for heterogeneous teams of robots with temporal logic, capability, and resource constraints,” 
+
+The International Journal of Robotics Research , vol. 43, no. 13, pp. 2089–2111, 2024. [2] A. Calvo and J. Capit´ an, “Heterogeneous multirobot task allocation for long-endurance missions in dynamic scenarios,” IEEE Transactions on Robotics , vol. 41, pp. 6494–6513, 2025. [3] A. Prorok, M. Malencia, L. Carlone, G. S. Sukhatme, B. M. Sadler, and V. Kumar, “Beyond robustness: A taxonomy of approaches towards resilient multi-robot systems,” arXiv preprint arXiv:2109.12343 , 2021. [4] Z. Mandi, S. Jain, and S. Song, “Roco: Dialectic multi-robot col-laboration with large language models,” in 2024 IEEE International Conference on Robotics and Automation (ICRA) . IEEE, 2024, pp. 286–299. [5] S. S. Kannan, V. L. Venkatesh, and B.-C. Min, “Smart-llm: Smart multi-agent robot task planning using large language models,” in 2024 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) . IEEE, 2024, pp. 12 140–12 147. [6] K. Liu, Z. Tang, D. Wang, Z. Wang, X. Li, and B. Zhao, “Coherent: Collaboration of heterogeneous multi-robot system with large language models,” in 2025 IEEE International Conference on Robotics and Automation (ICRA) . IEEE, 2025, pp. 10 208–10 214. [7] G. Heppner, D. Oberacker, A. Roennau, and R. Dillmann, “Behavior tree capabilities for dynamic multi-robot task allocation with heteroge-neous robot teams,” in 2024 IEEE International Conference on Robotics and Automation (ICRA) . IEEE, 2024, pp. 4826–4833. [8] J. Chen, H. Yang, Z. Liu, and C. Joe-Wong, “The five ws of multi-agent communication: Who talks to whom, when, what, and why - a survey from MARL to emergent language and LLMs,” Transactions on Machine Learning Research , 2026, survey Certification. [Online]. Available: https://openreview.net/forum?id=LGsed0QQVq [9] Anonymous, “TEA: Structurally representing arbitrary LLM agents collaboration,” in Submitted to The Fifteenth International Conference on Learning Representations , 2026, under review. [Online]. Available: https://openreview.net/forum?id=EB8U0IjPId [10] H. Yang, N. Nourzad, S. Chen, M. Siew, J. Chen, and C. Joe-Wong, “Coop 2: Defining, observing, and repairing cooperation in llm multi-agent systems,” 2026. [Online]. Available: https: //arxiv.org/abs/2603.00349 [11] H. Sun, S. Zhang, L. Niu, L. Ren, H. Xu, H. Fu, F. Zhao, C. Yuan, and X. Wang, “Collab-overcooked: Benchmarking and evaluating large language models as collaborative agents,” in Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing ,2025, pp. 4922–4951. [12] Y. Kim, K. Gu, C. Park, C. Park, S. Schmidgall, A. A. Heydari, Y. Yan, Z. Zhang, Y. Zhuang, Y. Liu et al. , “Towards a science of scaling agent systems,” arXiv preprint arXiv:2512.08296 , 2025. [13] J. Li, Q. Zhang, Y. Yu, Q. Fu, and D. Ye, “More agents is all you need,” arXiv preprint arXiv:2402.05120 , 2024. [14] C. Qian, Z. Xie, Y. Wang, W. Liu, K. Zhu, H. Xia, Y. Dang, Z. Du, W. Chen, C. Yang et al. , “Scaling large language model-based multi-agent collaboration,” in International Conference on Learning Representations , vol. 2025, 2025, pp. 41 488–41 505. [15] Y. Zhang, F. Liu, Y. Shan, X. Huang, X. Yang, Y. Zhu, X. Cheng, C. Liu, K. Zeng, T. J. Zhang et al. , “Silo-bench: A scalable environment for evaluating distributed coordination in multi-agent llm systems,” in Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , 2026, pp. 29 379– 29 398. [16] Y. Chen, J. Arkin, Y. Zhang, N. Roy, and C. Fan, “Scalable multi-robot collaboration with large language models: Centralized or decentralized systems?” in 2024 IEEE International Conference on Robotics and Automation (ICRA) . IEEE, 2024, pp. 4311–4317. [17] H. Yang, N. Nourzad, S. Chen, and C. Joe-Wong, “Cube: Collaborative multi-agent block-pushing environment for collective planning with llm agents,” in Workshop on Scaling Environments for Agents , 2025. [18] S. Srivastava, C. Li, M. Lingelbach, R. Mart´ ın-Mart´ ın, F. Xia, K. E. Vainio, Z. Lian, C. Gokmen, S. Buch, K. Liu et al. , “Behavior: Benchmark for everyday household activities in virtual, interactive, and ecological environments,” in Conference on robot learning . PMLR, 2022, pp. 477–490. [19] C. Li, R. Zhang, J. Wong, C. Gokmen, S. Srivastava, R. Mart´ ın-Mart´ ın, C. Wang, G. Levine, M. Lingelbach, J. Sun et al. , “Behavior-1k: A benchmark for embodied ai with 1,000 everyday activities and realistic simulation,” in Conference on Robot Learning . PMLR, 2023, pp. 80–93. [20] S. Gronauer and K. Diepold, “Multi-agent deep reinforcement learning: a survey: S. gronauer, k. diepold,” Artificial intelligence review , vol. 55, no. 2, pp. 895–943, 2022. [21] E. Debie, K. Kasmarik, and M. Garratt, “Swarm robotics: A survey from a multi-tasking perspective,” ACM Computing Surveys , vol. 56, no. 2, pp. 1–38, 2023. [22] S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan, and Y. Cao, “React: Synergizing reasoning and acting in language models,” arXiv preprint arXiv:2210.03629 , 2022. [23] Q. Wu, G. Bansal, J. Zhang, Y. Wu, B. Li, E. Zhu, L. Jiang, X. Zhang, S. Zhang, J. Liu et al. , “Autogen: Enabling next-gen llm applications via multi-agent conversation,” arXiv preprint arXiv:2308.08155 , 2023. [24] H. Zhang, W. Du, J. Shan, Q. Zhou, Y. Du, J. B. Tenenbaum, T. Shu, and C. Gan, “Building cooperative embodied agents modularly with large language models,” in International Conference on Learning Representations , vol. 2024, 2024, pp. 19 373–19 401. [25] J. Chen, C. Yu, X. Zhou, T. Xu, Y. Mu, M. Hu, W. Shao, Y. Wang, G. Li, and L. Shao, “Emos: Embodiment-aware heterogeneous multi-robot operating system with llm agents,” in International Conference on Learning Representations , vol. 2025, 2025, pp. 56 670–56 690. [26] W. Yu, J. Peng, Y. Ying, S. Li, J. Ji, and Y. Zhang, “Mhrc: Closed-loop decentralized multi-heterogeneous robot collaboration with large language models,” arXiv preprint arXiv:2409.16030 , 2024. [27] H. Yang, J. Chen, M. Siew, T. Lorido-Botran, and C. Joe-Wong, “Llm-powered decentralized generative agents with adaptive hierar-chical knowledge graph for cooperative planning,” arXiv preprint arXiv:2502.05453 , 2025. [28] N. Nourzad, H. Yang, S. Chen, and C. Joe-Wong, “Dr. well: Dynamic reasoning and learning with symbolic world model for embodied llm-based multi-agent collaboration,” arXiv preprint arXiv:2511.04646 ,2025. [29] M. Brenner and B. Nebel, “Continual planning and acting in dynamic multiagent environments,” in Proceedings of the 2006 international symposium on Practical cognitive agents and robots , 2006, pp. 15–26. [30] K. Obata, T. Aoki, T. Horii, T. Taniguchi, and T. Nagai, “Lip-llm: Integrating linear programming and dependency graph with large language models for multi-robot task planning,” IEEE Robotics and Automation Letters , vol. 10, no. 2, pp. 1122–1129, 2024. [31] T. N. Canh, T. T. Viet, P. Van Dinh, X. HoangVan, and N. Y. Chong, “Osdag: Online scheduling for efficient multi-robot collaboration,” arXiv preprint arXiv:2606.15255 , 2026. [32] B. P. Gerkey and M. J. Matari´ c, “A formal analysis and taxonomy of task allocation in multi-robot systems,” The International journal of robotics research , vol. 23, no. 9, pp. 939–954, 2004. [33] G. A. Korsah, A. Stentz, and M. B. Dias, “A comprehensive taxonomy for multi-robot task allocation,” The International journal of robotics research , vol. 32, no. 12, pp. 1495–1512, 2013. [34] X. Kang, S.-W. Lee, H. Liu, Y. Wang, and Y.-L. Kuo, “Moving out: Physically-grounded human-AI collaboration,” in Forty-third International Conference on Machine Learning , 2026. [Online]. Available: https://openreview.net/forum?id=uIsdcoSD3G [35] H. Yang, H. Lee, Y. Yao, Z. Liu, K. Liu, J. Chen, and C. Joe-Wong, “Dig to heal: Scaling general-purpose agent collaboration via explainable dynamic decision paths,” arXiv preprint arXiv:2603.00309 , 2026. [36] Z. Zhang, H. Yang, C. Joe-Wong, and T. Lan, “Auditing emergent llm-agent collaboration through cooperation-obligation coupling,” arXiv preprint arXiv:2607.27429 , 2026. [37] M. Li, S. Zhao, Q. Wang, K. Wang, Y. Zhou, S. Srivastava, C. Gokmen, T. Lee, L. E. Li, R. Zhang et al. , “Embodied agent interface: Benchmarking llms for embodied decision making,” Advances in Neural Information Processing Systems , vol. 37, pp. 100 428–100 534, 2024. [38] Z. Xu, J. Zhang, S. Haroutounian, H. Liu, Z. Cao, G. R. Messner, H. B. Alaverdyan, S. Ahuja, R. Koshy, J. Hanns et al. , “Incorporating uncertainty in predictive models using mobile sensing and clinical data: a case study on persistent post-surgical pain,” Proceedings of the ACM on Interactive, Mobile, Wearable and Ubiquitous Technologies , vol. 9, no. 2, pp. 1–33, 2025. [39] Z. Xu, J. Zhang, J. Greenberg, M. Frumkin, S. Javeed, J. K. Zhang, B. Benedict, K. Botterbush, T. L. Rodebaugh, W. Z. Ray et al. ,“Predicting multi-dimensional surgical outcomes with multi-modal mobile sensing: a case study with patients undergoing lumbar spine surgery,” Proceedings of the ACM on Interactive, Mobile, Wearable and Ubiquitous Technologies , vol. 8, no. 2, pp. 1–30, 2024.
