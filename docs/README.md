@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-15</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-16</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 8 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 4 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>5</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>1</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-15 15:08:05 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-16 09:05:22 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选8篇多智能体与群体机器人论文，精读5篇、速读3篇，聚焦路径规划与协同决策。最值得关注的是两篇9.0分多智能体路径规划研究：一篇用“场景演化”学习该在哪里学习，另一篇提出预算约束下的引导刷新控制，并以配对吞吐—调用实验进行验证。建议普通读者先从这两篇精读入手，重点关注它们如何用动态调整替代一次性规划，再按需延伸至群体认知与边缘具身智能方向。</p>
+<p>今日聚焦多智能体系统：共整理4篇，其中精读3篇、速读1篇，重点在路径规划与协同自主。最值得看的是满分精读《Complete Conflict-Based Search for Multi-Agent Path Finding》对基于冲突搜索的完整化突破，以及《Collaborative Autonomy under Limited Communication》在受限通信下把规划、推理与多智能体协同打通的思路。建议普通读者先读冲突搜索这篇的结论，再对照自身多机器人或仿真场景，评估通信受限下的协同方案是否适用。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">5 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Learning Where to Learn: Scenario Evolution for Multi-Agent Pathfinding">Learning Where to Learn: Scenario Evolution for Multi-Agent Pathfinding</span></li><li><span class="dpr-home-dashboard-paper-title" title="Budgeted Guidance Refresh Control: A Paired Throughput--Call Study in Lifelong Multi-Agent Path Finding">Budgeted Guidance Refresh Control: A Paired Throughput--Call Study in Lifelong Multi-Agent Path Finding</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-agent Quadruped Cooperation: How Contact Choice and Team Size Affect Delivery">Multi-agent Quadruped Cooperation: How Contact Choice and Team Size Affect Delivery</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Complete Conflict-Based Search for Multi-Agent Path Finding">Complete Conflict-Based Search for Multi-Agent Path Finding</span></li><li><span class="dpr-home-dashboard-paper-title" title="Collaborative Autonomy under Limited Communication: Planning, Reasoning, and Multi-Agent Coordination">Collaborative Autonomy under Limited Communication: Planning, Reasoning, and Multi-Agent Coordination</span></li><li><span class="dpr-home-dashboard-paper-title" title="ReScope-H: Breakpoint-Driven Minimal-Disruption Plan Repair for Heterogeneous Multi-Robot Collaboration">ReScope-H: Breakpoint-Driven Minimal-Disruption Plan Repair for Heterogeneous Multi-Robot Collaboration</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>5</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">3 篇</strong>
+    <strong class="dpr-home-dashboard-count">1 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Swarm Robotics through Distributed Swarm Cognition">Swarm Robotics through Distributed Swarm Cognition</span></li><li><span class="dpr-home-dashboard-paper-title" title="FRAME: Fact-Grounded Reasoning and Arbitration for Multiple Embodied Agents on Edge Devices">FRAME: Fact-Grounded Reasoning and Arbitration for Multiple Embodied Agents on Edge Devices</span></li><li><span class="dpr-home-dashboard-paper-title" title="Bi-level Trajectory Optimization and Robustness Evaluation">Bi-level Trajectory Optimization and Robustness Evaluation</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="FleetAlign: Aligning Embodied Multi-Agent Systems against Compounding Gray Failure">FleetAlign: Aligning Embodied Multi-Agent Systems against Compounding Gray Failure</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>1</strong></span></div>
 </section>
 </div>
 

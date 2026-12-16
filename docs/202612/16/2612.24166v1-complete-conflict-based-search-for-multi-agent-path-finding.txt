@@ -1,0 +1,2692 @@
+Complete Conflict-Based Search for Multi-Agent Path Finding
+Roi Yehoshua, Ariel Felner, Roni Stern
+The Stein Faculty of Computer and Information Science
+Ben-Gurion University of the Negev
+Abstract
+Conflict-Based Search (CBS) is a widely used optimal algo-
+rithm for the multi-agent pathfinding problem (MAPF), with
+numerous variants and extensions. However, CBS is not com-
+plete: on unsolvable instances, it may indefinitely postpone the
+same underlying conflict without detecting infeasibility. We
+introduce CBS*, an extension of CBS that can detect unsolv-
+able MAPF instances by identifying persistent interactions
+between agents, selectively merging them into meta-agents,
+and planning their paths jointly using a complete low-level
+solver. We prove that CBS* preserves the optimality of CBS
+while also guaranteeing termination on all instances. Our ex-
+periments demonstrate the effectiveness of CBS* in proving
+unsolvability, detecting all 960 unsolvable instances within
+the time limit and achieving the lowest mean runtime among
+the evaluated state-of-the-art complete and optimal solvers, in-
+cluding LaCAM*, EPEA*, and ODrM*. On standard solvable
+benchmarks, CBS* achieves a substantially higher completion
+rate and lower mean capped runtime than all other complete
+and optimal solvers, and even obtains optimal solutions faster
+than LaCAM obtains feasible solutions on nearly 20% of the
+instances.
+Code — https://github.com/roiyeho/cbs-star
+1
+Introduction
+Multi-Agent Path Finding (MAPF) is a fundamental prob-
+lem in multi-agent systems, where the objective is to find
+collision-free paths for a set of agents from given start loca-
+tions to specified goal locations (Stern et al. 2019). MAPF
+arises in a wide range of real-world applications, including
+warehouse automation (Zhang et al. 2023), robotics (Yan and
+Li 2025), autonomous driving (Yan, Zheng, and Wu 2024),
+and aircraft taxiing (Yang et al. 2026).
+Two fundamental desirable properties of a MAPF solver
+are completeness and optimality. A complete MAPF solver
+is guaranteed to terminate on every instance, returning a
+collision-free solution when one exists and reporting that no
+solution exists otherwise. An optimal solver guarantees that
+any returned solution minimizes a specified objective, such as
+sum-of-costs (SOC) or makespan. Many MAPF solvers pro-
+vide only one of these guarantees, or satisfy a weaker form
+Copyright © 2027, Association for the Advancement of Artificial
+Intelligence (www.aaai.org). All rights reserved.
+of completeness sometimes referred to as solution complete-
+ness: they are guaranteed to find a solution when one exists,
+but may continue searching indefinitely on an unsolvable
+instance rather than certifying infeasibility.
+Conflict-Based Search (CBS) (Sharon et al. 2015) is an
+optimal MAPF algorithm based on a two-level search struc-
+ture: the high-level search resolves conflicts by imposing
+constraints on agents’ movements, while the low-level search
+plans optimal paths for individual agents subject to these
+constraints. This allows CBS to resolve interactions incre-
+mentally without searching the full joint configuration space.
+However, this same structure creates a difficulty on unsolv-
+able instances. When no conflict-free solution exists, CBS
+may continue expanding its high-level constraint tree (CT)
+indefinitely, repeatedly adding constraints that merely shift
+the same underlying conflicts to later time steps rather than
+proving that the instance is unsolvable.
+This limitation was already noted by the original authors
+of CBS (Sharon et al. 2015), who suggested running a sep-
+arate feasibility algorithm before invoking CBS. However,
+this approach introduces additional computational overhead
+and requires a suitable complete MAPF solver, which may
+not be available for some MAPF variants.
+In this paper, we introduce CBS*, a complete variant of
+CBS that identifies persistent interactions between agents and
+selectively merges them into meta-agents. CBS* plans the
+paths of the merged agents jointly using a complete low-level
+solver to determine whether the interaction is resolvable. If
+the merged agents cannot reach their goals jointly, CBS* can
+conclude that the entire MAPF instance is unsolvable.
+Unlike solvers that search the global configuration space,
+CBS* can exploit localized infeasibility. In particular, when
+unsolvability is caused by a small subset of interacting
+agents—for example, two agents attempting to exchange po-
+sitions in a one-cell-wide corridor—CBS* can identify and
+merge the relevant agents and certify infeasibility within this
+small joint subproblem. Conversely, global solvers such as
+A*+OD (Standley 2010), EPEA* (Goldenberg et al. 2014),
+and LaCAM* (Okumura 2023a), may need to explore con-
+figurations involving all agents, including agents that are
+unrelated to the deadlock. This can cause a combinatorial in-
+crease in the search space, resulting in substantially greater
+search effort as the number of unrelated agents grows.
+Selective merging can also benefit solvable instances. By
+arXiv:2612.24166v1  [cs.AI]  15 Dec 2026
+
+
+resolving persistent interactions within small meta-agents,
+CBS* can avoid repeatedly handling their mutual conflicts
+at the high level, potentially reducing the size of the CT.
+We prove the completeness and optimality of CBS* and
+evaluate it on a new benchmark comprising six classes of
+unsolvable MAPF instances. CBS* proves infeasibility more
+efficiently overall than all other evaluated complete solvers.
+On solvable instances from the MovingAI benchmark, CBS*
+substantially outperforms the other complete and optimal
+solvers while closely matching the runtime of CBS.
+2
+Related Work
+MAPF algorithms make different trade-offs among solution
+quality, scalability, and completeness. Coupled methods such
+as A*+OD (Standley 2010), ICTS (Sharon et al. 2013), and
+EPEA* (Goldenberg et al. 2014) plan for all agents jointly,
+while subdimensional methods such as M* (Wagner and
+Choset 2015) and ODrM* (Ferner, Wagner, and Choset 2013)
+selectively couple agents that require coordination. These
+methods provide optimality and completeness guarantees but
+often scale poorly as the number of agents increases.
+Decoupled and prioritized methods (Silver 2005; Chan
+et al. 2023) generally improve scalability at the cost of
+completeness or optimality, while bounded- and unbounded-
+suboptimal methods trade solution quality for faster search
+(Barer et al. 2014; Li, Ruml, and Koenig 2021; Li et al.
+2022). LaCAM (Okumura 2023b) is a fast and scalable com-
+plete solver without guarantees on solution quality, while its
+anytime extension, LaCAM* (Okumura 2023a), guarantees
+eventual optimality for additive transition-cost objectives,
+such as sum-of-loss and makespan.
+Conflict-Based Search (CBS) (Sharon et al. 2012a, 2015)
+is one of the most influential optimal MAPF algorithms. By
+resolving conflicts selectively rather than explicitly search-
+ing the full joint configuration space, CBS has demonstrated
+strong empirical performance across diverse map topolo-
+gies, agent densities, and problem settings. Its success has
+inspired numerous variants that improve its practical perfor-
+mance, including meta-agent merging (Sharon et al. 2012b),
+conflict prioritization, bypassing, and merge-and-restart (Bo-
+yarski et al. 2015), stronger high-level heuristics (Felner et al.
+2018), disjoint splitting (Li et al. 2019a), and symmetry rea-
+soning (Li et al. 2019b).
+Other CBS extensions address broader MAPF formula-
+tions, including combined target assignment and path finding
+(Hönig et al. 2018), large agents (Li et al. 2019c), continuous-
+time MAPF (Andreychuk et al. 2022), and environments
+with unassigned agents (Felner and Stern 2026). Collectively,
+these variants and extensions substantially improve the effi-
+ciency and applicability of CBS, but they do not address its
+lack of a termination guarantee on unsolvable instances.1
+1A preprint proposes temporally-relative duplicate pruning
+(TRDP) to address the incompleteness of CBS (Walker and Sturte-
+vant 2024). However, our counterexample in Appendix F shows
+that TRDP does not guarantee termination on all instances. Unlike
+CBS*, TRDP relies on global loop detection and may generate one
+CT child per agent.
+3
+Problem Formulation
+A Multi-Agent Path Finding (MAPF) instance is defined
+by a finite graph G = (V, E) and a set of agents A =
+{a1, . . . , ak}. Each vertex v ∈V represents a possible loca-
+tion, and each edge (u, v) ∈E represents a valid transition
+between two locations. Each agent ai is assigned a start ver-
+tex si ∈V and a goal vertex gi ∈V . We assume that the
+start vertices are pairwise distinct, as are the goal vertices.
+Time is discrete, and every agent begins at its start vertex at
+time 0.
+At each time step, an agent may either wait at its current
+vertex or move to an adjacent vertex. A path for agent ai
+is therefore a sequence of vertices πi = ⟨v0
+i , v1
+i , . . . , vTi
+i ⟩,
+where v0
+i = si, vTi
+i
+= gi, and, for every 0 ≤t < Ti, either
+vt+1
+i
+= vt
+i or (vt
+i, vt+1
+i
+) ∈E. Here, Ti is the first time step
+from which the agent remains at its goal permanently. Paths
+are therefore implicitly extended by waiting at the goal, so
+that vt
+i = gi for all t ≥Ti.
+A solution to a MAPF instance is a set of paths Π =
+{π1, . . . , πk}, one for each agent, such that all agents reach
+their goals and no conflicts occur between any pair of paths.
+We consider the two standard types of MAPF conflicts: (1) a
+vertex conflict, where two agents occupy the same vertex at
+the same time (vt
+i = vt
+j); and (2) an edge-swap conflict, where
+two agents traverse the same edge in opposite directions
+between consecutive time steps (vt
+i = vt+1
+j
+and vt
+j = vt+1
+i
+,
+with vt
+i̸ = vt
+j).
+Several objective functions have been studied in the MAPF
+literature. In this paper, we optimize the sum-of-loss (SOL)
+objective (Wagner and Choset 2015; Okumura 2023a), under
+which every move or wait action incurs a unit cost, except
+for waiting at the goal, which incurs zero cost. The cost of a
+solution Π is therefore
+SOL(Π) =
+k
+∑︂
+i=1
+cost(πi) =
+k
+∑︂
+i=1
+Ti−1
+∑︂
+t=0
+1[(vt
+i, vt+1
+i
+)̸ = (gi, gi)].
+(1)
+Unlike SOL, sum-of-costs (SOC) penalizes waiting at the
+goal if the agent subsequently leaves it. While the original
+CBS formulation optimizes SOC, we adopt SOL to enable a
+direct comparison with more recent MAPF algorithms, such
+as LaCAM*. Nevertheless, the mechanisms introduced by
+CBS* are not inherently tied to SOL and can be adapted to
+other objectives, including SOC and makespan, as detailed
+in Appendix C.
+4
+Background: CBS and MA-CBS
+4.1
+Conflict-Based Search (CBS)
+CBS (Sharon et al. 2015) uses a two-level search mecha-
+nism that plans for agents individually and coordinates them
+through high-level conflict resolution. At the high level, CBS
+maintains a priority queue OPEN of nodes in a constraint tree
+(CT), ordered by the cost of their current paths. Each CT node
+N contains:
+• N.C is the set of constraints accumulated along the path
+from the root to N.
+
+
+• N.Π = {π1, . . . , πk} is the set of paths, where πi is an
+optimal path for agent ai satisfying all constraints in N.C
+that apply to it.
+• N.cost is the cost of the current set of paths under the
+chosen objective and is implicitly updated whenever N.Π
+changes.
+The root node contains no constraints. It is initialized by
+invoking the low-level search independently for each agent
+and is then inserted into OPEN. CBS repeatedly extracts a
+lowest-cost CT node and checks its paths for conflicts. If
+no conflict exists, the node represents an optimal solution.
+Otherwise, CBS selects a conflict and generates two child
+nodes, each adding a constraint for one of the conflicting
+agents. CBS uses the following types of constraints:
+• A vertex constraint ⟨ai, v, t⟩forbids agent ai from occu-
+pying vertex v at time t.
+• An edge constraint ⟨ai, u, v, t⟩forbids agent ai from
+traversing edge (u, v) between times t and t + 1.
+For each child, the low-level search recomputes an optimal
+path only for the agent with the new constraint, subject to
+all constraints accumulated for that agent along the branch.
+If no such path exists, the child is discarded; otherwise, it is
+inserted into OPEN.
+An effective enhancement to CBS is bypassing (Boyarski
+et al. 2015). Before splitting a CT node, CBS attempts to
+find an alternative path for one of the conflicting agents that
+preserves its cost and reduces the total number of conflicts.
+If such a path is found, it replaces the current path, thereby
+avoiding branching at the current CT node.
+4.2
+Incompleteness of CBS
+CBS is guaranteed to find an optimal solution whenever one
+exists, but it may fail to terminate on unsolvable instances.2
+As a simple motivating example, consider the unsolvable
+two-agent swap instance shown in Figure 1, which repre-
+sents the simplest case of a swap deadlock in a one-cell-wide
+corridor. Agent a1 starts at vertex u and aims to reach v, while
+agent a2 starts at v and aims to reach u. Since the graph con-
+tains no additional vertices, the agents cannot swap positions
+without either colliding at a vertex or traversing the same
+edge in opposite directions simultaneously.
+Figure 1: An unsolvable two-agent swap instance.
+Figure 2 illustrates CBS’s behavior on this instance. At the
+root N0, the shortest paths of a1 and a2 produce an edge-swap
+conflict. At node N1, forbidding a1 from traversing (u, v) at
+time 0 forces it to wait at u, producing a vertex conflict at
+t = 1. At N2, forbidding a2 from occupying u at t = 1 forces
+2CBS terminates at the root if any agent has no path to its goal,
+e.g., when its start and goal vertices lie in different connected com-
+ponents. The incompleteness considered here concerns instances
+with individual paths for all agents but no feasible joint solution.
+it to wait at v. The joint configuration (u, v) thus reappears
+at t = 1, and the original edge-swap conflict recurs. Re-
+peating the same sequence of constraint additions generates
+nodes N3, N4, . . ., indefinitely postponing the conflict and
+producing an infinite branch in the CT.
+⋮
+C=∅
+π1 =⟨u,v⟩
+π2 =⟨v,u⟩
+edge conflict at t=0
+C={⟨a1,u,v,0⟩}
+π1 =⟨u,u,v⟩
+π2 =⟨v,u⟩
+vertex conflict at u, t=1
+C={⟨a2,v,u,0⟩}
+π1 =⟨u,v⟩
+π2 =⟨v,v,u⟩
+symmetric branch
+C={⟨a1,u,v,0⟩,⟨a1,u,1⟩}
+π1 =Fail
+branch pruned
+C={⟨a1,u,v,0⟩,⟨a2,u,1⟩}
+π1 =⟨u,u,v⟩
+π2 =⟨v,v,u⟩
+edge conflict at t=1
+C={⟨a1,u,v,0⟩,⟨a2,u,1⟩,⟨a1,u,v,1⟩}
+π1 =⟨u,u,u,v⟩
+π2 =⟨v,v,u⟩
+vertex conflict at u, t=2
+C={…,⟨a2,u,2⟩}
+π1 =⟨u,u,u,v⟩
+π2 =⟨v,v,v,u⟩
+edge conflict at t=2
+⟨a1,u,v,0⟩
+⟨a2,v,u,0⟩
+⟨a1,u,1⟩
+⟨a2,u,1⟩
+⟨a1,u,v,1⟩
+⟨a2,u,2⟩
+N0
+N1
+N ′
+1
+N ′
+2
+N2
+N3
+N4
+Figure 2: CBS nontermination on the unsolvable two-agent
+swap instance. Each CT node shows its accumulated con-
+straints C, the agents’ optimal paths π1 and π2 under those
+constraints, and the resulting conflict or pruning outcome.
+Each directed edge is labeled with the newly added con-
+straint. CBS repeatedly postpones the same underlying con-
+flict, generating an infinite branch in the CT.
+4.3
+Meta-Agent CBS (MA-CBS)
+MA-CBS (Sharon et al. 2012b, 2015) extends CBS by group-
+ing interacting agents into meta-agents. Initially, each agent
+forms a singleton meta-agent. A meta-agent is a subset of
+agents m ⊆A whose state is the joint configuration of its
+constituent agents. The low-level search plans their paths
+jointly, ensuring that no internal conflicts occur. Merging
+thus shifts the resolution of internal conflicts from the high
+level to the low level, potentially reducing the size of the CT
+at the cost of searching a larger configuration space.
+Classic MA-CBS merges two agents (or meta-agents)
+when the accumulated number of conflicts between them
+exceeds a predefined threshold B. This threshold is selected
+empirically, and its best value may vary across domains and
+agent counts, making the merge policy sensitive to parameter
+tuning (Tolpin 2014).
+
+
+The merge-and-restart variant (MA-CBS/R) (Boyarski
+et al. 2015) discards the current CT after each merge and
+restarts the search with the updated partition of agents,
+thereby avoiding repeated merges of the same meta-agents
+across different CT branches. CBS* adopts merge-and-restart
+but replaces the conflict-count threshold with a parameter-
+free structural merging criterion based on recurring conflicts
+and repeated joint configurations.
+5
+The CBS* Algorithm
+CBS* introduces two main extensions to CBS: (1) a struc-
+tural merging criterion based on conflict recurrence and joint
+configuration repetition, and (2) a complete two-phase joint
+low-level solver that transitions from time-expanded to time-
+less search. CBS* also incorporates bypassing and merge-
+and-restart to improve its practical performance.
+5.1
+High-Level Search of CBS*
+Algorithm 1 presents the high-level search of CBS*. It retains
+the constraint-tree framework of CBS and uses meta-agents
+to jointly plan the paths of interacting agents. Each CT node
+N contains:
+• N.M is the partition of the agents into meta-agents.
+• N.C is the set of constraints accumulated along the path
+from the root to N.
+• N.Π is the set of joint paths, where each πm is an op-
+timal joint path for meta-agent m ∈N.M satisfying all
+applicable constraints in N.C.
+• N.cost is the cost of the current set of paths under the
+chosen objective.
+• N.H is the conflict history, which records previously se-
+lected conflicts and their earliest split times along the CT
+branch, as detailed in the next subsection.
+Initially, each agent forms a singleton meta-agent, and
+LowLevelSearch(m, ∅) computes an optimal path for each
+one (Lines 4–7). If any low-level search fails, the corre-
+sponding agent cannot reach its goal, so CBS* returns No-
+Solution (Lines 5–6).
+CBS* extracts CT nodes from OPEN in best-first order
+according to their cost (Line 10). If the current set of paths is
+conflict-free, CBS* returns an optimal solution. Otherwise,
+CBS* selects the earliest conflict χ (Line 11).
+CBS* first attempts to find a helpful bypass by invoking
+ReplanAndBypass(N, χ) (Line 14). For each conflicting
+agent in turn, the procedure replans its meta-agent subject
+to the existing constraints and the corresponding split con-
+straint. If the resulting path preserves the meta-agent’s cost
+and reduces the total number of conflicts, the procedure re-
+turns a modified node Nb with the updated path but un-
+changed constraints, partition, and conflict history. This node
+is reinserted into OPEN ahead of other nodes of equal cost,
+and the search continues.
+If neither replan yields a helpful bypass, the procedure
+returns Fail together with the set F of feasible children
+constructed from the computed paths and their respective
+split constraints. If F is empty, the current branch is pruned
+(Line 19).
+Otherwise,
+CBS*
+invokes
+DetectJointLoop(N, χ)
+(Line 20) and, if a joint loop is detected (Line 21), merges
+the two involved meta-agents into a new meta-agent m
+(Lines 22–23). Following the merge-and-restart strategy,
+CBS* discards the current CT and computes an optimal un-
+constrained joint path by invoking LowLevelSearch(m, ∅)
+(Line 25).
+If this joint search fails (Line 26), the agents in m cannot
+reach their goals jointly, establishing that the entire MAPF
+instance is unsolvable (Line 27). Otherwise, CBS* restarts
+the search by constructing a new root with the updated par-
+tition, empty constraints, and an empty conflict history. The
+optimal unconstrained paths of the unaffected meta-agents
+are retained from the previous root. The new root is inserted
+into OPEN (Line 33), and the search continues.
+If no joint loop is detected, CBS* updates the conflict
+histories of the feasible children in F (Line 36) and inserts
+them into OPEN. If OPEN becomes empty, CBS* returns
+No-Solution.
+5.2
+Detecting Persistent Interactions
+Algorithm 2 presents the joint-loop detection mechanism of
+CBS*. Let ai and aj be the individual agents involved in
+the selected conflict χ, and let mi and mj be their respec-
+tive meta-agents (possibly singletons). The merging criterion
+combines two conditions:
+• Conflict recurrence: A conflict between ai and aj at the
+same vertex or involving the same respective edge traver-
+sals was previously selected for splitting at an ancestor
+CT node and now recurs at a later time.
+• Joint configuration repetition: Within the current paths
+N.Π, the combined configuration of mi and mj repeats
+at two distinct time steps within the interval between the
+earlier split time and the current conflict.
+Conflict recurrence alone may reflect a temporary delay
+that can be resolved by further splitting, whereas joint con-
+figuration repetition alone may arise from waiting or detours
+unrelated to the selected conflict. By combining the two con-
+ditions, CBS* identifies interactions in which postponing a
+conflict is accompanied by a repeated joint configuration of
+the involved meta-agents. This suggests that further splitting
+may continue to postpone the conflict rather than resolve the
+underlying interaction, motivating joint planning.
+Let sig(χ) denote the spatial signature of a conflict χ,
+consisting of the two conflicting agents and either the con-
+flicting vertex or their respective directed edge traversals,
+independently of the conflict time.
+Each CT node N maintains a conflict history N.H that
+maps spatial signatures to their earliest split times along the
+CT branch. When a conflict χ at time t is selected for splitting,
+UpdateHistory sets
+H(sig(χ)) ←min{H(sig(χ)), t},
+where an unrecorded signature has a default value of ∞.
+Given a conflict χ at time t, the joint-loop detection pro-
+cedure retrieves its earliest recorded time τ = N.H(sig(χ)).
+If τ < t, it checks for repeated joint configurations of mi and
+
+
+Algorithm 1: High-Level Search of CBS*
+Input: MAPF instance with agents A = {a1, . . . , ak}, graph G,
+starts si, and goals gi
+Output: An optimal solution, or No-Solution
+1: Root.M ←{{a1}, . . . , {ak}}
+2: Root.C ←∅, Root.H ←∅, Root.Π ←∅
+3: for all m ∈Root.M do
+▷Find optimal single-agent paths
+4:
+πm ←LowLevelSearch(m, ∅)
+5:
+if πm = Fail then
+6:
+return No-Solution
+7:
+Add πm to Root.Π
+8: Insert Root into OPEN
+9: while OPEN is not empty do
+10:
+Remove a lowest-cost node N from OPEN
+11:
+χ ←FirstConflict(N.Π)
+12:
+if χ = ∅then
+▷Optimal solution found
+13:
+return N.Π
+14:
+(Nb, F) ←ReplanAndBypass(N, χ)
+15:
+if Nb̸ = Fail then
+▷Helpful bypass
+16:
+Insert Nb into OPEN, ahead of equal-cost nodes
+17:
+continue
+18:
+if F = ∅then
+19:
+continue
+▷Prune the current branch
+20:
+S ←DetectJointLoop(N, χ)
+21:
+if S̸ = ∅then
+▷Merge and restart
+22:
+m ←⋃︁
+m′∈S m′
+23:
+M′ ←(N.M \ S) ∪{m}
+▷Update the partition
+24:
+Clear OPEN
+25:
+πm ←LowLevelSearch(m, ∅)
+26:
+if πm = Fail then
+27:
+return No-Solution
+▷Global infeasibility
+28:
+R ←copy of Root
+▷Reuse unconstrained paths
+29:
+R.M ←M′
+30:
+Replace the paths of S in R.Π with πm
+31:
+R.C ←∅, R.H ←∅
+32:
+Root ←R
+33:
+Insert Root into OPEN
+34:
+else
+35:
+for all Na ∈F do
+▷Standard CBS split
+36:
+Na.H ←UpdateHistory(N.H, χ)
+37:
+Insert Na into OPEN
+38: return No-Solution
+mj within [τ, tmax], where tmax = t −1 for a vertex con-
+flict and tmax = t for an edge-swap conflict. Here, loc(m, s)
+denotes the configuration of meta-agent m at time s.
+5.3
+Low-Level Search of CBS*
+Algorithm 3 computes an optimal joint path for a meta-
+agent m under the constraint set C, returning Fail when no
+feasible path exists. To guarantee termination under time-
+indexed constraints, the search uses two phases:
+1. Time-expanded search. While constraints relevant to m
+remain, states are represented as (q, t), where q is a joint
+configuration of m and t is the current time (Line 11).
+From each state (q, t), the successor function generates
+feasible joint configurations at time t + 1, excluding
+moves that violate CBS constraints or create conflicts
+among agents in m (Lines 22–23). The same configura-
+tion reached at different times is treated as distinct because
+Algorithm 2: DetectJointLoop(N, χ)
+Input: CT node N and its earliest conflict χ at time t
+Output: Meta-agents involved in a joint loop, or ∅
+1: τ ←N.H(sig(χ))
+2: if τ ≥t then
+3:
+return ∅
+4: mi, mj ←meta-agents containing the conflicting agents
+5: if χ is a vertex conflict then
+6:
+tmax ←t −1
+7: else
+8:
+tmax ←t
+9: Q ←∅
+10: for s = τ, . . . , tmax do
+11:
+q ←(loc(mi, s), loc(mj, s))
+12:
+if q ∈Q then
+13:
+return {mi, mj}
+14:
+Q ←Q ∪{q}
+15: return ∅
+constraint validity depends on time. For example, satisfy-
+ing a constraint may require a meta-agent to leave a joint
+configuration and return to it later.
+If all agents in m reach their goals and can remain there
+without violating any future constraints, the current path
+is returned immediately (Lines 12–13).
+2. Timeless search. Once no future constraint applies to m
+(Line 14), time is dropped from the state representation,
+and the algorithm searches the finite joint configuration
+graph using ShortestPathNoTime (Line 15). This al-
+lows repeated configurations to be recognized as dupli-
+cate states, preventing indefinite exploration of cycles. If
+an optimal suffix is found, it is concatenated with the
+time-expanded prefix to form a complete path, which is
+retained as the incumbent if it improves upon the best
+path found so far (Lines 16–20). The search then contin-
+ues with the remaining nodes in OPEN.
+The incumbent is returned once its cost is no greater than
+the minimum f-value in OPEN (Lines 9–10). If OPEN is
+exhausted, the algorithm returns the incumbent if one exists,
+or Fail otherwise (Line 24).
+Our implementation uses A* in both search phases, with
+f(n) = g(n)+h(n), where g(n) is the accumulated path cost
+and h(n) is the admissible sum-of-individual-costs (SIC)
+heuristic (Sharon et al. 2013), computed by summing the
+agents’ individual shortest-path distances to their goals while
+ignoring conflicts and CBS constraints. Either search phase
+may use alternative search methods that preserve complete-
+ness and optimality.
+Consider again the unsolvable swap instance in Figure 2.
+Up to node N2, CBS* generates the same CT nodes as stan-
+dard CBS. At N2, the original edge-swap conflict recurs at
+time 1, and the joint configuration (u, v) appears at both
+times 0 and 1. Note that this repetition results solely from
+waiting, illustrating that a joint loop does not necessarily in-
+volve movement. Since both merging conditions are satisfied
+and no helpful bypass exists, CBS* merges a1 and a2 into the
+meta-agent m = {a1, a2} and replans them jointly without
+constraints. The joint search returns Fail, proving that the
+
+
+Algorithm 3: LowLevelSearch(m, C)
+Input: Meta-agent m and a set of constraints C
+Output: An optimal path for m, or Fail
+1: qstart ←joint start configuration of m
+2: qgoal ←joint goal configuration of m
+3: if qstart violates a vertex constraint applicable to m at time 0
+then
+4:
+return Fail
+5: OPEN ←{(qstart, 0)}
+6: πbest ←Fail, cbest ←∞
+7: while OPEN̸ = ∅do
+8:
+Remove a lowest-f node n from OPEN
+9:
+if cbest ≤f(n) then
+10:
+return πbest
+▷The incumbent is optimal
+11:
+(q, t) ←state(n)
+12:
+if q = qgoal and SafeTerminal(m, t, C) then
+13:
+return path to n
+14:
+if not HasFutureConstraint(m, t, C) then
+15:
+ρ ←ShortestPathNoTime(q, qgoal, m)
+16:
+if ρ̸ = Fail then
+17:
+π ←path to n concatenated with ρ
+18:
+c ←g(n) + cost(ρ)
+19:
+if c < cbest then
+20:
+(πbest, cbest) ←(π, c)
+21:
+continue
+22:
+for each q′ ∈ValidSuccessors(q, t, m, C) do
+23:
+Insert or update (q′, t + 1) in OPEN
+24: return πbest
+▷Fail if no incumbent was found
+instance is unsolvable. CBS* therefore terminates at N2 with
+No-Solution.
+Appendices A and B specify the auxiliary procedures and
+low-level search, and Appendix G provides implementation
+details.
+6
+Theoretical Analysis
+We now establish the completeness and optimality of CBS*.
+Proof sketches are presented below, with complete proofs
+provided in Appendix D. We begin with the following lemma:
+Lemma 1. CBS* cannot generate an infinite CT branch
+along which the meta-agent partition remains fixed.
+Proof (sketch). Suppose that such an infinite branch exists. It
+must contain infinitely many conflict splits, since only finitely
+many consecutive bypasses are possible, as each bypass de-
+creases the number of conflicts.
+Each split introduces a new constraint. Since only finitely
+many distinct constraints can be imposed within a bounded
+time interval, the conflict times must be unbounded. Further-
+more, since the number of spatial conflict signatures is finite,
+some signature must recur at arbitrarily late time steps.
+The earliest recorded time τ of this signature remains
+bounded, while its subsequent occurrence times grow un-
+boundedly. Since the two involved meta-agents have finitely
+many possible joint configurations, a sufficiently long de-
+tection interval must contain a repeated joint configuration.
+At such a split node, both merging conditions are satisfied
+and no helpful bypass exists. CBS* must therefore perform a
+merge instead of splitting, contradicting the assumption that
+the partition remains fixed.
+Theorem 1. CBS* terminates on every MAPF instance. If
+no feasible solution exists, it returns No-Solution.
+Proof (sketch). Every low-level search terminates because
+the time-expanded search is bounded by the constraint hori-
+zon and the timeless search space is finite. Moreover, at most
+k −1 merges can occur throughout the execution, since each
+merge strictly decreases the number of meta-agents.
+Suppose that CBS* does not terminate. Since only finitely
+many merges can occur, the partition eventually remains
+fixed indefinitely. Since the CT is finitely branching, it must
+contain an infinite branch, contradicting Lemma 1. Hence,
+CBS* terminates. If the instance is unsolvable, no conflict-
+free solution can be returned, so CBS* necessarily returns
+No-Solution.
+Theorem 2. If a feasible solution exists, CBS* returns an
+optimal solution.
+Proof (sketch). The cost of each CT node is a lower bound
+on the cost of any feasible solution satisfying its constraints.
+Conflict splitting preserves coverage of the feasible solution
+space, while bypassing preserves both the constraints and
+the node cost. Merging followed by restarting with empty
+constraints preserves all feasible solutions to the original
+instance. Furthermore, branches are pruned only when their
+infeasibility has been established.
+Consequently, within each search stage, until an optimal
+solution is found, OPEN contains a node compatible with
+an optimal solution whose cost does not exceed the optimal
+solution cost. Since CBS* expands nodes in best-first order
+and is guaranteed to terminate, it returns an optimal solution
+whenever one exists.
+7
+Empirical Evaluation
+We compare CBS* with CBS and four state-of-the-art com-
+plete MAPF solvers: LaCAM (Okumura 2023b) (lazy suc-
+cessor generation), LaCAM* (Okumura 2023a) (anytime op-
+timal search), EPEA* (Goldenberg et al. 2014) (partial ex-
+pansion), and ODrM* (Ferner, Wagner, and Choset 2013)
+(operator decomposition with recursive M*).
+All evaluated algorithms except LaCAM guarantee opti-
+mality upon successful termination. To ensure a fair com-
+parison, both CBS and CBS* use bypassing and the same
+optimized single-agent solver. All experiments use the SOL
+objective and a 30-second time limit per instance. Experi-
+ments were conducted on a laptop with an Intel Core Ultra 7
+255H processor and 32 GB of RAM.
+7.1
+Unsolvable Instances
+Since the standard MovingAI benchmark contains no known
+unsolvable instances, we developed a generator for six classes
+of unsolvable instances, parameterized by grid size and num-
+ber of agents k. These classes capture three sources of
+interaction-induced infeasibility: order and passing-capacity
+restrictions in narrow corridors, rotation-only motion on fully
+occupied cycles, and permutation restrictions in graphs with
+
+
+leaves.3 Some classes contain a fixed unsolvable core with
+additional distractor agents, whereas in others the core grows
+with k. We describe the six classes below, with representative
+instances shown in Figure 3:
+• Corridor swaps. Two agents must exchange positions in
+a one-cell-wide corridor; the remaining k −2 agents are
+isolated distractors.
+• Capacity-limited passing bays. Five agents occupy a
+dead-end corridor connected to a three-vertex passing
+bay. The two agents farthest from the bay must exchange
+positions, but the limited capacity of the bay prevents
+them from reversing their relative order. The remaining
+k −5 agents are isolated distractors.
+• Scalable cycle transpositions. Agents fully occupy a cy-
+cle, and two adjacent agents must exchange positions,
+while all other agents have their start vertices as their
+goals. Since grid cycles have even length, for odd k, one
+agent is placed as an isolated distractor.
+• Localized cycle transpositions. Four agents form an un-
+solvable fully occupied cycle, while the remaining k −4
+agents are mobile distractors on disconnected paths.
+• Cycle–leaf swaps. Five agents fully occupy a cycle with
+an attached leaf, and the two agents at the endpoints of the
+connecting edge must exchange positions. The remaining
+k−5 agents are mobile distractors on a disconnected path.
+• Star leaf permutations. Four agents occupy the leaves
+of a star with an empty center and must realize a non-
+trivial permutation. The other k −4 agents are isolated
+distractors.
+1
+Corridor swaps
+1
+2
+2
+Capacity-limited
+passing bays
+1
+2
+3
+4
+5
+3
+Scalable cycle
+transpositions
+1
+2
+3
+4
+5
+6
+7
+8
+4
+Localized cycle
+transpositions
+1
+2
+3
+4
+5
+6
+5
+Cycle–leaf swaps
+1
+2
+3
+4
+5
+6
+Star leaf
+permutations
+1
+2
+3
+4
+Focal agent (start)
+Other agent / distractor
+Traversable cell
+Obstacle
+Goal assignment
+Figure 3: Representative instances of the six unsolvable
+MAPF classes.
+For each class, we generate 20 randomized instances on a
+10 × 10 grid for each k = 5, 10, . . . , 40, yielding a total of
+960 instances. Each instance contains a class-specific unsolv-
+able core, with randomized placement and orientation where
+applicable. When the core contains fewer than k agents, the
+3Other unsolvable instances we examined exhibited variations
+or combinations of these three mechanisms. Developing a compre-
+hensive classification of MAPF deadlocks is an interesting direction
+for future research.
+10−3
+10−2
+10−1
+100
+101
+Corridor swaps
+Capacity-limited
+passing bays
+Scalable cycle
+transpositions
+10
+20
+30
+40
+10−3
+10−2
+10−1
+100
+101
+Localized cycle
+transpositions
+10
+20
+30
+40
+Cycle–leaf swaps
+10
+20
+30
+40
+Star leaf
+permutations
+Mean capped runtime (s)
+Number of agents
+CBS*
+LaCAM*
+EPEA*
+ODrM*
+Figure 4: Mean capped runtime (log scale) by agent count
+for the six unsolvable classes, averaged over 20 instances per
+configuration. Timeouts are capped at 30 seconds (dashed
+line).
+remaining agents are placed in isolated free cells or on dis-
+connected paths so that they cannot interfere with the core
+deadlock. All unused grid cells are obstacles.
+Figure 4 shows the mean capped runtime of the evalu-
+ated algorithms, excluding CBS, which timed out on every
+instance, and LaCAM, whose performance closely matched
+that of LaCAM*.
+Both CBS* and ODrM* successfully detected unsolv-
+ability in all 960 instances within the time limit, whereas
+EPEA* and LaCAM* timed out on 280 and 400 instances,
+respectively. CBS* achieved the lowest overall mean capped
+runtime (0.071 seconds), outperforming ODrM* by a factor
+of 3.46. Across all instances, no meta-agent exceeded five
+agents, demonstrating the ability of CBS* to establish global
+infeasibility by identifying small infeasible subsets.
+7.2
+Solvable Benchmarks
+We evaluate all six algorithms on ten maps from the Movin-
+gAI MAPF benchmark suite (Stern et al. 2019), covering
+empty grids, random obstacle fields, room layouts, struc-
+tured warehouses, and irregular game maps. For each map,
+we use all 25 random scenarios and select the first k start–
+goal pairs for k = 5, 10, . . . , 40, yielding a total of 2,000
+instances. Figure 5 shows completion rates across maps and
+agent counts, while Table 1 summarizes overall completion
+rates and mean capped runtimes. For LaCAM*, completion
+requires establishing optimality within the time limit. In-
+complete runs are assigned the 30-second cutoff. Detailed
+runtime plots appear in Appendix H.
+CBS* outperformed all other complete and optimal algo-
+rithms on every evaluated map in both completion rate and
+mean capped runtime. Overall, CBS* completed 75.5% of
+the instances, compared with 57.1% for the next-best algo-
+rithm, ODrM*, while reducing the mean capped runtime by
+
+
+0
+20
+40
+60
+80
+100
+empty-32-32
+random-32-32-10
+random-64-64-10
+room-32-32-4
+warehouse-10-20-10-2-1
+5
+10 15 20 25 30 35 40
+0
+20
+40
+60
+80
+100
+warehouse-10-20-10-2-2
+5
+10 15 20 25 30 35 40
+warehouse-20-40-10-2-1
+5
+10 15 20 25 30 35 40
+den520d
+5
+10 15 20 25 30 35 40
+ost003d
+5
+10 15 20 25 30 35 40
+brc202d
+Completed runs (%)
+Number of agents
+CBS*
+CBS
+LaCAM
+LaCAM*
+EPEA*
+ODrM*
+Figure 5: Completion rates within the 30-second time limit as a function of the number of agents on ten MovingAI maps,
+aggregated over 25 instances per configuration.
+Algorithm
+Completion (%)
+Runtime (s)
+CBS
+77.50
+7.39
+CBS*
+75.50
+7.95
+LaCAM
+98.90
+0.48
+LaCAM*
+21.55
+23.58
+EPEA*
+32.80
+20.65
+ODrM*
+57.10
+13.37
+Table 1: Overall completion rate and mean capped runtime
+across the 2,000 solvable benchmark instances.
+40.5%. The advantage of CBS* generally increased with the
+number of agents. At 40 agents, CBS* completed 40.8% of
+the instances, more than twice the completion rate of ODrM*
+(20.0%), while neither LaCAM* nor EPEA* completed any
+instance.
+Remarkably, despite its completeness guarantee, CBS*
+closely matched the performance of standard CBS, with an
+overall completion rate only 2 percentage points lower and a
+mean capped runtime only 7.6% higher.
+CBS* triggered merging on only 379 instances (19%),
+with no meta-agent exceeding four agents. Without merging,
+CBS and CBS* achieved virtually identical mean capped
+runtimes (5.25 seconds each), indicating negligible overhead
+from the structural merging criterion. On instances involving
+merging, CBS* was slower on average than CBS (19.52 vs.
+16.57 seconds), but still substantially outperformed ODrM*
+in completion rate (40.4% vs. 6.9%).
+Nevertheless, merging can also substantially accelerate the
+search. Among the 147 instances involving merging com-
+pleted by both CBS and CBS*, CBS* was faster on 50 in-
+stances, with speedups of up to 39.6×. On a 20-agent in-
+stance of warehouse-10-20-10-2-1, CBS* reduced
+CT node expansions from 18,365 to 18. Moreover, CBS*
+solved six instances on which CBS timed out, including a
+25-agent instance of the same map solved under 0.5 seconds.
+Regarding solution quality, all optimal algorithms agreed
+on solution costs whenever they completed the same instance.
+Across the 1,574 instances with both a LaCAM solution and
+an optimal reference cost, LaCAM’s solutions were on aver-
+age 2.34% above optimal. The largest observed relative cost
+gap was 56.16%, on warehouse-10-20-10-2-1 with
+five agents. In general, the gap was strongly map-dependent
+and tended to increase with the number of agents.
+Despite guaranteeing optimality, CBS* was faster than
+LaCAM on 399 instances completed by both algorithms,
+achieving speedups of at least 2× on 59 instances and up
+to 207.3×. Moreover, CBS* found optimal solutions on 16
+instances on which LaCAM timed out.
+8
+Conclusions and Future Work
+We introduced CBS*, a complete and optimal extension of
+CBS that identifies persistent interactions between agents and
+selectively merges them using a parameter-free structural cri-
+terion. Complete joint replanning allows CBS* to resolve re-
+curring interactions or establish infeasibility. We proved that
+CBS* guarantees termination on all instances while preserv-
+ing optimality. Empirically, CBS* detected unsolvability in
+every tested unsolvable instance, substantially outperformed
+all other evaluated complete and optimal solvers on solvable
+benchmarks, and closely matched the performance of CBS.
+Future work includes combining the structural merging
+criterion of CBS* with the conflict-count-based criterion
+of MA-CBS, incorporating additional CBS enhancements
+such as conflict prioritization and high-level heuristics, and
+extending CBS* to other MAPF variants, such as continuous-
+time and lifelong MAPF.
+
+
+References
+Andreychuk, A.; Yakovlev, K.; Surynek, P.; Atzmon, D.; and
+Stern, R. 2022. Multi-Agent Pathfinding with Continuous
+Time. Artificial Intelligence, 305: 103662.
+Barer, M.; Sharon, G.; Stern, R.; and Felner, A. 2014. Sub-
+optimal Variants of the Conflict-Based Search Algorithm for
+the Multi-Agent Pathfinding Problem. In Proceedings of the
+Seventh Annual Symposium on Combinatorial Search, 19–
+27.
+Boyarski, E.; Felner, A.; Stern, R.; Sharon, G.; Tolpin,
+D.; Betzalel, O.; and Shimony, E. 2015. ICBS: Improved
+Conflict-Based Search Algorithm for Multi-Agent Pathfind-
+ing. In Proceedings of the Twenty-Fourth International Joint
+Conference on Artificial Intelligence, 740–746.
+Chan, S.-H.; Stern, R.; Felner, A.; and Koenig, S. 2023.
+Greedy Priority-Based Search for Suboptimal Multi-Agent
+Path Finding. In Proceedings of the Sixteenth International
+Symposium on Combinatorial Search, 11–19.
+Felner, A.; Li, J.; Boyarski, E.; Ma, H.; Cohen, L.; Kumar, T.
+K. S.; and Koenig, S. 2018. Adding Heuristics to Conflict-
+Based Search for Multi-Agent Path Finding. In Proceedings
+of the Twenty-Eighth International Conference on Automated
+Planning and Scheduling, 83–87.
+Felner, A.; and Stern, R. 2026. Multi-Agent Path Finding
+with Unassigned Agents (MAPFUA). In Proceedings of the
+Fortieth AAAI Conference on Artificial Intelligence, 39691–
+39698.
+Ferner, C.; Wagner, G.; and Choset, H. 2013. ODrM*: Op-
+timal Multirobot Path Planning in Low-Dimensional Search
+Spaces. In Proceedings of the 2013 IEEE International Con-
+ference on Robotics and Automation (ICRA), 3854–3859.
+Goldenberg, M.; Felner, A.; Stern, R.; Sharon, G.; Sturtevant,
+N. R.; Holte, R. C.; and Schaeffer, J. 2014. Enhanced Partial
+Expansion A*. Journal of Artificial Intelligence Research,
+50: 141–187.
+Hönig, W.; Kiesel, S.; Tinka, A.; Durham, J.; and Ayanian,
+N. 2018. Conflict-Based Search with Optimal Task Assign-
+ment. In Proceedings of the Seventeenth International Joint
+Conference on Autonomous Agents and Multiagent Systems,
+757–765.
+Li, J.; Chen, Z.; Harabor, D.; Stuckey, P. J.; and Koenig, S.
+2022. MAPF-LNS2: Fast Repairing for Multi-Agent Path
+Finding via Large Neighborhood Search. In Proceedings of
+the Thirty-Sixth AAAI Conference on Artificial Intelligence,
+10256–10265.
+Li, J.; Harabor, D.; Stuckey, P. J.; Felner, A.; Ma, H.; and
+Koenig, S. 2019a. Disjoint Splitting for Multi-Agent Path
+Finding with Conflict-Based Search. In Proceedings of the
+Twenty-Ninth International Conference on Automated Plan-
+ning and Scheduling, 279–283.
+Li, J.; Harabor, D.; Stuckey, P. J.; Ma, H.; and Koenig,
+S. 2019b. Symmetry-Breaking Constraints for Grid-Based
+Multi-Agent Path Finding. In Proceedings of the Thirty-Third
+AAAI Conference on Artificial Intelligence, 6087–6095.
+Li, J.; Ruml, W.; and Koenig, S. 2021. EECBS: A Bounded-
+Suboptimal Search for Multi-Agent Path Finding. In Pro-
+ceedings of the Thirty-Fifth AAAI Conference on Artificial
+Intelligence, 12353–12362.
+Li, J.; Surynek, P.; Felner, A.; Ma, H.; Kumar, T. K. S.;
+and Koenig, S. 2019c. Multi-Agent Path Finding for Large
+Agents. In Proceedings of the Thirty-Third AAAI Conference
+on Artificial Intelligence, volume 33, 7627–7634.
+Okumura, K. 2023a. Improving LaCAM for Scalable Even-
+tually Optimal Multi-Agent Pathfinding. In Proceedings of
+the Thirty-Second International Joint Conference on Artifi-
+cial Intelligence, 243–251.
+Okumura, K. 2023b. LaCAM: Search-Based Algorithm for
+Quick Multi-Agent Pathfinding. In Proceedings of the Thirty-
+Seventh AAAI Conference on Artificial Intelligence, 11655–
+11662.
+Sharon, G.; Stern, R.; Felner, A.; and Sturtevant, N. R. 2012a.
+Conflict-Based Search for Optimal Multi-Agent Path Find-
+ing. In Proceedings of the Twenty-Sixth AAAI Conference on
+Artificial Intelligence, 563–569.
+Sharon, G.; Stern, R.; Felner, A.; and Sturtevant, N. R. 2012b.
+Meta-agent conflict-based search for optimal multi-agent
+path finding. In Proceedings of the Fifth Annual Sympo-
+sium on Combinatorial Search, 97–104.
+Sharon, G.; Stern, R.; Felner, A.; and Sturtevant, N. R. 2015.
+Conflict-based search for optimal multi-agent pathfinding.
+Artificial Intelligence, 219: 40–66.
+Sharon, G.; Stern, R.; Goldenberg, M.; and Felner, A. 2013.
+The Increasing Cost Tree Search for Optimal Multi-Agent
+Pathfinding. Artificial Intelligence, 195: 470–495.
+Silver, D. 2005. Cooperative pathfinding. In Proceedings
+of the First AAAI Conference on Artificial Intelligence and
+Interactive Digital Entertainment, 117–122.
+Standley, T. 2010. Finding Optimal Solutions to Cooperative
+Pathfinding Problems. In Proceedings of the Twenty-Fourth
+AAAI Conference on Artificial Intelligence, 173–178.
+Stern, R.; Sturtevant, N. R.; Felner, A.; Koenig, S.; Ma, H.;
+Walker, T. T.; Li, J.; Atzmon, D.; Cohen, L.; Kumar, T. K. S.;
+Barták, R.; and Boyarski, E. 2019. Multi-Agent Pathfinding:
+Definitions, Variants, and Benchmarks. In Proceedings of the
+Twelfth International Symposium on Combinatorial Search,
+151–158.
+Tolpin, D. 2014.
+Justifying and Improving Meta-Agent
+Conflict-Based Search. arXiv preprint arXiv:1410.6519.
+Wagner, G.; and Choset, H. 2015. Subdimensional Expan-
+sion for Multirobot Path Planning. Artificial Intelligence,
+219: 1–24.
+Walker, T. T.; and Sturtevant, N. R. 2024. On the Complete-
+ness of Conflict-Based Search: Temporally-Relative Dupli-
+cate Pruning. arXiv preprint arXiv:2408.09028.
+Yan, J.; and Li, J. 2025. Multi-Agent Motion Planning for
+Differential Drive Robots Through Stationary State Search.
+In Proceedings of the Thirty-Ninth AAAI Conference on Ar-
+tificial Intelligence, 23360–23368.
+Yan, Z.; Zheng, H.; and Wu, C. 2024. Multi-Agent Path Find-
+ing for Cooperative Autonomous Driving. In Proceedings
+
+
+of the 2024 IEEE International Conference on Robotics and
+Automation, 12361–12367.
+Yang, G.; Cheng, H.; Zhang, Y.; Zhang, W.; Fu, C.; and Lian,
+G. 2026. A multi-agent reinforcement learning approach to
+autonomous aircraft taxiing with taxiing time, fuel consump-
+tion, and emission optimization. Energy, 140138.
+Zhang, Y.; Fontaine, M. C.; Bhatt, V.; Nikolaidis, S.; and
+Li, J. 2023. Multi-Robot Coordination and Layout Design
+for Automated Warehousing. In Proceedings of the Thirty-
+Second International Joint Conference on Artificial Intelli-
+gence, 5503–5511.
+
+
+Appendices
+The following appendices specify the auxiliary procedures
+of CBS*, provide complete proofs of its theoretical guaran-
+tees and an analysis of its running time, describe objective-
+specific adaptations and implementation details, discuss the
+termination argument of temporally-relative duplicate prun-
+ing (TRDP), and present additional experimental results. We
+describe the global merge-and-restart configuration of CBS*
+used in our evaluation.
+A
+Auxiliary High-Level Procedures
+A.1
+Conflict Selection and History
+Let M be the current partition of the agents, and let Π contain
+an internally collision-free path for each meta-agent in M.
+We interpret every path as extended indefinitely by waiting
+at the goal configuration. Consequently, a conflict between
+two agents in Π must involve two distinct meta-agents.
+The procedure FirstConflict(Π) scans time steps in in-
+creasing order. At each time step t, it checks vertex conflicts
+before checking edge-swap conflicts on the interval [t, t+1].
+Within each conflict type, ties are broken lexicographically
+by the pair of agent IDs. Vertex occupancy and directed
+edge traversals are indexed by hash tables, allowing the ear-
+liest conflict to be identified without explicitly comparing all
+pairs of agents. Because the goal vertices are distinct, it is
+sufficient to scan through the last explicit time step of the
+paths in Π.
+For agents ai, aj with i < j, the spatial signature of a ver-
+tex conflict at v is (vertex, i, j, v). For an edge-swap conflict,
+its signature is (edge, (i, ui, vi), (j, uj, vj)), where (ui, vi)
+and (uj, vj) are the respective directed traversals. Thus, the
+signature retains the identities of the individual agents and the
+spatial information of the conflict, but not its time. Canonical
+ordering of the agents ensures that exchanging their order in
+the conflict representation does not change the signature.
+The history N.H of a CT node N stores the minimum
+selected split time for each spatial signature along the current
+CT branch. An absent entry has value ∞. When the conflict
+χ at time t is resolved by an ordinary CBS split, each feasible
+child inherits the parent’s history with the following update:
+H(sig(χ)) ←min{H(sig(χ)), t}.
+The history is not updated by bypasses or by merely exam-
+ining a conflict. Histories from different branches are not
+combined. After a merge-and-restart operation, the new root
+has an empty history.
+A.2
+Joint-Loop Detection
+Algorithm 2 examines only the two meta-agents mi, mj con-
+taining the agents involved in the selected earliest conflict χ.
+Let t be its time and τ = N.H(sig(χ)). If τ ≥t, the recur-
+rence condition is not satisfied. Otherwise, define
+tmax =
+{︃t −1
+for a vertex conflict,
+t
+for an edge-swap conflict.
+For every s ∈[τ, tmax], the procedure constructs the com-
+bined configuration
+Qs = (loc(mi, s), loc(mj, s)).
+These configurations are obtained from the current paths in
+N.Π, not from paths stored at earlier CT nodes. A hash set
+records the configurations encountered during the scan. If
+Qs is already in the set, the procedure returns {mi, mj};
+otherwise, it inserts Qs and continues. If no repetition exists,
+it returns ∅. An interval containing fewer than two time steps
+cannot contain a repetition.
+Both moving and waiting repetitions qualify. In particular,
+excluding repetitions caused solely by waiting would miss
+the motivating two-agent swap in Figure 1. Keeping the min-
+imum historical split time is important for the termination
+proof: a recurring signature at increasingly late times even-
+tually produces a detection interval exceeding the number of
+possible combined configurations.
+A.3
+Replanning and Bypassing
+CBS* uses the helpful-bypass principle of Boyarski et al.
+(2015) before performing a merge or a standard conflict split.
+Algorithm 4 presents the ReplanAndBypass procedure in-
+voked in Algorithm 1.
+Let F(Π) denote the total number of pairwise conflict
+events in the set of paths Π, including vertex and edge-swap
+conflicts at each time step. For example, three agents occupy-
+ing the same vertex at the same time contribute three vertex
+conflicts. Paths are extended by waiting at their goals, as in
+ordinary conflict detection.
+For each of the two agents involved in the selected conflict
+χ, the procedure generates the corresponding standard CBS
+constraint c and invokes the low-level search for the meta-
+agent m containing that agent under the augmented constraint
+set N.C ∪{c}. If the search fails, the corresponding child is
+infeasible. Otherwise, the procedure constructs a candidate
+node N ′ by replacing the current path of m with the newly
+computed path.
+A helpful bypass is accepted if the replacement path pre-
+serves the cost of the meta-agent and strictly decreases the
+total number of conflicts. In this case, the procedure returns
+the modified node without adding the trial constraint. Con-
+sequently, the bypass node represents the same constraint
+region as the original node, preserves its cost, and retains
+its partition and conflict history. The first helpful bypass is
+accepted, without examining the remaining candidate.
+If the candidate does not provide a helpful bypass, the trial
+constraint is added to it, and the resulting child is stored in the
+set F of feasible children. If neither replan yields a helpful
+bypass, the procedure returns Fail together with F.
+If F is empty and no helpful bypass is found, the constraint
+region represented by N is infeasible, since every collision-
+free solution satisfying N.C must satisfy at least one of the
+two split constraints. The current CT branch can therefore be
+safely pruned.
+Otherwise, CBS* invokes the joint-loop detection proce-
+dure. If a joint loop is detected, merging takes precedence
+over the ordinary conflict split, and the candidate children are
+discarded. If no joint loop is detected, the feasible children
+are inserted into OPEN after updating their conflict histories.
+This procedure requires at most two low-level searches per
+conflict before deciding whether to bypass, prune, merge, or
+split. In the implementation, the results of the trial replans
+
+
+Algorithm 4: ReplanAndBypass(N, χ)
+Input: CT node N and selected conflict χ
+Output: Bypass node and ∅, or Fail and feasible split children
+1: b ←F(N.Π), F ←∅
+2: for all agents a involved in χ do
+3:
+c ←standard CBS constraint for a and χ
+4:
+m ←meta-agent containing a
+5:
+C′ ←N.C ∪{c}
+6:
+π′ ←LowLevelSearch(m, C′)
+7:
+if π′ = Fail then
+8:
+continue
+▷Infeasible child
+9:
+N ′ ←copy of N
+10:
+Replace πm in N ′.Π with π′
+11:
+if cost(π′) = cost(πm) then
+12:
+if F(N ′.Π) < b then
+▷Helpful bypass
+13:
+return (N ′, ∅)
+14:
+N ′.C ←C′
+15:
+F ←F ∪{N ′}
+▷Retain feasible child
+16: return (Fail, F)
+are stored in the low-level result cache, allowing the ordinary
+split to construct its children without repeating the searches.
+Furthermore, conflict counting for a candidate node can ter-
+minate as soon as the count reaches b, since the candidate
+can no longer provide a helpful bypass.
+A.4
+Merge-and-Restart
+Let S = {mi, mj} be the two meta-agents selected for merg-
+ing, and let m = mi ∪mj. The updated partition is
+M′ = (M \ S) ∪{m}.
+CBS* discards OPEN and calls LowLevelSearch(m, ∅)
+from the original start configuration. A failure in this un-
+constrained search certifies global infeasibility. On success,
+the new root uses M′, empty constraints, an empty history,
+and optimal unconstrained paths for every meta-agent. Paths
+for unaffected meta-agents can be retained from the previ-
+ous root; in the implementation, they are retrieved from the
+exact low-level result cache with an empty constraint set. In
+particular, their constrained paths from the expanded node
+are not retained. The new root cost is recomputed under the
+chosen objective.
+A restart permanently coarsens the global partition, so the
+same merge cannot be committed independently in sibling
+branches. Both the low-level result cache and the timeless
+suffix cache remain valid across restarts. Feasibility of an
+intermediate merged group does not prevent it from partici-
+pating in a later merge.
+B
+Detailed Low-Level Search Procedure
+Algorithm 3 computes an optimal joint path for meta-agent
+m under a finite set of CBS constraints C. We first describe
+the search for SOL; the adaptations to makespan and standard
+SOC are given in Section C. All agents have distinct starts
+and distinct goals, and all edges and wait actions have unit
+duration. Edge constraints generated by CBS forbid non-wait
+traversals; this assumption is used in the terminal test below.
+B.1
+State Representation and Constraint Horizon
+Let r = |m|, let q = (vi)ai∈m be a collision-free joint
+configuration, and let qgoal = (gi)ai∈m. Only constraints on
+agents in m are relevant:
+Cm = {c ∈C : agent(c) ∈m}.
+Let Hm be the maximum time index of a constraint in Cm,
+with Hm = −1 if Cm = ∅. A vertex constraint at time τ
+forbids occupancy at that time; an edge constraint at time τ
+forbids a transition starting at that time. The implementation
+uses the conservative predicate
+HasFutureConstraint(m, t, C) ≡t ≤Hm.
+In particular, a vertex constraint at the current time may
+already have been checked, but retaining the time coordinate
+for one additional step is harmless. At the boundary time t =
+Hm+1, every constraint has expired. With empty constraints,
+the search can enter the timeless phase immediately at time
+zero.
+The time-expanded search uses states (q, t). It rejects the
+initial configuration if it violates any applicable vertex con-
+straint at time zero. The implementation compiles Cm into
+hash tables indexed by local agent index and time, with sets
+of forbidden vertices and directed edges at each index.
+B.2
+Valid Joint Successors
+For q = (vi)ai∈m and q′ = (v′
+i)ai∈m, the procedure
+ValidSuccessors(q, t, m, C) returns exactly the configura-
+tions satisfying the following conditions:
+1. For every ai ∈m, v′
+i = vi or (vi, v′
+i) ∈E.
+2. For every distinct pair ai, aj ∈m, v′
+i̸ = v′
+j and ¬(vi =
+v′
+j ∧vj = v′
+i).
+3. For every ai ∈m, neither ⟨ai, v′
+i, t + 1⟩nor ⟨ai, vi, v′
+i, t⟩
+belongs to Cm.
+The current configuration must also satisfy its vertex con-
+straints, an invariant ensured by initialization and successor
+generation. The SOL transition cost is
+∆m(q, q′) =
+∑︂
+ai∈m
+1[(vi, v′
+i)̸ = (gi, gi)].
+The implementation constructs a joint move incrementally,
+assigning one agent at a time. A hash set of assigned des-
+tination vertices detects vertex conflicts. Opposing traver-
+sals are checked against previously assigned moves. The in-
+dexed constraints are checked for each assigned move, and
+invalid partial assignments are pruned immediately. Every
+valid complete joint move remains reachable by this enumer-
+ation.
+B.3
+A* Bookkeeping and Terminal Test
+For each generated state, the solver records its smallest known
+g-value and its parent. A successor (q′, t + 1) has candidate
+cost g(n) + ∆m(q, q′). It is inserted only if the candidate
+improves the stored cost or the state has not been encoun-
+tered previously. A better route can reopen a state; outdated
+heap entries are skipped when popped. Nodes are ordered by
+
+
+f = g + h, breaking low-level ties by smaller h and then a
+deterministic insertion counter.
+At a joint goal state, SafeTerminal(m, t, C) tests whether
+the agents can remain at their respective goals indefinitely.
+Since ordinary CBS edge constraints prohibit only non-wait
+traversals, this is equivalent to checking that there is no con-
+straint ⟨ai, gi, τ⟩∈Cm with τ ≥t. If such a constraint
+exists, reaching the joint goal configuration is not sufficient:
+the meta-agent must find a continuation satisfying that con-
+straint. For a generalized solver admitting explicit wait-edge
+constraints, the terminal test would also have to check future
+forbidden goal-to-goal transitions.
+B.4
+Timeless Search and Incumbent Management
+At a node n whose state is (q, t) and for which t > Hm,
+the remaining problem depends only on q. The procedure
+ShortestPathNoTime(q, qgoal, m) performs A* on the fi-
+nite graph of joint configurations, using the movement and
+internal-conflict conditions above, but no temporal con-
+straints. If successful, it returns a minimum-cost suffix ρ
+beginning at q and ending at qgoal. If q = qgoal, the suffix
+consists of the single configuration q and has zero cost. If
+OPEN is exhausted, the procedure returns Fail.
+The complete candidate path is obtained by concatenating
+the prefix ending at q with the suffix, omitting the duplicate
+copy of q. Its total cost is g(n) + cost(ρ). The best feasi-
+ble candidate found so far is stored as an incumbent with
+cost cbest; initially no incumbent exists and cbest = ∞. A
+boundary state does not generate any further time-expanded
+successors, even if its timeless search fails. The algorithm
+continues examining the remaining time-expanded frontier,
+since another prefix may lead to a cheaper feasible comple-
+tion. It returns the incumbent when its cost is at most the
+smallest valid f-value remaining in OPEN, or when OPEN
+is exhausted. If no incumbent or safe terminal state is found,
+exhaustion establishes infeasibility.
+The admissible heuristic used by both phases is described
+in Section C. Low-level searches may be interrupted by an ex-
+perimental deadline; this produces a separate timeout status,
+never Fail or an optimality certificate.
+C
+Supported Objective Functions
+Let Ti be the permanent goal-arrival time of agent ai. The
+standard SOC objective is ∑︁
+i Ti, and makespan is maxi Ti.
+SOL instead counts one unit per movement or waiting tran-
+sition except for a goal-to-goal wait, even if the agent later
+leaves its goal. For example, if an agent at its goal waits for
+three time steps and then leaves and returns, these three waits
+contribute zero to SOL but contribute three to SOC. The dis-
+tinction matters for state representation and the choice of
+objective-specific cost functions.
+C.1
+Sum of Loss and Makespan
+SOL is additive over consecutive joint configurations. Un-
+der makespan, each joint transition instead incurs unit cost,
+independently of the number of agents that move or wait.
+Thus, the two-phase search in Algorithm 3 also applies to
+makespan, with g(n) = t in the time-expanded phase and
+unit-cost transitions in the timeless phase. Under both ob-
+jectives, a safe joint goal state can be accepted as terminal
+immediately.
+The high-level node cost aggregates the optimal con-
+strained costs of its meta-agents. For SOL (and SOC), this
+is their sum; for makespan, it is their maximum. Under
+makespan, the bypass criterion still requires preservation of
+the individual meta-agent’s optimal cost, not merely the max-
+imum over the entire node. This maintains the invariant that
+every group path is individually optimal for its constraint set.
+C.2
+Standard Sum of Costs
+Unlike SOL, SOC is not generally additive over consecutive
+configurations alone. To represent it exactly, the implemen-
+tation augments the joint configuration with a finite settled
+mask σ ∈{0, 1}r. A bit equal to one indicates that the cor-
+responding agent has committed to remaining at its goal in-
+definitely. All agents are initially unsettled, including agents
+that start at their goals. The time-expanded state is (q, t, σ)
+and the timeless state is (q, σ). The mask is retained across
+the phase boundary.
+Two types of transitions are allowed:
+• Settlement. Any nonempty subset of unsettled agents
+currently at their goals may be marked as settled without
+changing q or t and at zero cost. Once settled, an agent
+must wait at its goal in all future time-advancing tran-
+sitions. The implementation enumerates the nonempty
+subsets of eligible agents.
+• Movement. Generate a valid joint move q →q′ in which
+every settled agent waits. The mask is unchanged, time
+advances by one step, and the transition incurs cost r −
+∥σ∥1, where ∥σ∥1 is the number of settled agents.
+Only a state in which every agent is settled can terminate;
+during the time-expanded phase it must additionally pass the
+safe terminal test. Settling an agent too early cannot yield
+a feasible path if a later vertex constraint forbids its goal
+occupancy. Such commitments may be explored, but the cor-
+responding states will not produce a valid completion. The
+low-level search retains alternatives in which the agent is not
+yet settled.
+For any feasible MAPF path, settling each agent exactly
+at its permanent arrival yields an augmented path whose
+accumulated cost equals its SOC. Conversely, the projected
+movement path of any feasible augmented path has perma-
+nent arrival times no later than the corresponding settlement
+times, and therefore its SOC is no larger than the augmented
+cost. It follows that the minimum augmented cost equals the
+minimum SOC over feasible movement paths. In an optimal
+augmented path, settlement can be chosen at permanent ar-
+rival, so the returned movement path is SOC-optimal. Zero-
+time settlement transitions are omitted when reconstructing
+the returned sequence of configurations.
+Duplicate detection, parent pointers, and best-cost records
+use the full augmented state. The cost of a timeless SOC suffix
+is the additional cost computed by the suffix search with the
+inherited mask; it is not obtained by treating that suffix as an
+independent instance with all agents initially unsettled. This
+preserves the cost accounting across the phase boundary.
+
+
+C.3
+Heuristic Functions
+Let d(v, gi) denote the shortest-path distance from v to gi in
+the underlying graph, ignoring other agents and CBS con-
+straints. For SOL, we use the sum-of-individual-costs (SIC)
+heuristic (Standley 2010; Sharon et al. 2012a):
+h(q) =
+∑︂
+ai∈m
+d(vi, gi).
+For SOC, the heuristic sums these distances over unsettled
+agents only:
+h(q, σ) =
+∑︂
+i: σi=0
+d(vi, gi).
+For makespan, we instead use
+h(q) = max
+ai∈m d(vi, gi).
+All three heuristics are admissible and consistent. Each unset-
+tled agent needs at least its independent shortest-path distance
+in future movement steps. A movement transition decreases
+the distance of any one agent by at most one; under SOL a
+free goal-to-goal wait leaves the distance unchanged. Under
+SOC, settling an agent at its goal removes a zero term. Un-
+der makespan, the maximum individual distance decreases
+by at most one in any joint step. Consequently, none of the
+heuristic values can decrease by more than the corresponding
+transition cost.
+We precompute each agent’s distance table by running
+BFS backward from its goal (on the reverse graph if edges
+are directed). This takes O(|V | + |E|) time per agent. With
+expected constant-time hash-table access, each meta-agent
+heuristic evaluation requires O(r) time. An agent with no
+individual path from its start to its goal can be rejected be-
+fore search. The implementation supports all three objectives
+for CBS*; the evaluated CBS baseline supports SOL and
+makespan. All reported comparisons use SOL.
+D
+Proofs of the Theoretical Results
+We consider the discrete-time MAPF formulation in Sec-
+tion 3 on a finite graph with distinct start and goal vertices.
+Throughout the proofs, low-level searches run without an
+externally imposed time limit. A timeout in the experimen-
+tal implementation is an interruption of the algorithm, not a
+proof of infeasibility. We first establish the low-level guar-
+antees required by the high-level proofs. The auxiliary result
+below is not separately numbered. The subsequent lemma
+and theorems are restated using their original numbering.
+Correctness of the low-level search.
+For any meta-agent
+m and finite set of ordinary CBS constraints C, Algorithm 3
+terminates and either returns a minimum-cost joint path sat-
+isfying Cm or correctly reports Fail.
+Proof. Let Hm be the maximum relevant constraint time,
+or −1 when there are no constraints. In the time-expanded
+phase, every reachable state has a time coordinate in
+{0, . . . , Hm + 1}. A state at time Hm + 1 does not gen-
+erate a successor in this phase. Since the joint configuration
+space is finite, the time-expanded state space is finite. For
+SOC, the additional mask has at most 2|m| values and does
+not affect finiteness.
+The timeless search is also finite: its states are joint con-
+figurations (or configurations and settled masks for SOC).
+Both phases have nonnegative transition costs and retain a
+newly generated state only when its accumulated cost strictly
+improves the stored value. With the consistent heuristic of
+Section C, valid A* expansions have final optimal g-values
+for their states; outdated heap entries are discarded. In partic-
+ular, zero-cost transitions do not generate an infinite sequence
+of duplicate expansions. Every timeless invocation therefore
+terminates, and there are finitely many such invocations. Thus
+the entire low-level search terminates.
+For soundness, the initial configuration is checked at time
+zero, and every time-expanded transition satisfies the move-
+ment, internal-conflict, and relevant CBS constraint condi-
+tions. Any safe terminal state can be extended by waiting
+indefinitely without violating constraints. A timeless suf-
+fix consists of legal internally collision-free transitions, and
+since it starts after Hm, it cannot violate a temporal con-
+straint. Concatenating it with the prefix therefore yields a
+feasible path. For SOC, the projected path additionally re-
+spects every permanent settlement commitment. Hence every
+returned path is feasible.
+For completeness and optimality, consider any feasible
+joint path. Either it terminates safely before the boundary, or
+its prefix reaches a state at time Hm + 1. In the latter case,
+the remaining suffix is a feasible continuation in the time-
+less state space. For SOC, choose the mask transitions at the
+agents’ permanent arrival times so that the augmented path
+has exactly the original SOC. The state representation retains
+all information relevant to the remaining feasible continua-
+tions and their additional costs. Thus replacing a prefix by
+a cheaper prefix reaching the same state cannot eliminate a
+feasible continuation or increase its total cost.
+Suppose that a feasible completion of cost C has not yet
+been found or dominated by an incumbent of cost at most
+C. The standard A* frontier argument implies that a valid
+OPEN entry lies on a prefix of such a completion (possibly
+replaced by a cheaper prefix reaching the same state), with
+f ≤C by admissibility. If that entry is a boundary state,
+an optimal timeless search either finds a suffix of cost no
+greater than the corresponding feasible suffix or, if no such
+continuation exists, correctly eliminates that boundary state.
+Since the boundary state under consideration has a feasible
+continuation, the former applies. If the entry is an earlier safe
+terminal state, its path itself is feasible and its f-value equals
+its cost. Therefore the frontier property is preserved until a
+completion of cost at most C has been established.
+If a safe terminal state is selected for return, its cost
+equals the minimum valid f-value and is strictly smaller
+than the incumbent cost if an incumbent exists (otherwise
+the incumbent-return test would have fired first). Hence no
+cheaper feasible completion remains. Similarly, an incum-
+bent can be returned when cbest is at most the smallest valid
+f-value in OPEN, because no undiscovered feasible com-
+pletion can be cheaper. If OPEN is exhausted, the frontier
+property implies that an existing incumbent is optimal or
+that no feasible completion exists. In the latter case, return-
+
+
+ing Fail is correct. For SOC, the equivalence between the
+minimum augmented cost and the minimum original SOC
+established in Section C completes the argument.
+Lemma 1 (restated). CBS* cannot generate an infinite CT
+branch along which the meta-agent partition remains fixed.
+Proof. Suppose, for contradiction, that there is such an infi-
+nite branch. Regard a successful bypass as a unary replace-
+ment step in the branch, although in the implementation it
+replaces the current CT node without adding a constraint. Ev-
+ery bypass strictly decreases the nonnegative integer F(Π),
+the total number of pairwise conflict events. Consequently,
+an infinite suffix consisting only of bypasses is impossible.
+A pruned or conflict-free node cannot have a descendant.
+Because no merge occurs on the assumed branch, it must
+therefore contain infinitely many ordinary conflict splits.
+At each ordinary split, a constraint corresponding to the
+selected conflict is added to each surviving child. On the
+branch, that constraint is new: if it had already been present,
+the paths stored at the parent, which satisfy all applicable
+constraints, could not exhibit the prohibited occupancy or
+traversal. Constraints are never removed within the fixed-
+partition stage. For any finite integer H, the number of pos-
+sible vertex and edge constraints with time indices at most
+H is finite; it is at most
+k(|V | + |E|)(H + 1),
+where E here counts directed traversals (or both directions
+of each undirected edge). It follows that the times of the
+conflicts selected for ordinary splitting must be unbounded
+along the branch.
+There are only finitely many spatial conflict signatures:
+they contain a pair of individual agent identities and either a
+vertex or the respective directed traversals of an edge, without
+a time coordinate. Consequently, some signature s occurs at
+unbounded times among the infinitely many ordinary splits
+on the branch. Let t0 be the time at its first selected split
+on this branch. At any later split node with signature s, the
+history contains a value τ ≤t0, since history records the
+minimum of all previous selected split times. The two meta-
+agents mi, mj involved in s are fixed throughout the branch;
+let r = |mi| + |mj|. They are distinct, since paths within a
+meta-agent are internally collision-free.
+For a later node with signature s at time t > t0, Algo-
+rithm 2 satisfies the recurrence condition and examines the
+interval [τ, tmax], where tmax ≥t −1. The sequence of
+combined configurations in this interval has at least t−t0 el-
+ements and takes values in a set of size at most |V |r. Choose
+a later ordinary split with t −t0 > |V |r, which exists by un-
+boundedness. The pigeonhole principle guarantees that two
+distinct time steps in the interval have the same combined
+configuration. Algorithm 2 therefore returns the two involved
+meta-agents as merge candidates.
+Since the selected node was assumed to perform an ordi-
+nary split, no helpful bypass was found and at least one or-
+dinary child is feasible. Under Algorithm 1, however, these
+conditions together with a detected joint loop necessarily
+cause a merge instead of a split. This contradicts both the as-
+sumed ordinary split and the fixed partition along the branch.
+Hence no such infinite branch exists.
+Theorem 1 (restated). CBS* terminates on every MAPF in-
+stance. If no feasible solution exists, it returns No-Solution.
+Proof. Every low-level search terminates by the preceding
+argument. The high-level operations on each finite set of
+paths and constraints, including conflict detection, joint-loop
+detection, bypass testing, and rebuilding a root, also termi-
+nate. Thus any nonterminating execution would have to per-
+form infinitely many high-level expansions.
+Initially the global partition consists of k singleton meta-
+agents. Each merge replaces two distinct groups by their
+union, decreasing the number of groups by one. The parti-
+tion never becomes finer, and at most k−1 merges can occur.
+If a merge fails in its unconstrained joint search, the algorithm
+terminates immediately. Otherwise, it creates a new search
+stage with the updated partition. In a hypothetical nonter-
+minating execution, there is therefore a final stage, with no
+further merge, during which the partition remains fixed.
+The CT of that stage is rooted and finitely branching: each
+ordinary split generates at most two children, and each help-
+ful bypass can be viewed as a unary replacement step. In-
+finitely many expansions in that stage would imply infinitely
+many nodes in this tree. By König’s infinity lemma, the tree
+must then contain an infinite branch along which the parti-
+tion remains fixed. This contradicts Lemma 1. Hence CBS*
+terminates on every instance.
+If the instance is unsolvable, soundness of the paths and
+the conflict test precludes returning a conflict-free solution.
+The remaining possible terminating outcomes are failure of
+an unconstrained root search, failure of a merged group’s
+unconstrained search, or exhaustion of OPEN. Each returns
+No-Solution. Therefore CBS* returns No-Solution on ev-
+ery unsolvable instance.
+Theorem 2 (restated). If a feasible solution exists, CBS*
+returns an optimal solution.
+Proof. Fix an optimal solution Π∗of cost C∗. For any CT
+node N, each stored meta-agent path is optimal among in-
+ternally collision-free paths satisfying the constraints in N.C
+that apply to that group. This invariant holds at initialization
+and is preserved by every replan. A bypass retains the old
+constraints and uses a path of the same individual group cost,
+so it also preserves this invariant. In a new root following a
+merge, every meta-agent has an optimal unconstrained path.
+For SOL and SOC, N.cost is the sum of the optimal con-
+strained group costs. For makespan, it is the maximum of
+these costs. Let Π be any globally feasible solution satisfying
+N.C. Restricting Π to a group gives an internally collision-
+free path satisfying the group’s constraints, so its cost is at
+least that group’s optimum. Summing or taking the maxi-
+mum, as appropriate, gives
+N.cost ≤cost(Π).
+Thus every node cost is a lower bound for the feasible solu-
+tions in its constraint region.
+
+
+We maintain the invariant that, before an optimal solution
+is returned, OPEN contains a node N ∗whose constraints
+are satisfied by Π∗and whose cost is at most C∗. At the
+initial root this is immediate, since every group can follow
+its projection of Π∗and the constraint set is empty. If an
+expanded node does not cover Π∗, a bypass, split, or branch
+pruning at that node leaves the invariant unchanged. If it does
+cover Π∗, consider the following cases.
+• Bypass. The replacement retains the same constraint set
+and the same group cost; it therefore still covers Π∗with
+a lower-bound cost at most C∗.
+• Ordinary split. Since Π∗has no vertex or edge-swap
+conflicts, it must satisfy at least one of the two constraints
+introduced to resolve the selected conflict. The low-level
+search for that child cannot fail: the projection of Π∗to
+the replanned group is a feasible witness. Its new cost is
+still a lower bound on C∗.
+• Pruning. If both ordinary children are infeasible, nei-
+ther can cover Π∗; by the coverage property of splitting,
+their parent cannot cover it either. Hence pruning cannot
+remove the last node covering Π∗.
+A merge-and-restart operation may discard nodes covering
+Π∗regardless of which node is expanded, so it must be
+considered separately. The unconstrained merged group can
+always follow the projection of Π∗; therefore its joint search
+cannot fail. The unaffected groups likewise admit their un-
+constrained projections. CBS* replaces OPEN by a new root
+with the coarser partition and empty constraints. The same
+solution Π∗satisfies those constraints, and the lower-bound
+argument gives the new root a cost at most C∗. Hence restart-
+ing restores the invariant even though the old tree is dis-
+carded.
+It follows that a feasible instance cannot terminate through
+an unconstrained low-level failure or an empty OPEN list.
+By Theorem 1, CBS* must eventually return a conflict-free
+node N. At the time it is selected, the OPEN invariant and
+minimum-cost selection imply
+N.cost ≤N ∗.cost ≤C∗.
+Since the paths of N form a feasible solution, their cost is also
+at least C∗. Thus N.cost = C∗, and the returned solution
+is optimal. The proof uses best-first selection within each
+search stage and does not require that selected CT costs be
+nondecreasing across restarts.
+Together, these results establish completeness and opti-
+mality of CBS* under the discrete MAPF model, for SOL
+and the objective-specific adaptations described above.
+E
+Runtime Analysis
+We analyze the global merge-and-restart variant, first for
+SOL (the experimental objective). We distinguish the search
+work of an uncached low-level query from cache lookups,
+path copying, and other bookkeeping. Bounds below assume
+unit-cost access to individual vertices, expected constant-
+time hash-table operations on fixed-size keys, a binary heap
+for OPEN, and search without verbose diagnostic logging.
+E.1
+Conflict and Joint-Loop Detection
+Let T be the latest explicit time step of any path in the cur-
+rent CT node. Given direct access to the individual agent
+locations, a time-indexed scan of vertex occupancies and di-
+rected traversals requires expected O(k(T + 1)) time. The
+same bound applies to the pairwise conflict count used for
+bypassing: when another agent occupies a previously occu-
+pied vertex, it adds the number of earlier occupants; when an
+agent traverses an edge, it adds the number of earlier reverse
+traversals. This counts pairwise events without materializing
+all pairs. At most one parent count and two candidate counts
+are needed per conflicting expansion.
+The selected spatial signature is a fixed-size key, and
+its history lookup requires expected constant time. When
+recurrence is established, let rij = |mi| + |mj| and let
+D = max(0, tmax −τ + 1) be the number of time steps
+in the detection interval. Each pair-configuration comparison
+and hash computation takes O(rij) time. Thus, including the
+scan to identify the candidate groups, Algorithm 2 requires
+expected
+O(k + Drij)
+time and O(Drij) auxiliary space as a conservative bound
+on the stored configurations and their keys. The implementa-
+tion stores references to immutable path configurations rather
+than copying every tuple. Since D ≤T + 1 and rij ≤k,
+loop detection has at most linear dependence on the horizon,
+O(k(T + 1)), rather than the quadratic cost of enumerat-
+ing all pairs of time steps. The space and copying costs of
+histories themselves are considered below.
+E.2
+Low-Level Search
+For a meta-agent m of size r, let Qr be the number of inter-
+nally collision-free joint configurations. We have
+Qr ≤|V |(|V | −1) · · · (|V | −r + 1) ≤|V |r.
+Let ∆denote the maximum number of actions available to
+a single agent, including waiting. The maximum number of
+complete candidate joint moves at a configuration is ∆r. The
+incremental joint-successor generator may additionally ex-
+amine partial assignments. There are at most ∑︁r
+j=0 ∆j such
+assignments, and a newly assigned move may be compared
+with up to r −1 previously assigned moves. In particular,
+a conservative bound on work per expansion, including the
+heuristic and successor-key computations, is O(r2∆r) be-
+fore priority-queue operations.
+Let Hm be the maximum applicable constraint time and
+set b = Hm + 1 (b = 0 in the unconstrained case). There
+are at most (b+1)Qr time-expanded states. At the boundary
+t = b, a distinct configuration can trigger one timeless query.
+Let B denote the number of such queried configurations, so
+B ≤Qr. Each uncached timeless search visits at most Qr
+states. With the consistent heuristics, stale heap entries do
+not cause an additional expansion of an already optimally
+expanded state. Hence the number of valid expansions is
+bounded by
+(b + 1)Qr + BQr.
+This is an upper bound without taking advantage of cached
+suffixes or early terminal returns. The resulting expansion
+
+
+and successor-generation work is bounded by
+W(r, b) = O
+(︁
+((b + 1)Qr + BQr)r2∆r)︁
+.
+(2)
+A worst-case bound follows by substituting B ≤Qr ≤|V |r:
+W(r, b) = O
+(︁
+((b + 1)|V |r + |V |2r)r2∆r)︁
+.
+For a binary heap with lazy deletion, the number of gener-
+ated heap entries in any one search is bounded by its number
+of examined transitions plus its initial state. Heap opera-
+tions introduce an additional logarithmic factor, bounded by
+O(log(2 + (b + 1)Qr∆r)) per insertion or pop. This factor
+is included when estimating actual priority-queue work.
+The remaining low-level bookkeeping includes indexing
+the relevant constraints, checking safe termination, recon-
+structing paths, and evaluating their costs. If cm = |Cm|,
+indexing takes expected O(cm +r) time, and a safe-terminal
+check may scan O(cm) entries. There can be at most b + 1
+joint-goal states in the timed phase for SOL and makespan.
+Each boundary candidate has a prefix of length b and a sim-
+ple timeless suffix with at most Qr configurations. Thus
+reconstruction, concatenation, and cost computation across
+boundary candidates require at most O(Br(b + Qr + 1))
+work. These terms, plus the heap cost of Equation 2, give a
+conservative per-query bound L(r, b, cm):
+L(r, b, cm) = O
+(︁
+W0 log(2 + (b + 1)Qr∆r)
++ (b + 1)(cm + r)
++ (B + 1)r(b + Qr + 1)
+)︁
+,
+where W0 = ((b+1)Qr +BQr)r2∆r. This bound assumes
+constraints relevant to m have already been identified; ex-
+tracting them from the full node constraint set is accounted
+for at the high level. For an unconstrained query, only the
+initial boundary configuration can be passed to the timeless
+phase, so b = 0 and B ≤1. In particular, an unconstrained
+singleton query has at most |V | states and ∆successors per
+state, yielding O(|V |∆log(2 + |V |∆)) time including heap
+operations.
+For SOC, the mask augments the joint configuration space
+to at most ˆ︁Qr = 2rQr states per time layer. There are at
+most ∆r movement choices and at most 2r −1 nonempty
+settlement subsets. The same finite-state analysis applies
+with Qr replaced by ˆ︁Qr, B ≤ˆ︁Qr, and an upper bound of
+O(r2∆r + r2r) successor-generation work per expansion.
+The heap-operation bound replaces ∆r with ∆r + 2r −1 to
+account for settlement transitions. The safe-terminal check
+occurs only for all-settled goal states. Makespan uses the
+same state counts as SOL.
+E.3
+High-Level Search and Restarts
+Let X be the total number of high-level expansions over
+all search stages, J the number of merge attempts in restart
+mode, and rmax the largest meta-agent size encountered.
+Each conflicting expansion can perform at most two trial
+low-level searches for bypassing. If neither trial is helpful
+and the node is split, the trial results suffice to construct
+its children. In the actual implementation the split makes
+up to two additional cache queries, but these cannot initiate
+new searches because the trial queries have identical keys.
+A merge triggers one additional unconstrained joint search.
+Each unchanged group is retrieved through a cache query at
+the new root, not replanned from scratch.
+Thus there are at most k + 2X + J ≤k + 2X + k −1
+uncached low-level search invocations. The bound includes
+the initial k singleton queries and counts the merged group’s
+query even if it happens to hit the cache. The number of low-
+level API calls, including cache hits, is larger: a conservative
+upper bound is k + 4X + kJ. The cost of those extra calls
+includes constraint-key construction and copying a cached
+path; cache hits are not assumed to take constant time in total.
+This distinction matters when interpreting the low-level call
+counters recorded by the implementation.
+Each fixed-partition stage has branching factor at most two
+when bypass replacements are represented as unary steps. A
+global merge discards the current frontier rather than adding
+a merge child to it. There are at most k −1 such partition
+coarsenings across the entire execution, including a merge
+whose joint search fails. The number of successfully con-
+structed replacement roots is no larger than the number of
+merge attempts.
+E.4
+Overall Running Time
+Let T bound the maximum path horizon among all CT path
+sets processed during the run, including trial paths, and let
+Cmax and Pmax bound the numbers of constraints and history
+entries in any processed node. Let bmax bound the constraint
+boundary in any query. For a fixed set of groups, storing indi-
+vidual path views, scanning conflict events, and recomputing
+group or node costs require at most O(k(T + 1)) work per
+candidate. Forming new constraint sets, extracting relevant
+subsets, hashing their keys, and copying a changed history
+can require O(Cmax + Pmax + k) work per ordinary ex-
+pansion. A restart additionally retrieves the cached paths of
+unaffected groups; their total size is bounded by O(k(T +1)).
+The total work of discarding old frontier entries is bounded
+by the total number of generated entries, and the high-level
+heap operations contribute O(X log(2+X)) for a completed
+search.
+Combining these bounds with the preprocessing of reverse
+distance tables, the running time for SOL can be expressed
+as
+O
+(︁
+k(|V | + |E|) + kL(1, 0, 0)
++ (2X + J)L(rmax, bmax, Cmax)
++ (X + J)(k(T + 1) + Cmax + Pmax)
++ X log(2 + X)
+)︁
+,
+where L is the conservative per-query bound above, inter-
+preted using worst-case Qr and B. This expression sup-
+presses constant factors from repeated cached trial queries;
+for a restart the O(k) unaffected queries have empty con-
+straints, and their total path-copying cost is covered by the
+k(T +1) term. The same decomposition applies to SOC with
+the augmented low-level bound, and to makespan with the
+original state counts.
+The bound is output-sensitive in the high-level expansions
+and the horizons reached during search; it is not a tight
+
+
+closed-form bound solely in the input size. CBS* retains
+exponential worst-case dependence on the number of jointly
+planned agents, and the CT may be very large even within a
+single stage. The benefit of the structural merge test is that
+its work is linear in the scanned horizon and its eventual
+activation prevents infinite fixed-partition search. Caching
+and pruning invalid partial moves can substantially reduce
+repeated work in practice without weakening the guarantees.
+F
+Counterexample to Temporally-Relative
+Duplicate Pruning
+Temporally-relative duplicate pruning (TRDP) (Walker and
+Sturtevant 2024) augments CBS with constraints intended
+to eliminate repeated joint configurations. We show that,
+even in classical discrete-time MAPF, these constraints do
+not guarantee termination: there exists an unsolvable instance
+for which CBS+TRDP, with admissible conflict selection and
+shortest-path tie-breaking, generates an infinite CT branch.
+F.1
+TRD Constraints in Discrete Time
+Let Q(t) = (π1(t), . . . , πk(t)) denote the joint configuration
+represented by the individual paths at time t. In synchronous
+MAPF, a temporally-relative duplicate (TRD) occurs when
+Q(s) = Q(s + d) for some d > 0. As in Algorithm 1 of
+Walker and Sturtevant (2024), TRD detection precedes or-
+dinary motion-conflict detection. For a selected repetition,
+the algorithm generates one child per agent, imposing a con-
+straint that breaks that agent’s repetition at the specified off-
+set. In the synchronous setting, we denote this constraint by
+Di(s, d), requiring
+πi(s)̸ = πi(s + d).
+(3)
+This is the singleton loop-start case of the TRD constraints
+in Section 6.2 of Walker and Sturtevant (2024).4 Importantly,
+Di(s, d) does not forbid the agent from revisiting the same
+vertex at other offsets.
+We analyze the basic CBS+TRDP algorithm under the
+standard SOC objective, without the optional bypass pro-
+cedure. When multiple nonterminal joint repetitions exist,
+select the one with the latest ending time, breaking any re-
+maining ties by earliest starting time. Algorithm 2 of Walker
+and Sturtevant (2024) does not prescribe a selection order.
+Among minimum-cost individual paths satisfying all ap-
+plicable constraints, prefer those with the fewest non-wait
+moves, and then choose lexicographically with respect to the
+vertex order R ≺u ≺L ≺v. These fixed choices are suffi-
+cient for the counterexample; no claim about every possible
+selection or tie-breaking rule is needed to refute an uncondi-
+tional termination guarantee.
+4The interval in their Algorithm 2 is written as half-open,
+whereas the membership test in Algorithm 3 includes both end-
+points. We use the intended discrete-time interpretation in which a
+synchronous loop-start time s is included (including the initial state
+when s = 0). Thus the example gives the pruning rule its intended
+effect rather than exploiting an empty interval.
+F.2
+An Unsolvable Four-Vertex Instance
+Consider the path graph L–u–v–R. Agent a1 starts at u and
+has goal v, while a2 starts at v and has goal u. The instance is
+unsolvable because the relative order of the agents on a path
+cannot be reversed without a vertex or edge-swap conflict.
+However, the two additional vertices allow the individual
+agents to break particular TRDs by moving away from their
+goals.
+Table 2 gives an initial branch under the above rules. Each
+row adds one constraint to those inherited from its parent
+and replans only the constrained agent. All paths are shortest
+paths satisfying the corresponding accumulated constraints.
+At N2, both agents wait for one time step before attempt-
+ing the swap, producing a TRD of (u, v) at times 0 and 1.
+The subsequent TRD and ordinary conflict splits introduce
+detours through L and R. At N9, the original configura-
+tion (u, v) recurs at times 0 and 4, despite the accumulated
+constraints. The following construction shows that such re-
+currences can continue indefinitely.
+F.3
+An Infinite CT Branch
+We now establish an inductive invariant that accounts for all
+inherited constraints and guarantees that neither of the two
+replans used in the construction is pruned.
+Lemma 2. For every integer d ≥4, the CT contains a node
+Bd on the same branch whose paths are
+π1 = ⟨u, L, u, Ld−3, u, v⟩,
+(4)
+π2 = ⟨v, Rd−1, v, u⟩,
+(5)
+where xj denotes j consecutive occurrences of vertex x.
+Both paths satisfy all inherited constraints and are optimal
+individual paths. The selected TRD is the recurrence of (u, v)
+at times 0 and d.
+Proof. In addition to the path forms in Eqs. (4)–(5), we main-
+tain the following invariant on the complete set of inherited
+constraints at Bd:
+C1(d) = {⟨a1, u, v, 0⟩, ⟨a1, v, 3⟩,
+D1(0, 1), D1(1, 1)}
+∪{D1(2, j −2) | 3 ≤j < d},
+C2(d) = {⟨a2, u, 1⟩, ⟨a2, u, 2⟩}
+∪{D2(0, j) | 2 ≤j < d}.
+These constraints are the only constraints imposed on the
+respective agents along this branch.
+Base case.
+Node N9 in Table 2 is B4. Its accumulated
+constraints are exactly C1(4) and C2(4), and its paths have
+the required form. To verify the initial trace, each row can
+be checked directly by applying the added constraint to the
+replanned agent and minimizing its arrival time (with the
+stated tie-breaking). In particular, at N9, the initial edge con-
+straint and D1(0, 1) force a1 to be at L at time 1. Constraint
+D1(1, 1) forces it back to u at time 2, and D1(2, 1) together
+with the vertex constraint at t = 3 forces it to be at L at
+time 3. Thus the earliest goal arrival is at time 5. For a2,
+the vertex constraints and D2(0, 2), D2(0, 3) force it to be at
+
+
+Table 2: Initial CT branch of CBS+TRDP on the unsolvable four-vertex path. Constraints are cumulative, and Di(s, d) denotes
+the prohibition in Eq. (3). The last column shows the conflict or TRD selected at each node. For each TRD, the repeated joint
+configuration, occurrence times, and offset are given.
+Node
+Added constraint
+π1
+π2
+Selected conflict or TRD
+N0
+—
+⟨u, v⟩
+⟨v, u⟩
+Edge swap, t = 0
+N1
+⟨a1, u, v, 0⟩
+⟨u, u, v⟩
+⟨v, u⟩
+Vertex u, t = 1
+N2
+⟨a2, u, 1⟩
+⟨u, u, v⟩
+⟨v, v, u⟩
+(u, v) at 0, 1 (d = 1)
+N3
+D1(0, 1)
+⟨u, L, u, v⟩
+⟨v, v, u⟩
+Vertex u, t = 2
+N4
+⟨a2, u, 2⟩
+⟨u, L, u, v⟩
+⟨v, v, v, u⟩
+(u, v) at 0, 2 (d = 2)
+N5
+D2(0, 2)
+⟨u, L, u, v⟩
+⟨v, R, R, v, u⟩
+Vertex v, t = 3
+N6
+⟨a1, v, 3⟩
+⟨u, L, u, u, v⟩
+⟨v, R, R, v, u⟩
+(u, v) at 0, 3 (d = 3)
+N7
+D2(0, 3)
+⟨u, L, u, u, v⟩
+⟨v, R, R, R, v, u⟩
+(u, R) at 2, 3 (d = 1)
+N8
+D1(2, 1)
+⟨u, L, L, u, v⟩
+⟨v, R, R, R, v, u⟩
+(L, R) at 1, 2 (d = 1)
+N9
+D1(1, 1)
+⟨u, L, u, L, u, v⟩
+⟨v, R, R, R, v, u⟩
+(u, v) at 0, 4 (d = 4)
+R at times 2 and 3, also giving earliest goal arrival at time
+5. The tie-breaking selects R at time 1. The configuration
+(u, v) occurs at times 0 and 4; no later-ending nonterminal
+repetition exists.
+Inductive step.
+Assume the invariant holds at Bd. The two
+paths reach their goals at time d+1, and their joint configura-
+tion is (u, v) at both time 0 and time d. Other repetitions may
+occur during the intervening waits at L and R, but they end
+earlier. Thus the selection rule chooses the repetition with
+offset d.
+First, follow the TRD child that imposes D2(0, d) on a2.
+Because π2(0) = v, the accumulated TRD constraints now
+prohibit v at every time 2, . . . , d. The inherited vertex con-
+straints prohibit u at times 1 and 2, and the path topology
+prevents the agent from entering u thereafter until it can again
+pass through v. Consequently, it must occupy R at each time
+2, . . . , d. Its earliest possible arrival at u is at time d + 2,
+attained by the path
+π′
+2 = ⟨v, Rd, v, u⟩.
+This path satisfies all inherited constraints as well as the
+new TRD constraint; the tie-breaking selects R at time 1.
+The path of a1 remains unchanged. In the resulting child,
+the joint configuration (u, R) occurs at times 2 and d. This
+is the latest-ending nonterminal repetition: the subsequent
+configurations are (v, v) and (v, u). TRD detection takes
+priority over the vertex conflict at time d + 1.
+Next, follow the TRD child that imposes D1(2, d −2) on
+a1. The constraints in C1(d) force a1 to occupy L at time 1 and
+u at time 2, as in the base case. The constraints D1(2, j −2)
+for 3 ≤j ≤d now forbid u at each of those times. Since
+v is forbidden at time 3, the agent must be at L at time 3.
+From L, it cannot reach v without passing through u, so it
+must remain at L through time d. Hence the earliest possible
+arrival at its goal v is at time d + 2, attained by
+π′
+1 = ⟨u, L, u, Ld−2, u, v⟩.
+The path satisfies all inherited constraints and the newly
+added TRD constraint, and is therefore an optimal individual
+path. The path of a2 remains π′
+2.
+The two successive TRD splits have produced a node with
+exactly the constraints C1(d + 1) and C2(d + 1) and the path
+forms in Eqs. (4)–(5) with d replaced by d + 1. In particular,
+the latest-ending nonterminal repetition is again (u, v), now
+at times 0 and d + 1. Thus this node is Bd+1, completing the
+induction.
+The lemma yields the infinite branch
+B4 −→B5 −→B6 −→· · · ,
+where each arrow represents the two successive TRD splits
+described above. Every individual replan on this branch suc-
+ceeds, and no conflict-free joint solution exists. Therefore,
+the high-level search cannot exhaust its CT in finitely many
+expansions. If it expands other branches indefinitely instead,
+it likewise does not terminate. This establishes a counterex-
+ample to the unconditional completeness claim for the basic
+CBS+TRDP algorithm under the synchronous TRD inter-
+pretation and selection rules specified above.
+F.4
+Implications for the Termination Argument
+Lemma 6 of Walker and Sturtevant (2024) uses the finite
+range of the temporally normalized joint-state representation
+∆t(S) to conclude that the high-level search space is finite.
+The construction above demonstrates why this conclusion
+does not hold: the same normalized joint configuration cor-
+responding to (u, v) recurs at distinct CT nodes Bd with
+unbounded temporal offsets and increasingly many accumu-
+lated constraints. Each TRD split removes a particular repe-
+tition, but it does not prevent another occurrence of the same
+normalized configuration at a different offset. Thus, finite-
+ness of the range of ∆t(S) does not imply finiteness of the
+CT. The finite-search-space claim of Lemma 6, and hence
+the unconditional termination guarantee of Theorem 7, fail
+for this allowed realization of the basic algorithm.
+In contrast, CBS* does not rely on the finite range of
+a normalized representation to bound the size of the CT di-
+rectly. Its structural criterion guarantees that an infinite fixed-
+partition branch would trigger a merge (Lemma 1). Each
+merge permanently decreases the number of meta-agents,
+and the joint low-level search is complete. This gives a well-
+founded progress argument and rules out nontermination.
+The approaches also differ in their handling of localized
+infeasibility. TRDP detects global repetitions involving all
+
+
+agents and may generate one child per agent. CBS* exam-
+ines the two meta-agents involved in the selected conflict;
+ordinary splits produce at most two children, while a merge
+restarts the search with a coarser partition. CBS* can there-
+fore establish infeasibility within a small subset of interacting
+agents without requiring the entire joint configuration to re-
+peat.
+G
+Implementation Details
+G.1
+Shared CBS and CBS* Optimizations
+The evaluated CBS baseline is CBS with helpful bypassing
+(CBS+BP); it does not merge agents or use the joint-loop de-
+tector. We use the same singleton search strategy and compa-
+rable high-level optimizations in both solvers. In particular:
+• Linear conflict detection and counting. Both solvers
+use hash-based occupancy and directed-traversal scans
+for conflict detection and bypass evaluation, as described
+in Section A.
+• Exact independent distances. Both precompute per-
+agent reverse BFS distance tables and use them as ad-
+missible heuristics.
+• Indexed constraints. Relevant vertex and edge con-
+straints are compiled into time-indexed sets. CBS* ad-
+ditionally indexes constraints by the agent’s local index
+within its meta-agent.
+• Direct singleton planning. For SOL and makespan, sin-
+gleton paths are represented as sequences of vertices,
+avoiding singleton joint tuples and the general joint-
+successor generator. Once temporal constraints expire,
+a singleton can use a finite shortest-path search over ver-
+tices without generating waits.
+• Exact low-level result caching. The solver caches com-
+pleted low-level results using the replanned agent or
+meta-agent and its relevant constraint set as the key. The
+graph, starts, goals, and objective are fixed for a solver in-
+stance. An optimal path or a certified failure can therefore
+be reused whenever this subproblem recurs. A returned
+cached path is copied so that its stored representation is
+not modified. Timeout results are never cached.
+• Helpful bypassing. Both solvers try the ordinary split
+replans before branching, accept the first equal individual
+group-cost alternative with a strictly lower conflict count,
+and discard its trial constraint. If no bypass is accepted,
+feasible trial paths can be reused by the ordinary split
+through the low-level cache.
+The solvers use the same wall-clock limit and SOL cost model
+in the experiments. The finite singleton low-level search does
+not by itself provide a termination guarantee for the high-level
+CBS search on interaction-induced unsolvable instances.
+G.2
+CBS*-Specific Optimizations
+In addition to the structural merge criterion and global
+restart strategy, CBS* employs the following optimizations
+for groups of agents:
+• Conflict-specific joint-loop detection. The algorithm ex-
+amines only the two meta-agents involved in the selected
+conflict and scans the interval beginning at the earliest
+recorded split time for the same spatial signature. Re-
+peated joint configurations are detected using a hash set.
+• Deterministic group indexing. The sorted tuple of con-
+stituent agent IDs is cached for each immutable meta-
+agent. Joint configurations and paths use this fixed or-
+dering, while conflict detection obtains individual agent
+path views without repeatedly expanding joint paths into
+separate copies.
+• Incremental joint-successor generation. The recursive
+generator assigns moves one agent at a time and rejects
+invalid partial assignments immediately. It checks vertex
+occupancy with a hash set, opposing traversals against
+previously assigned agents, and the relevant time-indexed
+constraints.
+• Unconstrained path reuse at restarts. Unaffected
+groups retrieve their empty-constraint results from the
+exact low-level cache. Their paths are not replanned from
+scratch and are not replaced by constrained paths from
+the discarded tree.
+• Timeless joint suffix caching. As detailed below, exact
+unconstrained suffix results are reused even when the pre-
+ceding temporal constraints differ.
+G.3
+Timeless Joint Suffix Caching
+A low-level query may reach the same boundary configu-
+ration as another query despite having different constraints
+before the boundary. Once the temporal constraints have ex-
+pired, the optimal remaining path no longer depends on those
+constraints or on the absolute time. This permits additional
+reuse beyond the exact constrained-result cache.
+For SOL and makespan, the suffix-cache key contains the
+objective, the meta-agent m, the current joint configuration
+q, and its goal configuration qgoal. For standard SOC, it ad-
+ditionally contains the inherited settled mask σ. Thus, for
+the current fixed graph, the keys identify the entire remain-
+ing planning problem. The cache stores completed optimal
+suffixes and certified infeasibility results. For SOC it also
+stores the additional optimal cost associated with the in-
+herited mask. Returned suffix paths are copied before use;
+interrupted searches are not inserted into the cache.
+The cache is shared across low-level calls and search
+restarts within a solve. Consequently, distinct constrained
+queries may reuse the same exact timeless result. This opti-
+mization preserves completeness and optimality: every cache
+hit is equivalent to solving the corresponding finite time-
+less problem again. The dedicated singleton SOL/makespan
+suffix routine is not memoized by this joint suffix cache;
+its complete low-level results are still cached as described
+above. The SOC suffix routine, including when invoked for
+a singleton, uses the mask-aware cache.
+G.4
+Search Deadlines and Statistics
+The experimental solver propagates a single absolute dead-
+line based on time.perf_counter() through the CT
+search and nested low-level searches. In particular, a restart
+does not reset the time budget. Joint-successor generation
+
+
+periodically checks the deadline even within a single expan-
+sion. Timeout is distinguished from certified infeasibility,
+and a timed-out subproblem must never cause branch prun-
+ing or a global infeasibility certificate. Deadline enforcement
+is cooperative rather than an external process kill, so mea-
+sured wall-clock time can slightly exceed the nominal limit.
+The benchmark applies its cutoff to the observed runtime.
+The implementation records CT expansions, low-level ex-
+pansions, bypass attempts and successes, merge opportuni-
+ties, merge attempts, successful restarts, largest group size,
+time spent in the different search phases, exact low-level
+cache hits, and timeless suffix cache hits. A merge attempt
+is counted even if the merged group’s search fails or times
+out; a restart is counted only after a replacement root is con-
+structed. Consequently, the number of attempted merges need
+not equal the number of successful restarts. The low-level call
+count includes cache hits, whereas the corresponding search-
+expansion count does not. We retain these distinctions in the
+raw data because the cost of one CT expansion, joint expan-
+sion, or cache lookup can differ considerably.
+G.5
+Baseline Implementations
+The other four evaluated algorithms use Python adaptations
+of the corresponding public implementations. We use the
+same adjacency-list graph representation, start–goal pairs,
+objective, solution-validation procedure, and wall-clock bud-
+get. The algorithm-specific adaptations are as follows:
+• LaCAM and LaCAM*. Both use a common adapter
+of Okumura’s PIBT-based Python implementation, avail-
+able at https://github.com/Kei18/pylacam/tree/pibt. The
+adapter generalizes the graph interface, propagates dead-
+lines, and accepts a random seed. LaCAM stops upon
+finding a feasible solution; LaCAM* continues cost re-
+finement until optimality is established or the cutoff is
+reached. The native search objective is SOL. The reported
+solution cost is also SOL; permanent-arrival SOC is re-
+tained only as a separate diagnostic. A feasible incumbent
+returned at the cutoff is not counted as a completed opti-
+mal run.
+• EPEA*. We use a Python port of the C# implementation
+from https://github.com/ronistern/mapf. It retains partial
+expansion and operator selection: individual operator ∆f
+values are computed, attainable sums are identified, and
+only conflict-free joint successors attaining the current
+target ∆f are generated. For SOL, states contain the cur-
+rent configuration and the cost of a joint transition is the
+sum of the agents’ SOL contributions. Operator costs and
+∆f values follow this objective rather than a permanent-
+arrival SOC formulation.
+• ODrM*.
+We
+adapt
+Wagner’s
+Python
+implemen-
+tation from https://github.com/gswagner/mstar_public.
+The Python 3 adaptation retains operator decomposition
+and recursive collision-group expansion, replaces grid-
+specific policies with exact shortest-path policies over
+adjacency lists, and uses generic vertex- and edge-swap-
+conflict tests. It preserves the original SOL transition-cost
+formulation.
+H
+Additional Experimental Results
+We provide additional results for the solvable benchmark
+evaluation in Section 7.2. The benchmark comprises 2,000
+instances from ten MovingAI maps (Stern et al. 2019),
+using all 25 random scenarios per map and agent counts
+k = 5, 10, . . . , 40. All algorithms are evaluated using the
+sum-of-loss objective under a 30-second wall-clock time
+limit.
+The wall-clock time limit includes solver initialization and
+search but excludes external solution validation. Returned
+solutions are independently validated for legal movements,
+goal attainment, absence of conflicts, and SOL cost. For
+LaCAM*, a run is considered complete only if optimality
+is established within the time limit. The benchmark records
+deterministic instance seeds to support reproducibility.
+H.1
+Detailed Runtime Results
+Figure 6 shows the mean capped runtime of each algorithm
+across the evaluated maps and agent counts, complementing
+the completion-rate results in Figure 5.
+CBS* achieved the highest completion rate and lowest
+mean capped runtime among the complete and optimal al-
+gorithms on all ten maps. Overall, CBS* completed 75.5%
+of the instances with a mean capped runtime of 7.95 sec-
+onds, compared with 57.1% and 13.37 seconds for ODrM*,
+its closest competitor. The performance advantage was par-
+ticularly pronounced on irregular game maps and at larger
+agent counts.
+Compared with standard CBS, CBS* achieved nearly
+identical
+performance
+on
+most
+maps.
+The
+largest
+differences
+in
+mean
+capped
+runtime
+appeared
+on
+brc202d (16.08 vs. 12.36 seconds) and ost003d
+(12.21 vs. 10.71 seconds), where joint replanning in-
+troduced additional computational overhead. Conversely,
+CBS*
+achieved
+slightly
+lower
+mean
+capped
+run-
+times than CBS on warehouse-10-20-10-2-1 and
+warehouse-10-20-10-2-2.
+H.2
+Effect of Merging
+CBS* triggered merging on 379 of the 2,000 instances (19%),
+performing a total of 985 merge attempts and 984 successful
+restarts. Despite repeated merging on some instances, the
+meta-agents remained small: the maximum attempted meta-
+agent size was two on 294 instances, three on 74 instances,
+and four on only 11 instances.
+Table 3 compares the performance of CBS, CBS*, and
+ODrM* on instances with and without merge attempts in
+CBS*.
+The substantially lower completion rates of all three al-
+gorithms on instances involving merging indicate that the
+structural merging criterion is predominantly triggered on
+difficult instances. Although joint replanning introduces ad-
+ditional overhead on average, it can also substantially accel-
+erate the search. Among the 147 instances involving merging
+completed by both CBS and CBS*, CBS* was faster on 50
+instances, achieving speedups of at least 2× on 16 instances
+and up to 39.6×.
+
+
+10−3
+10−2
+10−1
+100
+101
+empty-32-32
+random-32-32-10
+random-64-64-10
+room-32-32-4
+warehouse-10-20-10-2-1
+5
+10 15 20 25 30 35 40
+10−3
+10−2
+10−1
+100
+101
+warehouse-10-20-10-2-2
+5
+10 15 20 25 30 35 40
+warehouse-20-40-10-2-1
+5
+10 15 20 25 30 35 40
+den520d
+5
+10 15 20 25 30 35 40
+ost003d
+5
+10 15 20 25 30 35 40
+brc202d
+Mean capped runtime (s)
+Number of agents
+CBS*
+CBS
+LaCAM
+LaCAM*
+EPEA*
+ODrM*
+Figure 6: Mean capped runtime for each algorithm, map, and number of agents, averaged over 25 instances per configuration.
+Incomplete runs are assigned the 30-second cutoff. The runtime axis is logarithmic.
+Metric
+CBS
+CBS*
+ODrM*
+Without merging (1,621 instances)
+Completion (%)
+83.9
+83.7
+68.8
+Capped runtime (s)
+5.25
+5.25
+9.88
+With merging (379 instances)
+Completion (%)
+50.1
+40.4
+6.9
+Capped runtime (s)
+16.57
+19.52
+28.30
+Table 3: Performance on instances with and without merge
+attempts in CBS*. Runtimes are mean capped runtimes.
+These results illustrate the computational trade-off of se-
+lective merging: joint replanning increases the cost of in-
+dividual low-level searches but can substantially reduce the
+number of high-level expansions.
+H.3
+Loop Detection and Cache Effectiveness
+Across all 2,000 CBS* runs, the joint-loop detection pro-
+cedure was invoked 269,867 times, with a total recorded
+detection time of only 0.59 seconds, accounting for less than
+0.004% of the total runtime of CBS*. These results demon-
+strate the negligible measured overhead of the joint-loop
+detection procedure.
+The exact low-level result cache achieved a hit rate of
+78.2%, rising to 94.9% for joint low-level queries. The time-
+less suffix cache achieved a hit rate of 83.4%, indicating
+substantial reuse of unconstrained suffixes across different
+constrained subproblems. Isolating the runtime benefit of
+each cache requires a separate ablation study.
+H.4
+Comparison with LaCAM
+Although LaCAM achieved the lowest overall runtime,
+CBS* was faster on 399 of the 1,494 instances com-
+pleted by both algorithms, with speedups of at least 2×
+on 59 instances and at least 10× on 13 instances. The
+largest speedup (207.3×) occurred on a 35-agent instance
+of warehouse-10-20-10-2-1, where CBS* found an
+optimal solution in 0.139 seconds, whereas LaCAM required
+28.922 seconds to find a solution whose cost was 18.5%
+above optimal.
+Moreover, CBS* found optimal solutions on 16 of the 22
+instances on which LaCAM timed out. All 22 timeouts oc-
+curred on warehouse maps with narrow aisles. These obser-
+vations may partly be attributed to the known limitations of
+LaCAM’s configuration generator in narrow corridors (Oku-
+mura 2023a).
+H.5
+Solution Quality
+Whenever multiple optimal algorithms completed the same
+instance, their solution costs agreed. An optimal reference
+cost was considered available when at least one optimal
+algorithm completed before the cutoff; LaCAM* runs that
+returned only an incumbent without establishing optimality
+were not used as optimal references.
+Across the 1,574 instances for which both a LaCAM so-
+lution and an optimal reference cost were available, La-
+CAM’s solutions were on average 2.34% above optimal.
+The largest observed relative cost gap was 56.16%, on
+warehouse-10-20-10-2-1 with five agents. The mean
+relative cost gap varied substantially across maps (0.20–
+8.90%) and generally increased with the number of agents,
+from 0.65% for five agents to 3.65% for 40 agents.

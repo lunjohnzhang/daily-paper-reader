@@ -1,0 +1,1952 @@
+ReScope-H: Breakpoint-Driven Minimal-Disruption Plan Repair for
+Heterogeneous Multi-Robot Collaboration
+Qinglin Li, Xianqiang Zhu*, Xueqin Huang, Yuechao Zang,
+Cheng Zhu, Sheng Zhang, Qiangzhen Zhang
+National Key Laboratory of Information Systems Engineering,
+National University of Defense Technology, Changsha, China
+Abstract
+Heterogeneous multi-robot teams frequently fail during long-
+horizon execution when local physical disturbances, such
+as partially closed doors, blocked single-lane corridors, or
+posture-dependent clearance violations, break nominal plan
+preconditions. Static symbolic planners ignore how door-
+way geometry and arm posture jointly govern traversabil-
+ity, whereas unconstrained LLM planners lack explicit im-
+pact boundaries and often resort to costly global replan-
+ning or prolonged trial-and-error after minor faults. We
+present ReScope-H, a breakpoint-driven plan repair frame-
+work that separates deterministic impact bounding from
+bounded LLM patch generation. ReScope-H couples sym-
+bolic preconditions with posture-dependent geometric feasi-
+bility and distinguishes confirmed failures from unverified
+states through bounded active observation. Once a break-
+point is confirmed, it uses the plan dependency graph to
+bound the causal side effects of both the failure and can-
+didate patches, escalating from local recovery to global re-
+planning under an independent verifier that enforces sym-
+bolic soundness, geometric feasibility, and preservation of
+unaffected commitments. Evaluated across 3 buildings, 4 het-
+erogeneous robots, and 82 long-horizon tasks spanning 902
+closed-loop physics episodes, ReScope-H reaches 67.2% suc-
+cess on single-breakpoint tasks and achieves the highest over-
+all success at 57.3%, significantly outperforming classical
+STRIPS replanning, global-replanning, and open-loop base-
+lines while matching or exceeding reactive LLM baselines
+with 2.9 to 6.0 times fewer LLM calls and a 3.3-fold reduc-
+tion in step-normalized physical violations.
+1
+Introduction
+Heterogeneous robot teams pair aerial drones, compact
+ground robots, and wheeled bimanual manipulators to han-
+dle long-horizon inspection and transport across indoor-
+outdoor buildings. Real physical execution rarely matches
+an offline plan. A hinged door left partly shut, a teammate
+occupying a single-lane corridor, a wide carrying posture, an
+in-transit object drop, or a target shifted out of reach can in-
+validate nominal preconditions mid-run. Each violation cre-
+ates a task breakpoint that blocks dependent actions across
+the team.
+Existing coordination methods struggle when discrete
+causal dependencies couple tightly with continuous geom-
+*Corresponding author: zhuxianqiang@nudt.edu.cn.
+etry. Classical multi-robot planners and static schedulers
+model robots with fixed footprints and fully observable
+boolean states. They miss local physical fixes, such as a hu-
+manoid tucking its arms to pass a narrow doorway instead
+of replanning the whole team. Hierarchical 3D scene graphs
+(Hughes, Chang, and Carlone 2022; Gu et al. 2024) cap-
+ture rich geometry and semantics, but they do not track how
+a local physical disturbance propagates across cross-robot
+commitments. Passing raw full-scene geometry straight into
+a language model also inflates prompt size and triggers spa-
+tial errors. Meanwhile, online LLM planners such as ReAct,
+SMART-LLM, EmboTeam, and COHERENT lack explicit
+impact boundaries and uncertainty-aware monitoring. Small
+local faults or brief occlusions therefore trigger global re-
+planning or long trial-and-error loops, breaking unaffected
+commitments while raising token cost and collision risk.
+We address these gaps with ReScope-H, a breakpoint-
+driven plan repair framework that separates deterministic
+impact bounding from bounded LLM patch generation (Fig-
+ure 1). Instead of using an LLM as an unconstrained global
+replanner, ReScope-H relies on a grounded planning state
+and dependency closures to identify which preconditions are
+refuted, how far each candidate’s side effects spread, and
+which external commitments stay frozen. Within that veri-
+fied scope, the LLM proposes structured local repairs using
+on-demand local spatial context.
+Our main contributions are threefold:
+• Breakpoint-Driven Plan Repair. We present ReScope-
+H, separating deterministic impact bounding from
+bounded LLM patch synthesis to escalate from local re-
+covery to global replanning while freezing unaffected
+commitments.
+• Physical Feasibility and Verified Repair. We couple
+posture-dependent doorway traversability Φ and three-
+valued execution monitoring with symbolic side-effect
+closures and an independent verifier guaranteeing finite-
+step termination.
+• Multi-Robot Breakpoint Benchmark. We evaluate 82
+tasks across three buildings and four heterogeneous
+robots in 902 sensor-grounded OmniGibson / Isaac
+Sim 5.1 episodes, validating locality, efficiency, step-
+normalized safety, and success gains.
+arXiv:2612.23704v1  [cs.RO]  15 Dec 2026
+
+
+(a) Real Isaac Sim 5.1 Mission Scene (Beechwood_0_garden)
+Garden (Patio)
+Living & Kitchen
+1-Lane Corridor & 0.77 m Door d
+Goal: Office
+(b) Real-Sim Multi-Robot Repair & Verification Modes
+(c) ReScope-H Symbolic-Physical Repair Architecture
+
+𝘧𝘵
+Patch
+P'
+(i) L1 Posture Tuck (Type I)
+R1: 0.88 m → 0.62 m ⋅ |𝘚| = 𝟣
+(ii) L2/L3 Yield & Reopen (Type II)
+TB (0.40 m) yields → R1 reopens 𝘥
+(iii) Active Verify (Type III)
+() = 𝗎𝗇𝗄𝗇𝗈𝗐𝗇→𝗈𝖻𝗌𝖾𝗋𝗏𝖾(𝘉𝘷≤𝟤)
+1. Grounded State 𝘵, PDDL Plan & Doorway Clearance 
+(𝘳𝘪, 𝘲𝘪, 𝘥, 𝘵) : 𝘸𝖾𝖿𝖿= 𝘸𝖼𝗅𝖾𝖺𝗋𝗌𝗂𝗇(𝘥/𝟤) ≥𝘸𝗋𝗈𝖻𝗈𝗍+ 
+R1 carry
+R1 tuck
+TB
+2. Execution Monitor () & Dual-Cluster Impact Closure 𝘚
+Monitor ()
+Sensors (grounded)
+VLM (obs.-only)
+holding
+proceed
+broken
+compute 𝘚
+unknown
+observe (𝘉𝘷≤𝟤)
+3. Escalating LLM Repair (L1–L4) & Independent Verifier
+LLM Patch Generator (𝘚)
+L1
+Tuck
+L2
+Yield
+L3
+Scope
+L4
+> 𝟢.𝟨𝟧
+Independent Verifier
+STRIPS
+Clearance 
+PresOut
+3-Cycle
+✓ Commit P'   |   ✗ safe_stop
+Frozen 𝘗∖𝘚
+Editable 𝘚
+𝖣𝖾𝗅() Threat
+Verified Patch 𝘗′
+𝘤𝟣
+survey(G, garden)
+𝘤𝟥
+open(R1, door_B)
+𝘤𝟦
+move(R1, office)
+𝘤𝟨
+move(TB, corr)
+···
+0.88 m · Reject
+0.62 m · Pass
+0.40 m · Pass
+𝘚= 𝘚𝗃𝗈𝗂𝗇𝗍∪⋃(𝖣𝖾𝗅())
+× Counterexample → retry (𝘙𝘷≤𝟤)
+𝘸𝖼𝗅𝖾𝖺𝗋= 𝟢.𝟩𝟩m
+L1 tuck
+Frozen 𝘗∖𝘚
+𝘤𝟣
+𝘤𝟤
+𝘤𝟥
+Scope 𝘚
+𝘤𝟦
+𝘤𝟨
+𝘤𝟧
+𝖣𝖾𝗅()
+0.77 m
+×
+yield
+1. UAV-G: Survey Garden
+2. UAV-D: Locate Living
+3. Breakpoint: Door d (0.77 m) · R1 Carry 0.88 m
+TB (0.40 m): 1-Lane Yield
+4. Resumed Delivery: Office
+Figure 1: Overview of ReScope-H. (a) Four-robot heterogeneous mission scene featuring aerial survey, corridor yielding, and a
+narrow-doorway breakpoint. (b) Representative recovery actions: posture tucking (L1), teammate yielding and door reopening
+(L2/L3), and active verification (Type III). (c) Symbolic-physical repair pipeline coupling clearance grounding Φ, impact clo-
+sure Sκ, and verified L1–L4 escalation.
+2
+Related Work
+2.1
+Language Models for Heterogeneous
+Multi-Robot Collaboration
+Early work grounded LLMs in single-agent affordances,
+multimodal feedback, and spatial value maps (Ahn et al.
+2022; Driess et al. 2023; Huang et al. 2023b,a; Yao et al.
+2023). Multi-robot extensions fall into two groups. Of-
+fline methods such as SMART-LLM, LaMMA-P, DART-
+LLM, LiP-LLM, and PIP-LLM combine LLMs with PDDL
+solvers, dependency graphs, or integer programming for ini-
+tial allocation (Kannan, Venkatesh, and Min 2024; Zhang
+et al. 2025; Wang et al. 2024; Obata et al. 2025; Shi et al.
+2025), typically regenerating the full plan on failure. On-
+line systems such as RoCo, COHERENT, CoMuRoS, Em-
+boTeam, and LLM-HBT coordinate teams via dialogue,
+oracle-executor loops, centralized replanning, or behavior-
+tree extension (Mandi, Jain, and Song 2024; Liu et al. 2024;
+Borate et al. 2025; Zeng et al. 2026; Wang et al. 2025).
+ReScope-H differs by bounding how far a fault and each re-
+pair candidate may alter cross-robot commitments, enforc-
+ing external commitment preservation through an indepen-
+dent verifier.
+2.2
+Scene Graphs and Multimodal Perception
+Hierarchical and task-driven 3D scene graphs (Hughes,
+Chang, and Carlone 2022; Gu et al. 2024; Maggio et al.
+2024) and scene-graph planners (Rana et al. 2023; Strader
+et al. 2025) provide structured spatial memory, while
+HGWM separates prior hypotheses from verified truth via
+predict-then-ground (Ieong and Tang 2026). We
+adopt prior̸ = grounded inside runtime monitoring so
+stale beliefs trigger bounded observation rather than repair.
+End-to-end VLA policies and latent world models excel at
+short-horizon control (Black et al. 2025; Zheng, Johnson-
+Roberson, and Zhi 2026) but lack cross-robot causal checks
+or zero-shot local plan repair; ReScope-H keeps visual mod-
+els non-authoritative.
+2.3
+Plan Repair and Execution Monitoring
+Classical plan repair shows that local patching is not always
+cheaper than replanning from scratch under widespread col-
+lapse (Nebel and Koehler 1995). Building on plan stability
+and multi-agent repair (Fox et al. 2006; Komenda, Nov´ak,
+and Pˇechouˇcek 2012), ReScope-H couples causal-link im-
+pact bounding with continuous clearance Φ, an impact-ratio
+threshold, and post-hoc verification. Under partial observ-
+ability (Kaelbling and Lozano-P´erez 2013; Garrett et al.
+2021), it separates confirmed faults from unverified states
+and caps active observation to prevent false alarms and live-
+locks.
+3
+Problem Formulation
+3.1
+Physical-Symbolic State and Geometric
+Feasibility
+Let R = {r1, . . . , rn} be a heterogeneous multi-robot
+team operating in a multi-room building. We represent the
+grounded planning state at time t as a four-tuple linking con-
+tinuous geometry to discrete task causality:
+Gt = ⟨St, At, Tt, Φ⟩.
+(1)
+
+
+The spatial layer St stores rooms, articulated pas-
+sages, and manipulable objects. Each hinged door d has
+a measured clear width wclear(d), opening ratio ρd(t) ∈
+[0, 1], and leaf sweep volume, while each object records
+grounded pose, grasp status, and base-relative reachabil-
+ity. Every state variable carries a provenance tag src(v) ∈
+{prior, grounded, stale} and timestamp τ.
+The platform layer At records each robot’s skill set
+cap(ri) and posture-dependent lateral width wrobot(ri, qi).
+In our team, the wheeled ground robot is 0.40 m wide and
+the indoor quadrotor is 0.42 m wide. The bimanual hu-
+manoid spans 0.62 m in tucked navigation posture, 0.88 m
+in single-arm carrying posture, and 1.04 m with extended
+arms. Changing configuration qi lets a robot shrink its lat-
+eral footprint actively.
+The task layer Tt holds a validated sequential semantic
+plan P = ⟨a1, . . . , am⟩and its static dependency graph
+DP = (V, E). Using STRIPS notation (Fikes and Nilsson
+1971), each action ai specifies preconditions pre(ai), add
+effects add(ai), and delete effects del(ai). Each step forms
+a commitment ci = ⟨skill, robot, support, order, resource⟩,
+and L collects all preconditions, resource bindings, and or-
+dering constraints across commitments.
+The geometric feasibility constraint Φ(ri, qi, d, t) binds
+symbolic traversal preconditions to doorway geometry and
+robot posture. Robot ri in configuration qi passes the simu-
+lator feasibility check for door d at time t when:
+weff(d, t) = wclear(d) · sin
+(︁
+ρd(t) π
+2
+)︁
+≥wrobot(ri, qi) + δsafe,
+(2)
+where δsafe = 0.06 m provides 3 cm of lateral margin per
+side. Here weff(d, t) serves as a smooth simulator-aligned
+angled-chord proxy bounded by 2wclear sin(θ/2); it is exact
+at ρd ∈{0, 1}, though looser than straight-through projec-
+tion wclear(1 −cos θ) at partial angles. We measure wclear(d)
+from the projected intersection of the doorframe and the
+opened leaf to account for double doors and assembly off-
+sets. This inequality separates four physical regimes: direct
+passage under the current posture, passage after switching
+to a narrower posture q′
+i, blockage by a closed or under-
+opened leaf, and permanent platform incompatibility. For in-
+stance, a 0.53 m office door admits the 0.40 m ground robot
+but never the 0.62 m humanoid, even when fully open. We
+also classify corridor capacity from the 2D Euclidean Dis-
+tance Transform (EDT) throat width, marking any passage
+narrower than two robot widths plus passing clearance as a
+single-lane bottleneck.
+3.2
+Breakpoint-Driven Plan Repair Problem
+Physical disturbances and partial observability can invali-
+date preconditions in L at runtime. Let Cu denote the set
+of unexecuted commitments in the remaining suffix Pt. A
+task breakpoint occurs when grounded feedback refutes
+any dependency α ∈L required by c ∈Cu. Such faults
+include doorway or corridor blockages, in-transit object
+drops that break holding and leave object pose unknown,
+and shifted targets that break within reach. We catego-
+rize breakpoints into three classes: Type I faults are self-
+recoverable by one robot, Type II involve cross-robot side
+effects or corridor interference, and Type III stem from
+silent or unobserved state drift. Given a confirmed break-
+point at time t, plan repair takes ⟨Pt, Gt, G, ft⟩, where Pt is
+the unexecuted suffix, G is the goal, and ft is provenance-
+bound feedback, while the executed prefix stays fixed.
+A valid repaired suffix P ′
+t must satisfy three requirements:
+symbolic soundness under the STRIPS action model, contin-
+uous geometric feasibility under Φ and corridor capacities,
+and goal achievement G. Among valid patches, the objective
+is minimal disruption: keep the intervention level as local as
+possible and preserve all commitments outside the fault’s
+causal impact scope. If no valid patch exists within finite ex-
+ecution and query budgets, the system must halt safely via
+unknown safe stop.
+In Figure 1a, drones survey the garden and living room,
+humanoid R1 (humanoid 0) opens door B and enters the
+office, ground robot TB (turtlebot 0) traverses door B
+to search the corridor, and R1 searches the office. Mid-run,
+door B closes before TB passes (Type II) and an interior door
+becomes stale (Type III).
+4
+The ReScope-H Framework
+ReScope-H solves the breakpoint repair problem through
+four coupled components (Figures 1 and 2): plan synthesis
+and dependency analysis (Section 4.1), execution monitor-
+ing and context extraction (Section 4.2), symbolic impact
+analysis (Section 4.3), and scoped plan repair and verifica-
+tion (Section 4.4). The semantic planning layer stays strictly
+separate from low-level physical controllers.
+4.1
+Plan Synthesis and Dependency Analysis
+Initial
+planning
+translates
+natural-language tasks
+into
+PDDL, solves a sequential plan P0, and validates it be-
+fore dispatch. Our goal is not to replace classical symbolic
+planners on fully discrete PDDL domains, but to endow
+LLM-driven multi-robot pipelines with deterministic impact
+boundaries, continuous clearance grounding, and verifiable
+commitment preservation.
+Before execution, the plan analyzer builds a forward-
+directed dependency graph DP
+= (V, E) over P. Here
+V contains commitments cj and step-indexed precondition
+instances (α, j), including initial-state preconditions, while
+E = Esup ∪Ethr ∪Eord ∪Eres. Every precondition in-
+stance (α, j) connects forward to cj. A causal support edge
+ci →(α, j) ∈Esup exists iff α ∈add(ai) ∩pre(aj) with
+i < j and no intervening deleter. Explicit inter-robot or-
+dering constraints Eord, excluding arbitrary sequential lin-
+earization, and consecutive shared-platform resource links
+Eres run strictly forward with i < j. A deletion threat
+ck →(α, j) ∈Ethr flags an active causal-link clobberer
+where α ∈del(ak) with k < j and no intervening producer
+before aj.
+The analyzer defines the forward relation R over V
+from precondition-to-commitment links and Esup ∪Eord ∪
+Eres, while Ethr is used during repair to detect candidate-
+introduced threats. It precomputes the static failure-impact
+relation I(α, j) via the transitive closure R+:
+I(α, j) = { c ∈Cu | ((α, j), c) ∈R+ },
+(3)
+
+
+Figure 2: Core mechanisms of ReScope-H. Top: 2D EDT clearance field Φ, local spatial context around a narrow doorway,
+and verified recovery execution. Bottom: three-valued monitoring σ(α) with bounded verification, symbolic impact closure Sκ,
+scoped L1–L4 repair, and independent verification.
+written I(α) when the active causal interval is unambigu-
+ous. With single-pass fluent tracking under bounded pre-
+conditions and effects per action schema, graph construc-
+tion runs in O(|P|2) time and closure precomputation in
+O(|L| · (|V | + |E|)) time, giving O(1) per-condition lookup
+and O(|P|) set union online.
+4.2
+Execution Monitoring and Context
+Extraction
+ReScope-H uses a two-level spatial abstraction to keep
+prompt size bounded in large buildings. Nominal execution
+maintains only coarse room-door topology and symbolic
+state. When a breakpoint is confirmed, the system extracts
+a compact local spatial context around the fault, reporting
+measured doorway clearance wclear(d), EDT bottleneck ca-
+pacity, teammate occupancy, local yielding space, and adja-
+cent swap edges.
+Runtime feedback ft
+is bound to a specific ac-
+tion instance, plan version, and sensor provenance. To
+prevent visual hallucinations when multimodal percep-
+tion is attached, ReScope-H defines a non-authoritative
+observation only interface: a VLM may output can-
+didate observations and uncertainty estimates, but author-
+itative verdicts come only from provenance-bound physi-
+cal sensors, including joint angles, contact forces, clearance
+maps, and verified segmentation.
+Let f ∗be the latest state-estimate record for α
+∈
+L at timestamp τ ∗
+in plan version v, with prove-
+nance src ∈{prior, grounded, stale}. Let obst(α)
+hold within sensor visibility and freshness timeout over
+[τ ∗, t], and let conf(τ ∗) flag concurrent disagreement
+among grounded physical sensors at τ ∗. Non-authoritative
+VLMs never override a consistent grounded sensor. Writ-
+ing gnd for grounded, the monitor assigns σ(α)
+∈
+{holding, broken, unknown}:
+σ(α) =
+⎧
+⎪
+⎪
+⎨
+⎪
+⎪
+⎩
+broken,
+f ∗|= ¬α ∧src=gnd ∧¬conf(τ ∗)
+holding,
+f ∗|= α ∧src=gnd ∧obst(α) ∧¬conf(τ ∗)
+unknown,
+otherwise (prior/stale/conflict)
+(4)
+Two rules govern this monitor. A confirmed grounded refu-
+tation latches as broken until a repair action re-establishes
+α, whereas holding requires continuous observability
+obst(α). Missing, unverified, stale-support, occluded, or
+concurrently conflicting evidence returns unknown rather
+than broken.
+For the next commitment c ∈Cu with dependency α ∈L,
+a broken verdict triggers repair, whereas unknown pauses
+repair and inserts a low-cost check such as observe or
+base reorientation. Consecutive checks per condition are
+capped at Bverify = 2 to prevent occlusion livelocks (Kael-
+bling and Lozano-P´erez 2013), falling back to broken if α
+remains unknown. Thus, when an unobserved interior door
+becomes stale in our running scenario, the monitor inserts
+observe instead of invoking unnecessary repair.
+4.3
+Symbolic Impact Analysis
+When physical feedback refutes one or more dependency
+conditions Frefuted ⊆L on commitment ca, ReScope-H com-
+putes two deterministic closures over DP . First, let Ifailed
+be the R+-reachable downstream dependents of ca over
+Esup ∪Eord ∪Eres; the joint static breakpoint closure in-
+cludes ca and all downstream dependents over suffix P:
+Sjoint = {ca} ∪Ifailed ∪
+⋃︂
+α∈Frefuted
+I(α).
+(5)
+Second, any recovery candidate κ ∈Kt proposed by the
+LLM can delete or remove preconditions needed by other
+commitments. Let Del(κ) be the set of threatened step-
+indexed precondition instances (α′, j) deleted by added
+actions of κ without an intervening re-producer, or lost
+through removed or reordered producer commitments, ex-
+tracted deterministically from the STRIPS action model so
+all candidate-induced deletions are formally accounted for
+in Sκ and penalized during ranking. Candidate κ’s full im-
+pact scope is:
+Sκ = Sjoint ∪
+⋃︂
+(α′,j)∈Del(κ)
+I(α′, j).
+(6)
+
+
+Algorithm 1 ReScope-H Breakpoint-Driven Repair Loop
+Require: P0, G0, G, Φ; (Tmax, Kmax, Bv=2, Rv=2, ρesc=0.65)
+Ensure: Status ∈{success, unknown safe stop} and audit log
+1: P ←P0; (L, I) ←PlanAnalysis(P ); M ←G0; steps, nbp ←0;
+stag, vcnt ←{}; forb ←∅
+2: while P̸ = ∅and steps < Tmax do
+3:
+if Goal(M) then return success
+4:
+a ←head(P ); U ←ordered{α ∈pre(a) | M.judge(α)=unknown}
+5:
+if U̸ = ∅∧vcnt[U0] < Bv then execute observe(U0); steps += 1;
+update M; vcnt[U0] += 1; continue
+6:
+if U̸ = ∅then M.set(U0, broken) {bounded fallback}
+7:
+B ←{α ∈pre(a) | M.judge(α)=broken}
+8:
+if B = ∅then
+9:
+execute a; steps += 1; collect f, LocalCtx; update M
+10:
+if a.success then (if nominal: stag ←{}, forb ←∅); P ←tail(P );
+continue
+11:
+if a is recovery then forb ←forb ∪{a}
+12:
+else
+13:
+extract f from B and LocalCtx around a
+14:
+end if
+15:
+bp ←active nominal(P ); stag[bp] += 1; nbp += 1
+16:
+if nbp > Kmax then return unknown safe stop
+17:
+compute Sjoint and rimp = |Sjoint|/|P |
+18:
+fbL4 ←(Sjoint=P )∨(|P |≥4∧(|Raff|≥2∨|Frefuted|≥2)∧rimp > ρesc)
+19:
+min lvl ←4 if fbL4 else (2 if cross block ∨stag[bp]≥2 else 1);
+v fb ←[]; ok ←false
+20:
+for retry = 1 to Rv while ¬ok do
+21:
+Kt ←LLMPropose(f, P, LocalCtx, min lvl, forb, Φ, v fb)
+22:
+extract Sκ (Sκ=P iff L4); filter ℓ(κ)≥min lvl; rank
+(ℓ(κ), |Sκ|, E(κ))
+23:
+for each κ ∈Kt do
+24:
+if Verify(κ, M, Φ, Sκ, forb) {STRIPS, Φ, cycle, PresOut} then
+25:
+P ←κ.patch; (L, I) ←PlanAnalysis(P ); vcnt ←{};
+ok ←true; break
+26:
+end if
+27:
+append structured counterexample to v fb
+28:
+end for
+29:
+end for
+30:
+if ¬ok then return unknown safe stop
+31: end while
+32: return success if Goal(M) else unknown safe stop
+In our running scenario, when door B closes before TB
+passes, Sjoint covers TB’s transit and corridor search. If the
+LLM proposes recalling R1 to reopen door B, symbolic ex-
+traction detects that moving R1 deletes R1 in office,
+pulling R1’s downstream office search automatically into
+Sκ. Downstream cross-robot commitments stay formally ac-
+counted for even if the LLM omits side effects.
+4.4
+Scoped Plan Repair and Verification
+Given the confirmed breakpoint, remaining suffix, local spa-
+tial context, and geometric feasibility constraints Φ, the
+LLM proposes 1–3 structured recovery candidates. Con-
+straining LLM proposals inside Sκ lets natural-language
+multi-robot pipelines map continuous local geometry, in-
+cluding narrow bottlenecks, corridor yield pockets, and pos-
+ture switches, into structured recovery intents while deter-
+ministic verification guards soundness. A symbolic clas-
+sifier maps (P, κ.patch, Sκ) to an objective level ℓ(κ) ∈
+{1, 2, 3, 4} rather than trusting self-reported labels. L1 (Lo-
+cal) inserts only a local action or posture tuck on the faulted
+robot without editing commitments. L2 (Yield/Support) in-
+serts teammate yielding or support actions without editing
+external commitments. L3 (Scoped Adjust) modifies com-
+mitments inside Sκ, such as recalling R1 to reopen door B
+and deferring R1’s office search, while preserving at least
+one external commitment. L4 (Global Replan) is autho-
+rized when fbL4 triggers or when Sjoint = P spans the entire
+suffix, discarding the suffix with Sκ = P to synthesize a
+fresh suffix from updated state M.
+When a breakpoint cascades into multi-robot or multi-
+source collapse, local patching becomes counterproductive
+(Nebel and Koehler 1995). Let Raff be the set of distinct
+robots in Sjoint. Whenever |P| ≥4, multi-robot or multi-
+source collapse occurs with |Raff| ≥2 or |Frefuted| ≥2, and
+the impact ratio exceeds a threshold,
+|Sjoint|
+|P|
+> ρescape
+(ρescape = 0.65),
+(7)
+ReScope-H skips L1–L3 search and triggers L4 global re-
+planning directly. Otherwise, candidates meeting min lvl are
+ranked lexicographically by (ℓ(κ), |Sκ|, E(κ)), minimizing
+objective level ℓ(κ), closure size |Sκ|, and edit cost E(κ),
+defined as total added, removed, or reordered commitments.
+Before any patch commits, an independent symbolic veri-
+fier checks four properties. First, STRIPS progression evalu-
+ates unreached unknown fluents under optimistic prior de-
+terminization, which is re-verified online before execution.
+Second, projected Φ feasibility initializes ρd from continu-
+ous grounded ρd(t) in M, with symbolic door actions up-
+dating ρd ∈{0, 1} and posture actions updating qi. Third,
+the suffix must achieve G. Fourth, PresOut treats P as
+its commitment set and verifies that every commitment in
+P \ Sκ appears verbatim with identical skill, robot, and
+relative order in κ.patch. Unauthorized edits outside Sκ in
+Eq. (6) fail PresOut unless L4 is authorized, while lexi-
+cographic ranking minimizes |Sκ| to discourage gratuitous
+scope expansion. Rejected candidates produce structured
+counterexamples containing the violation cause, grounded
+robot rooms, closed doors, recent traces, and forbidden re-
+covery actions, returned within Rverify = 2 retries. Three
+deterministic cycle checks prevent repetitive loops. The no-
+redundant-observation check rejects observe steps tar-
+geting already grounded conditions. The no-repeat-failure
+check forbids repeating an immediately failed recovery ac-
+tion without blocking nominal re-execution, resetting stag-
+nation only after nominal progress. After two consecutive
+stalls on the same breakpoint or on cross block interfer-
+ence, it forces escalation to ℓ≥2. The geometric feasibility
+check rejects passages violating Φ(ri, qi, d, t).
+Operational invariants. In Algorithm 1, each physical
+observe or action increments steps up to Tmax, each
+unknown precondition increments vcnt up to Bverify = 2 per
+plan version, and at most Kmax breakpoints trigger up to
+Rverify = 2 inner retries each. The loop therefore terminates
+in at most Tmax steps and Kmax · Rverify repair queries with-
+out occlusion livelock. Every committed patch passes line 24
+against M, ensuring soundness under optimistic prior deter-
+
+
+Tasks
+Fault Type
+Doors
+Scene
+L2
+L3
+I
+II
+III
+(wclear)
+Primary Challenge
+Residential
+18
+12
+8
+11
+11
+3 (0.77–1.89m)
+Narrow doors, 1-lane
+Office
+20
+6
+9
+9
+8
+4 (0.53–1.76m)
+Misaligned 0.53m door
+Grocery
+20
+6
+9
+9
+8
+1 (1.81m)
+Wide aisle, 6.4cm step
+Total
+58
+24
+26
+29
+27
+8 doors
+82 tasks, 902 eps
+Table 1: Three-scene physical benchmark overview across
+Residential (Beechwood), Office (office large), and
+Grocery (grocery store).
+minization of unreached unknown fluents, the Φ proxy, and
+verbatim preservation outside Sκ (Sκ = P at L4).
+5
+Experiments
+We evaluate ReScope-H in closed-loop physical simulation
+across three buildings, comparing five baselines (Sec. 5.2),
+five module ablations (Sec. 5.3), and repair escalation and
+failure modes (Sec. 5.4).
+5.1
+Experimental Setup
+All closed-loop experiments run in single-process Om-
+niGibson / Isaac Sim 5.1 with rigid-body collisions
+and
+articulated
+hinged
+doors
+across
+four
+platforms:
+humanoid 0, turtlebot 0, drone detail 0, and
+drone global 0. For low-level tractability, Level-3 ma-
+nipulation uses sticky assisted grasping with a frozen
+carry safe posture, drop faults are scripted at transit
+waypoints, and drones follow kinematic waypoints. The
+benchmark spans three buildings and 82 long-horizon tasks
+(Table 1): 58 Level-2 single-breakpoint tasks across Fault
+Types I–III, plus 24 Level-3 compound multi-door and pick-
+and-place tasks. Following deterministic-decoding protocols
+for physics-based embodied benchmarks, each mode runs
+one rollout per task from fixed initial states, totaling 902
+episodes across 11 modes under Tmax = 20 for Level-2,
+24 for Level-3, and Kmax = 12. Statistical uncertainty uses
+paired exact McNemar’s tests and 95% Wilson CIs. Each
+cross-scene task passes a clearance screen (EDT ≥0.32 m)
+measuring wclear(d) for Φ.
+All
+methods
+share
+deepseek-v4-flash
+at
+temperature
+=
+0, plus identical skills, budgets, con-
+trollers, legality checks, and neutral sensor feedback. Five
+baselines are tested: ReAct (Yao et al. 2023), COHERENT,
+EmboTeam
+(PDDL-to-BT
+replanning),
+SMART-LLM
+(open-loop), and classical PDDL-Replan (deterministic
+weighted-A* STRIPS search with hadd sharing ReScope-H’s
+Φ and three-valued monitor at zero repair LLM calls). Five
+ablations isolate Algorithm 1 modules with Φ verification
+intact: w/o Spatial Context omits local geometry,
+w/o Escalation jumps to L4, w/o Pre-check skips
+unknown checks, w/o Three-Valued maps unknown
+to broken, and w/o Side-effect omits Del(κ).
+We report task Success Rate (SR), Average Repair Cost
+(RC), LLM Calls per Episode (LLM/ep), mean wall-clock
+Time(s), and Physical Constraint Violations as raw counts
+(Viol.) and rate per 100 executed actions (V/100). Here RC
+macro-averages commitments edited per repair across re-
+paired episodes, LLM/ep counts initial synthesis, repair pro-
+posals, and verifier retries, and violations count simulator-
+logged tip-overs, unreached-goal claims, and doorway-reach
+or clearance breaches. Under these shared sensor-grounded
+conditions, ReScope-H’s two-level local context extractor
+and Φ verification are architectural components isolated by
+our ablations. In Figure 3a, Safety Rate rescales V/100 to
+[0, 1], LLM Efficiency scales inversely with LLM/ep, and
+Loop-Free Rate is the share of episodes not exhausting
+Tmax. Paired significance uses exact two-sided McNemar’s
+test at p < 0.05.
+5.2
+Main Performance and Cross-Scene
+Generalization
+Table 2 summarizes performance across all 58 Level-2, 24
+Level-3, and 82 total tasks (902 episodes); Figure 3 visual-
+izes the LLM planner profiles and 95% Wilson CIs.
+Overall performance. ReScope-H leads at 67.2% Level-
+2 SR (first or tied-first in every building) and 57.3% All-82
+SR (47/82 tasks), averaging 7.2 LLM calls/ep (6.1 in Level-
+2, RC 4.75, 7 violations). Gains over ReAct are sharpest
+in Beechwood narrow doors (+11.1 pp) and Grocery aisles
+with 6.4 cm step friction (+20.0 pp), while cutting All-82
+raw violations by 4.7×–4.8× against reactive baselines.
+Comparison with reactive planners. ReAct trails by
+7.3 pp at 50.0% SR (p = 0.2101; Level-2 p = 0.1796).
+ReScope-H cuts LLM calls by 2.9× (7.2 vs. 20.8) and cuts
+violations by 4.7× raw and 3.3× step-normalized (0.98 vs.
+3.28 per 100 steps); since wall-clock time is dominated by
+Isaac Sim physics stepping (14.9 vs. 20.8 steps), ReScope-
+H also finishes faster at 172.0 s versus 178.2 s. COHERENT
+drops 13.4 pp (p = 0.0266∗; Level-2 p = 0.0490∗) at 6.0×
+LLM calls (43.5/ep), 214.4 s, and 3.19 V/100 due to repeated
+oracle-executor cycling.
+Comparison with classical, global, and open-loop
+planners. Classical PDDL-Replan shares Φ and three-
+valued monitoring with zero repair LLM calls (1.0/ep,
+104.8 s), yet drops 25.6 pp to 31.7% SR (p < 0.0001∗∗,
+23/2) with 2.2× higher RC (11.37) and 4.4× higher V/100
+(4.35), as continuous geometric deadlocks leave symbolic
+preconditions unchanged and trigger blocked-action retries.
+EmboTeam reaches 34.1% SR (p = 0.0003∗∗) with 55.0%
+higher RC and 0/18 Level-2 Type III recovery, edging
+ReScope-H by one residential Level-3 task (9 vs. 8/24) at
+51.5% higher RC (8.91 vs. 5.88). Open-loop SMART-LLM
+solves 6.1% (0/24 Level-3).
+5.3
+Five-Module Ablation Study
+Table 3 isolates each ReScope-H module across 6 variants
+covering 348 Level-2 and 492 All-82 episodes. Remov-
+ing any single module degrades All-82 SR at uncorrected
+p < 0.05, with 3 of 5 surviving 10-test Holm-Bonferroni
+correction, and each ablation collapses selectively on the
+fault class it guards.
+Fault-class attribution. Removing symbolic side-effect
+closure, w/o Side-effect, cuts All-82 SR by 41.4 pp
+to 15.9% (p < 0.0001∗∗), driving Level-2 Type II and
+Level-3 to 0/20 and 0/24 and Type I to 6/20. This shows
+
+
+Level-2 SR (%)
+L3 SR (%)
+Overall (All 82 Tasks, 1 Run/Task)
+Method
+Beech.
+Office
+Groc.
+Avg.↑
+(24 Tasks)↑
+SR (%)↑
+RC↓
+LLM/ep↓
+Time(s)↓
+Viol.↓
+V/100↓
+p
+SMART-LLM
+5.6
+15.0
+5.0
+8.6
+0.0
+6.1
+—
+3.0
+19.9
+1
+0.40
+<0.0001∗∗
+PDDL-Replan
+27.8
+60.0
+25.0
+37.9
+16.7
+31.7
+11.37
+1.0
+104.8
+47
+4.35
+<0.0001∗∗
+EmboTeam
+16.7
+45.0
+35.0
+32.8
+37.5
+34.1
+7.95
+7.1
+105.9
+9
+0.88
+0.0003∗∗
+COHERENT
+33.3
+65.0
+55.0
+51.7
+25.0
+43.9
+1.00†
+43.5
+214.4
+57
+3.19
+0.0266∗
+ReAct
+33.3
+75.0
+60.0
+56.9
+33.3
+50.0
+—
+20.8
+178.2
+56
+3.28
+0.2101
+ReScope-H (Ours)
+44.4
+75.0
+80.0
+67.2
+33.3
+57.3
+5.13
+7.2
+172.0
+12
+0.98
+—
+Table 2: Main comparison across 6 planners (492 episodes; 902 across 11 modes in Tables 2–3, 1 run/task). V/100 is violations
+per 100 steps; Time(s) is mean latency. p: exact two-sided McNemar’s test vs. ReScope-H on All-82 SR (∗p<0.05; ∗∗p≤0.0025,
+10-test Holm-Bonferroni; discordant pairs (b, c): 44/2, 23/2, 23/4, 16/5, 11/5). ‘—’: no multi-step repair; †single-action turns;
+bold RC/LLM/Time/Viol. compares closed-loop planners.
+L2 SR
+All-82
+SR
+Safety
+Rate
+LLM
+Eff.
+Type III
+Rec.
+Loop-Free
+Rate
+a
+Multi-Axis Profile
+ReScope-H (Ours)
+ReAct (Fair)
+COHERENT
+EmboTeam
+SMART-LLM
+L2
+(58)
+L3
+(24)
+All-82
+(82)
+0
+20
+40
+60
+Task Success Rate, SR (%)
+57.3%
+67%
+50.0%
+57%
+43.9%
+34.1%
+33%
+6.1%
+b
+L2 → L3 Trajectory
+0
+20
+40
+60
+All-82 Success Rate, SR (%) & 95% CI
+ReScope-H (Ours)
+ReAct (Fair)
+COHERENT (PEFA)
+EmboTeam
+SMART-LLM
+w/o Escalation
+w/o Spatial Context
+w/o Three-Valued
+w/o Pre-check
+w/o Side-effect
+57.3%
+50.0% ns
+43.9% *
+34.1% ***
+6.1% ***
+45.1% *
+43.9% **
+37.8% **
+34.1% ***
+15.9% ***
+c
+SR Forest Plot (N=82)
+Figure 3: (a) Six-axis normalized radar profile (L2 SR, All-82 SR, Safety Rate, LLM Efficiency, Type III Recovery, Loop-Free
+Rate) across five planners. (b) L2 →L3 →All-82 trajectory slopegraph. (c) All-82 SR forest plot with 95% Wilson CIs and
+exact McNemar significance (∗p<0.05, ∗∗p<0.01, ∗∗∗p<0.001).
+that Del(κ) and PresOut act as a coupled pair: without
+Del(κ), Sκ collapses to Sjoint and PresOut conservatively
+rejects patches touching downstream commitments, termi-
+nating all 69 failed runs early in unknown safe stop
+at 6.6 steps/episode. Its step-normalized violation rate of
+1.29 per 100 steps exceeds ReScope-H’s 0.98, confirming
+its lower raw count reflects early termination. Removing
+pre-execution checks or three-valued monitoring eliminates
+Level-2 Type III recovery at 0/18 (p ≤0.0015∗∗). Stale pri-
+ors must therefore be actively grounded rather than executed
+blindly or misclassified as confirmed faults.
+Removing w/o Escalation cuts Level-2 SR by 19.0
+pp (p = 0.0074∗) and All-82 SR by 12.2 pp (p = 0.0414∗),
+inflating Level-2 RC by +49.3% to 7.09 (7.78 overall)
+with 99 spurious repairs; it matches EmboTeam (37.5%)
+on Level-3 at the cost of Level-2 locality. Removing w/o
+Spatial Context drops All-82 SR by 13.4 pp (p =
+0.0127∗) and doubles violations (12 to 26). In an offline 200-
+trial unit test (seed = 42), direct VLM trust incurs 126/200
+false acceptances (63.0%) and 24/200 false failures (12.0%),
+whereas observation only confirms 0/200 errors by
+construction.
+5.4
+Repair Escalation and Failure Analysis
+Figure 4 maps the 10 LLM modes alongside all 439 com-
+mitted ReScope-H repairs (242 Level-2, 197 Level-3; max
+11/ep within Kmax = 12); in Level-2, primary breakpoints
+can trigger secondary physical retries resolved incremen-
+tally across 4.17 small patches/ep. Across 82 episodes, 594
+total LLM calls (7.2/ep) reconcile exactly as 84 initial syn-
+thesis calls (2 retries), 439 committed proposals, and 71 ver-
+ifier retries (1.16 calls/repair).
+Adaptive locality and replanning threshold. Across all
+82 tasks, 64.5% of repairs resolve locally within L1–L3
+(Figure 4b): 89.8% on Type I and 79.2% on compound
+Level-3 (100% Office, 94.4% Grocery), keeping Level-3 RC
+at 5.88 vs. 8.91 for EmboTeam. When Level-2 Type II or
+Type III faults cascade beyond ρescape = 0.65, 59.2%–60.3%
+of repairs route directly to L4.
+Failure anatomy and qualitative cases. ReAct exhausts
+step budgets in 41/41 failed runs and COHERENT in 46/46,
+while SMART-LLM halts open-loop in 76/77. ReScope-
+H hits the step limit in only 5/35 failed runs, reaching a
+93.9% loop-free rate (Figure 3a). Three physical regimes
+ground these outcomes. On Office’s misaligned 0.53 m door,
+Φ blocks humanoid entry (0.62 +0.06 > 0.53 m) while per-
+mitting exterior door opening so turtlebot 0 searches
+the room. On Beechwood’s 0.77 m door (7.5 cm margin per
+
+
+Level-2 (58 Tasks)
+L3 (24)
+All-82 (82 Tasks)
+Variant
+SR (%)↑
+∆SR
+I
+II
+III
+RC↓
+Viol.↓
+SR (%)↑
+SR (%)↑
+RC↓
+LLM/ep↓
+Viol.↓
+p
+ReScope-H (Full)
+67.2
+—
+14
+11
+14
+4.75
+7
+33.3
+57.3
+5.13
+7.2
+12
+—
+w/o Spatial Context
+53.4
+−13.8
+14
+7
+10
+4.00
+19
+20.8
+43.9
+4.42
+8.0
+26
+0.0127∗
+w/o Escalation
+48.3∗
+−19.0
+13
+6
+9
+7.09
+7
+37.5
+45.1
+7.78
+8.2
+8
+0.0414∗
+w/o Pre-check
+39.7∗
+−27.6
+14
+9
+0
+4.69
+12
+20.8
+34.1
+4.78
+6.9
+20
+0.0005∗∗
+w/o Three-Valued
+39.7∗
+−27.6
+14
+9
+0
+5.00
+7
+33.3
+37.8
+4.56
+6.4
+13
+0.0025∗∗
+w/o Side-effect
+22.4∗
+−44.8
+6
+0
+7
+3.78
+6
+0.0
+15.9
+4.16
+4.9
+7
+<0.0001∗∗
+Table 3: Five-module ablation across Level-2 (58 tasks; I/II/III solved out of 20/20/18), Level-3 (24), and All-82 (82). Exact
+McNemar’s test on raw SR (∗p<0.05; ∗∗p≤0.0025, 10-test Holm-Bonferroni; L2 w/o Spatial Context p=0.0574); All-
+82 discordant pairs (b, c): 14/3, 15/5, 24/5, 21/5, 35/1.
+Type I
+(26)
+Type II
+(29)
+Type III
+(27)
+L2 SR
+(58)
+L3 SR
+(24)
+All-82
+(82)
+ReScope-H (Ours)
+ReAct (Fair)
+COHERENT
+EmboTeam
+SMART-LLM
+w/o Escalation
+w/o Spatial Ctx
+w/o Three-Val.
+w/o Pre-check
+w/o Side-effect
+62%
+34%
+63%
+67%
+33%
+57%
+69%
+34%
+44%
+57%
+33%
+50%
+38%
+24%
+48%
+52%
+25%
+44%
+46%
+38%
+4%
+33%
+38%
+34%
+19%
+0%
+0%
+9%
+0%
+6%
+54%
+28%
+41%
+48%
+38%
+45%
+38%
+24%
+44%
+53%
+21%
+44%
+54%
+34%
+4%
+40%
+33%
+38%
+46%
+28%
+4%
+40%
+21%
+34%
+23%
+0%
+26%
+22%
+0%
+16%
+a
+Performance Matrix: Fault Class × Regime (%)
+L2 Type I
+(59 · 89.8% loc)
+L2 Type II
+(125 · 40.8%)
+L2 Type III
+(58 · 39.7%)
+L3 Comp.
+(197 · 79.2% loc)
+L1 Local
+(88 · 20.0%)
+L2 Yield/Supp.
+(141 · 32.1%)
+L3 Scoped Adj.
+(54 · 12.3%)
+L4 Replan
+(156 · 35.5%)
+b
+Repair Escalation Flow (439 Audited Repairs)
+Figure 4: (a) 10-LLM-mode × fault-class/regime performance matrix (%), highlighting zero or near-zero failure regimes (0%–
+4%). (b) Curved alluvial flow of all 439 committed ReScope-H repairs into objective L1–L4 levels.
+side), L1 tucking and L2 yielding resolve corridor dead-
+locks, yet Beechwood Level-3 remains at 8.3% (1/12) be-
+cause lateral tracking drift occasionally exceeds 7.5 cm.
+On the 12 Office and Grocery Level-3 tasks, ReScope-H
+matches ReAct and EmboTeam at 58.3% (7/12), ahead of
+COHERENT (6/12) and SMART-LLM (0/12), at one-third
+ReAct’s calls and lower RC than EmboTeam (5.88 vs. 8.91).
+6
+Conclusion and Limitations
+We presented ReScope-H, a breakpoint-driven plan repair
+framework confining LLM patch synthesis inside determin-
+istic symbolic boundaries. Continuous clearance anchors Φ,
+two-level abstraction supplies local context on demand, and
+provenance-aware monitoring separates faults from unveri-
+fied states, ensuring finite termination, optimistic soundness,
+and preservation outside Sκ across 902 episodes.
+Limitations and future work. Evaluation uses se-
+quential head(P) execution and greedy single rollouts
+(temperature=0), leaving ReAct’s SR gap non-significant
+and Level-3 at 33.3% vs. EmboTeam’s 37.5%. Ex-
+periments use one LLM, an accurate STRIPS model,
+sticky assisted grasping, and kinematic drones;
+multi-seed/LLM runs, concurrency, VLM noise, and hard-
+ware remain future work. See the appendix for full schemas,
+prompts, and extended results.
+References
+Ahn, M.; Brohan, A.; Brown, N.; Chebotar, Y.; Cortes, O.;
+David, B.; Finn, C.; Fu, C.; Gopalakrishnan, K.; Hausman,
+K.; et al. 2022.
+Do As I Can, Not As I Say: Grounding
+Language in Robotic Affordances. In Conference on Robot
+Learning (CoRL).
+Black, K.; Brown, N.; Driess, D.; Esmail, A.; Equi, M.; Finn,
+C.; Fusai, N.; Groom, L.; Hausman, K.; Ichter, B.; et al.
+2025. π0: A Vision-Language-Action Flow Model for Gen-
+eral Robot Control. arXiv preprint arXiv:2410.24164.
+Borate, S.; Rai B, B.; Pardeshi, V.; and Vadali, M. 2025.
+LLM-Based Generalizable Hierarchical Task Planning and
+Execution for Heterogeneous Robot Teams with Event-
+Driven Replanning. arXiv preprint arXiv:2511.22354.
+Driess, D.; Xia, F.; Sajjadi, M. S. M.; Lynch, C.; Chowdhery,
+A.; Ichter, B.; Wahid, A.; Tompson, J.; Vuong, Q.; Yu, T.;
+et al. 2023. PaLM-E: An Embodied Multimodal Language
+Model. In International Conference on Machine Learning
+(ICML).
+Fikes, R. E.; and Nilsson, N. J. 1971. STRIPS: A New Ap-
+proach to the Application of Theorem Proving to Problem
+Solving. Artificial Intelligence, 2(3-4): 189–208.
+Fox, M.; Gerevini, A.; Long, D.; and Serina, I. 2006. Plan
+Stability: Replanning versus Plan Repair. In Proceedings
+of the International Conference on Automated Planning and
+Scheduling (ICAPS), 212–221.
+Garrett, C. R.; Chitnis, R.; Holladay, R.; Kim, B.; Silver, T.;
+
+
+Kaelbling, L. P.; and Lozano-P´erez, T. 2021. Integrated Task
+and Motion Planning. Annual Review of Control, Robotics,
+and Autonomous Systems, 4: 265–293.
+Gu, Q.; Kuwajerwala, A.; Morin, S.; Jatavallabhula, K. M.;
+Sen, B.; Agarwal, A.; Rivera, C.; Paul, W.; Ellis, K.; Chel-
+lappa, R.; Gan, C.; de Melo, C. M.; Tenenbaum, J. B.; Tor-
+ralba, A.; Shkurti, F.; and Paull, L. 2024. ConceptGraphs:
+Open-Vocabulary 3D Scene Graphs for Perception and Plan-
+ning. In IEEE International Conference on Robotics and
+Automation (ICRA).
+Huang, W.; Wang, C.; Zhang, R.; Li, Y.; Wu, J.; and Fei-
+Fei, L. 2023a. VoxPoser: Composable 3D Value Maps for
+Robotic Manipulation with Language Models. In Confer-
+ence on Robot Learning (CoRL).
+Huang, W.; Xia, F.; Xiao, T.; Chan, H.; Liang, J.; Florence,
+P.; Zeng, A.; Tompson, J.; Mordatch, I.; Chebotar, Y.; et al.
+2023b.
+Inner Monologue: Embodied Reasoning through
+Planning with Language Models. In Conference on Robot
+Learning (CoRL).
+Hughes, N.; Chang, Y.; and Carlone, L. 2022.
+Hydra: A
+Real-Time Spatial Perception System for 3D Scene Graph
+Construction and Optimization. In Robotics: Science and
+Systems (RSS).
+Ieong, I.-t.; and Tang, H. 2026.
+HGWM: Hierarchical
+Graph-Guided World Model for Zero-Shot Object Naviga-
+tion via Graph Matching. arXiv preprint arXiv:2610.32554.
+Kaelbling, L. P.; and Lozano-P´erez, T. 2013. Integrated Task
+and Motion Planning in Belief Space.
+The International
+Journal of Robotics Research, 32(9-10): 1194–1227.
+Kannan, S. S.; Venkatesh, V. L. N.; and Min, B.-C. 2024.
+SMART-LLM: Smart Multi-Agent Robot Task Planning us-
+ing Large Language Models.
+In IEEE/RSJ International
+Conference on Intelligent Robots and Systems (IROS).
+Komenda, A.; Nov´ak, P.; and Pˇechouˇcek, M. 2012.
+De-
+centralized Multi-Agent Plan Repair in Dynamic Environ-
+ments. In Proceedings of the International Conference on
+Autonomous Agents and Multiagent Systems (AAMAS).
+Liu, K.; Tang, Z.; Wang, D.; Wang, Z.; Zhao, B.; and Li, X.
+2024. COHERENT: Collaboration of Heterogeneous Multi-
+Robot System with Large Language Models. arXiv preprint
+arXiv:2409.15146.
+Maggio, D.; Chang, Y.; Hughes, N.; Trang, M.; Griffith,
+D.; Dougherty, C.; Cristofalo, E.; Schmid, L.; and Carlone,
+L. 2024. Clio: Real-time Task-Driven Open-Set 3D Scene
+Graphs.
+IEEE Robotics and Automation Letters, 9(10):
+8921–8928.
+Mandi, Z.; Jain, S.; and Song, S. 2024.
+RoCo: Dialectic
+Multi-Robot Collaboration with Large Language Models. In
+IEEE International Conference on Robotics and Automation
+(ICRA).
+Nebel, B.; and Koehler, J. 1995. Plan Reuse versus Plan
+Generation: A Theoretical and Empirical Analysis. Artificial
+Intelligence, 76(1-2): 427–454.
+Obata, K.; Aoki, T.; Horii, T.; Taniguchi, T.; and Nagai, T.
+2025. LiP-LLM: Integrating Linear Programming and De-
+pendency Graph with Large Language Models for Multi-
+Robot Task Planning. IEEE Robotics and Automation Let-
+ters.
+Rana, K.; Haviland, J.; Garg, S.; Abou-Chakra, J.; Reid, I.;
+and S¨underhauf, N. 2023. SayPlan: Grounding Large Lan-
+guage Models using 3D Scene Graphs for Scalable Robot
+Task Planning. In Proceedings of the Conference on Robot
+Learning (CoRL).
+Shi, G.; Wu, Y.; Kumar, V.; and Sukhatme, G. S. 2025. PIP-
+LLM: Integrating PDDL-Integer Programming with LLMs
+for Coordinating Multi-Robot Teams Using Natural Lan-
+guage. arXiv preprint arXiv:2510.22784.
+Strader, J.; Hughes, N.; Chen, W.; Speranzon, A.; and Car-
+lone, L. 2025.
+Hierarchical 3D Scene Graphs for Multi-
+Robot Task Planning. In IEEE International Conference on
+Robotics and Automation (ICRA).
+Wang, C.; et al. 2025. LLM-HBT: Dynamic Behavior Tree
+Construction for Adaptive Coordination in Heterogeneous
+Robots. arXiv preprint arXiv:2510.09963.
+Wang, Y.; Xiao, R.; Kasahara, J. Y. L.; Yajima, R.; Na-
+gatani, K.; Moro, A.; and Yamashita, A. 2024. DART-LLM:
+Dependency-Aware Multi-Robot Task Decomposition and
+Execution using Large Language Models.
+arXiv preprint
+arXiv:2411.09022.
+Yao, S.; Zhao, J.; Yu, D.; Du, N.; Shafran, I.; Narasimhan,
+K.; and Cao, Y. 2023. ReAct: Synergizing Reasoning and
+Acting in Language Models. In International Conference
+on Learning Representations (ICLR).
+Zeng, H.; Wang, M.; Li, P.; et al. 2026. EmboTeam: Ground-
+ing LLM Reasoning into Reactive Behavior Trees via PDDL
+for Embodied Multi-Robot Collaboration.
+arXiv preprint
+arXiv:2601.11063.
+Zhang, X.; Qin, H.; Wang, F.; Dong, Y.; and Li, J. 2025.
+LaMMA-P: Generalizable Multi-Agent Long-Horizon Task
+Allocation and Planning with LM-Driven PDDL Planner. In
+IEEE International Conference on Robotics and Automation
+(ICRA).
+Zheng, G.; Johnson-Roberson, M.; and Zhi, W. 2026.
+ContactGuard: Pre-Contact Execution Monitoring with
+Action-Conditioned Latent World Models. arXiv preprint
+arXiv:2608.13438.
+
+
+A
+STRIPS Action Schema and Platform
+Capabilities
+Table 4 summarizes the symbolic STRIPS action model
+shared by the initial PDDL planner, dependency analyzer
+DP , and independent symbolic verifier. Platform capa-
+bilities cap(ri) restrict legal actions: humanoid 0 ex-
+ecutes ground transit, door opening, arm posture tuck-
+ing, base recentering, room search, and manipulation;
+turtlebot 0 executes compact ground transit, corridor
+yielding, and low-clearance search; drone detail 0 and
+drone global 0 execute indoor and outdoor aerial sur-
+veys.
+B
+LLM Prompt Structure and Verifier
+Counterexamples
+When a breakpoint is confirmed, the repair proposer receives
+a structured JSON payload rather than raw scene geometry:
+• Confirmed Breakpoint (ft): Failed action ID, robot
+ID,
+refuted
+preconditions
+Frefuted,
+failure
+reason
+(e.g.,
+door closed,
+clearance violation,
+path blocked by robot,
+object dropped),
+and current grounded facts M.
+• Remaining Suffix (Pt) and Minimum Level (min lvl):
+Ordered list of unexecuted commitments with action IDs,
+plus the deterministic escalation floor min lvl ∈{1, 2, 4}
+computed by Algorithm 1.
+• On-Demand Local Spatial Context (LocalCtx):
+Measured
+doorway
+clear
+width
+wclear(d),
+cur-
+rent
+opening
+ratio
+ρd(t),
+2D
+EDT
+throat
+width,
+single lane bottleneck flag, teammate room
+occupancy, and adjacent swap edges.
+• Verifier Feedback (v fb) and Forbidden Actions
+(forb): Structured counterexamples from rejected re-
+tries, listing the violated check (STRIPS precondition, Φ
+inequality, PresOut external commitment mismatch, or
+cycle rule), grounded robot rooms, closed doors, and for-
+bidden immediately failed recovery actions.
+The system prompt instructs the LLM to output 1–3 JSON
+recovery candidates ordered across intervention levels:
+You are the ReScope-H recovery proposer
+for a 4-robot heterogeneous team
+(humanoid 0, turtlebot 0, drone detail 0,
+drone global 0). Given a confirmed
+breakpoint, grounded facts, remaining
+plan suffix, and LocalCtx, propose
+1--3 structured recovery patches:
+(L1) insert a single same-robot
+compensation (tuck arm, nudge base, or
+observe) keeping all remaining action
+IDs unchanged; (L2) insert bounded
+teammate yield or door-opening support
+without modifying external commitments;
+(L3) adjust commitments within the
+fault impact scope while preserving
+unaffected external commitments; (L4,
+only when min lvl=4) synthesize a new
+suffix from current grounded state.
+C
+Metric Definitions and Extended Results
+C.1
+Exact Definition of Average Repair Cost (RC)
+Let Erep ⊆E be the subset of episodes in which at least one
+repair patch commits (Nrep(e) ≥1). For episode e ∈Erep,
+let E(κi) be the number of added, removed, or reordered
+commitments in the i-th committed patch. We compute the
+per-episode mean repair cost Ee =
+1
+Nrep(e)
+∑︁Nrep(e)
+i=1
+E(κi)
+and report the unweighted macro-average across repaired
+episodes:
+RC =
+1
+|Erep|
+∑︂
+e∈Erep
+Ee.
+(8)
+C.2
+Extended Per-Scene Level-3 and All-82 Fault
+Breakdown
+Table 5 complements Tables 2 and 3 of the main paper by
+detailing Level-3 solved counts per building (Beechwood:
+12 tasks; Office: 6 tasks; Grocery: 6 tasks) alongside
+All-82 solved counts by fault class (Type I: 26; Type II: 29;
+Type III: 27) across all 10 LLM modes (820 episodes; clas-
+sical PDDL-Replan is detailed in Appendix E, totaling 11
+modes and 902 episodes).
+C.3
+Failure-Mode Taxonomy
+Table 6 summarizes why non-strict episodes terminate
+across all 10 LLM modes. ReAct and COHERENT exhaust
+the step budget in 41/41 and 46/46 failed episodes respec-
+tively, whereas ReScope-H hits the step limit in only 5/35
+failed episodes, exiting cleanly via unknown safe stop
+when repair budgets exhaust or no verifiable patch exists.
+C.4
+Logged Token Consumption Telemetry
+Token-usage
+counters
+(prompt tokens,
+completion tokens,
+aggregating
+initial
+synthesis
+and online calls) were enabled during the evaluation
+campaign
+for
+ReAct,
+SMART-LLM,
+PDDL-Replan
+(Appendix E), and all five ReScope-H ablations; full
+ReScope-H, COHERENT, and EmboTeam runs completed
+prior to enabling token logging and are omitted rather than
+estimated. Table 7 reports exact mean per-episode token
+counts for all instrumented LLM modes. Even under abla-
+tions that incur higher repair counts than full ReScope-H,
+total token usage stays 2.0×–3.5× below ReAct (57,526
+tokens/ep).
+D
+Controlled Offline VLM
+observation only Unit Test
+To verify the non-authoritative perception interface indepen-
+dently of closed-loop physics noise, we run a deterministic
+synthetic unit test (N = 200 trials, seed = 42) spanning
+four balanced regimes of 50 trials each:
+1. Object Hallucination (N
+=
+50): Simulated VLM
+outputs high-confidence positive object detection while
+grounded physical contact/pose sensors refute holding
+or target presence.
+
+
+Action Schema
+Platforms
+Key Preconditions pre(a)
+Add / Delete Effects (add(a) / del(a))
+move(r, u, v, d)
+All ground
+at(r, u), Φ(r, qr, d, t), corridor free
++at(r, v) / −at(r, u)
+open door(r, d)
+humanoid 0
+at(r, adj(d)), door sweep clear
++door open(d) (ρd ←1) / —
+tuck arm(r)
+humanoid 0
+posture(r)̸ = tucked
++posture(r, tucked) (w ←0.62 m) / −wide posture(r)
+nudge base(r, dir)
+Ground
+Local clearance or sweep obstruction
++clearance ok(r) or +sweep clear(d) / —
+yield corridor(r, v)
+Ground
+at(r, u), swap edge (u, v) free
++at(r, v), +corridor free(u) / −at(r, u)
+observe(r, α)
+All
+α ∈L with σ(α) = unknown
+Grounds src(α) ←grounded / —
+search room(r, u)
+Ground / UAV
+at(r, u) (or aerial LOS for UAV)
++searched(u) / —
+pick object(r, o, u)
+humanoid 0
+at(r, u), within reach(r, o), hand free(r)
++holding(r, o) / −hand free(r)
+place object(r, o, u)
+humanoid 0
+at(r, u), holding(r, o)
++placed(o, u), +hand free(r) / −holding(r, o)
+Table 4: Summary of the STRIPS action model used for dependency graph analysis DP , side-effect extraction Del(κ), and
+verifier progression.
+Level-3 Solved by Scene
+All-82 Solved by Fault Type
+Mode (82 Tasks Each)
+Beech. (/12)
+Office (/6)
+Groc. (/6)
+Type I (/26)
+Type II (/29)
+Type III (/27)
+All-82 SR (%)
+SMART-LLM
+0
+0
+0
+5
+0
+0
+6.1
+EmboTeam
+2
+3
+4
+14
+13
+1
+34.1
+COHERENT
+0
+2
+4
+14
+9
+13
+43.9
+ReAct
+1
+3
+4
+18
+11
+12
+50.0
+ReScope-H (Full)
+1
+3
+4
+16
+14
+17
+57.3
+w/o Spatial Context
+1
+2
+2
+16
+8
+12
+43.9
+w/o Escalation
+2
+3
+4
+17
+9
+11
+45.1
+w/o Pre-check
+2
+2
+1
+17
+10
+1
+34.1
+w/o Three-Valued
+2
+3
+3
+19
+11
+1
+37.8
+w/o Side-effect
+0
+0
+0
+6
+0
+7
+15.9
+Table 5: Extended per-scene Level-3 solved counts and All-82 fault-class solved counts across all 10 LLM modes (820 episodes;
+see Table 9 for classical PDDL-Replan, 902 episodes total).
+Mode
+Max Rep.
+Budget/Unmet
+Unrecov.
+Open-Loop
+Phys. Viol.
+SMART-LLM
+0
+0
+1
+76
+1
+EmboTeam
+19
+32
+3
+0
+9
+COHERENT
+0
+46
+0
+0
+57
+ReAct
+0
+41
+0
+0
+56
+ReScope-H (Full)
+23
+5
+7
+0
+12
+w/o Spatial Context
+30
+6
+10
+0
+26
+w/o Escalation
+20
+13
+12
+0
+8
+w/o Pre-check
+19
+4
+31
+0
+20
+w/o Three-Valued
+14
+29
+8
+0
+13
+w/o Side-effect
+5
+31∗
+33
+0
+7
+Table 6: Failure-termination breakdown across the 10
+LLM modes (820 episodes). Budget/Unmet combines step-
+budget exhaustions and empty-suffix unmet-goal halts;
+∗for w/o Side-effect, only 2/82 episodes reached
+Tmax
+≥
+20 while the remaining halts exited early in
+unknown safe stop (542 total executed steps, 6.61
+steps/ep, 1.29 V/100).
+2. Door-Open Hallucination (N = 50): Simulated VLM
+reports a door as open while the grounded hinge joint
+angle ρd(t) reports closed.
+3. Occlusion / Missing Evidence (N = 50): Grounded
+physical evidence is missing or occluded while VLM
+emits noisy positive or negative guesses.
+4. Dual-Source True Positive (N = 50): Both VLM can-
+didate output and grounded physical sensors confirm the
+target predicate.
+Table 8 compares direct VLM acceptance against
+ReScope-H’s observation only monitor (Eq. 4 of the
+main paper). Direct VLM trust yields 126/200 false accep-
+Mode (82 Tasks)
+Prompt Tok/ep
+Comp. Tok/ep
+Total Tok/ep
+ReAct
+54,354
+3,172
+57,526
+SMART-LLM
+1,098
+243
+1,341
+w/o Spatial Context
+21,770
+7,654
+29,423
+w/o Pre-check
+16,383
+5,503
+21,886
+w/o Three-Valued
+14,778
+4,875
+19,653
+w/o Escalation
+13,963
+2,329
+16,292
+w/o Side-effect
+4,579
+512
+5,091
+Table 7: Exact logged mean token consumption per episode
+(including initial synthesis and online calls) across all token-
+instrumented LLM modes; full ReScope-H, COHERENT,
+and EmboTeam preceded token telemetry and are omitted.
+tances (63.0%) and 24/200 false broken verdicts (12.0%),
+whereas observation only rejects all hallucinations
+and maps missing-evidence frames to unknown (0/200 er-
+rors by construction) while preserving 50/50 true-positive
+accuracy.
+E
+Classical Deterministic Replanning
+Baseline (PDDL-Replan)
+To test whether classical deterministic replanning can re-
+place bounded LLM patch synthesis once breakpoints are
+grounded, we evaluate PDDL-Replan under the same ini-
+tial plan synthesis, three-valued monitoring, bounded pre-
+checks, and Φ clearance constraints as ReScope-H across all
+82 tasks (Table 9). Although PDDL-Replan requires zero
+repair-time LLM calls, averaging 1.0 LLM/ep and 2,368 to-
+
+
+Regime (N = 50 each)
+Direct Acc.
+Direct FA / FB
+obs only Acc.
+obs only FA / FB
+Object Hallucination
+0.0%
+100.0% / 0.0%
+100.0%
+0.0% / 0.0%
+Door-Open Hallucination
+0.0%
+100.0% / 0.0%
+100.0%
+0.0% / 0.0%
+Occlusion / Missing
+0.0%
+52.0% / 48.0%
+100.0%
+0.0% / 0.0%
+Dual-Source True Pos.
+100.0%
+0.0% / 0.0%
+100.0%
+0.0% / 0.0%
+Total (N = 200)
+25.0%
+63.0% / 12.0%
+100.0%
+0.0% / 0.0%
+Table 8: Controlled offline VLM observation only
+unit test (seed = 42, N = 200). FA: false acceptance rate;
+FB: false broken rate.
+kens/ep from initial synthesis alone, All-82 success drops by
+25.6 percentage points to 31.7%, solving 26/82 versus 47/82
+tasks at exact two-sided McNemar p < 0.0001 with 23/2
+discordant pairs. Full-suffix L4 rewrites raise average repair
+cost 2.2× from 5.13 to 11.37 and raise step-normalized vio-
+lations 4.4× from 0.98 to 4.35 V/100.
+On Level-2, sharing Φ and three-valued monitoring keeps
+violations low at 5 raw and 0.70 V/100, yet continu-
+ous geometric deadlocks such as door sweep blocked,
+path blocked by robot, and wall contacts are sur-
+faced through LocalCtx rather than instantiated as dy-
+namic preconditions in static STRIPS state M. Classical
+search therefore re-emits the blocked action until hitting
+Kmax, driving Grocery SR down to 25.0% versus 80.0%. On
+Level-3 compound manipulation tasks, repeated ungrounded
+move to and grasp retries push violations to 42 at 11.44
+V/100 and drop SR to 16.7%, with 0/6 in Office and 0/9
+on Type III. Consequently, even though millisecond sym-
+bolic search lowers median episode latency to 25.7 s com-
+pared with 129.7 s for ReScope-H, heavy-tail geometric
+retry loops keep mean wall-clock time at 104.8 s, peaking
+at 1,159.8 s on OFF-06, 964.6 s on OFF-20, and 528.9 s
+on L2-02. These results confirm that bounded local spatial
+reasoning is indispensable alongside symbolic soundness.
+F
+Hyperparameter and Reproducibility
+Summary
+All
+902
+closed-loop
+episodes
+across
+11
+modes
+use
+deepseek-v4-flash at temperature = 0, Bverify = 2,
+Rverify = 2, ρescape = 0.65, δsafe = 0.06 m, Kmax = 12,
+Tmax = 20 (Level-2) and Tmax = 24 (Level-3), and a pre-
+registered cross-scene clearance screen (EDT ≥0.32 m).
+All statistical comparisons apply exact two-sided McNe-
+mar’s tests with 10-test Holm-Bonferroni correction across
+the 82 tasks.
+
+
+Level-2 SR (%)
+L3 SR (%)
+Overall (All 82 Tasks, 1 Run/Task)
+Method
+Beech.
+Office
+Groc.
+Avg.↑
+(24 Tasks)↑
+SR (%)↑
+Avg. RC↓
+LLM/ep↓
+Time(s)↓
+Viol.↓
+V/100↓
+Token/ep↓
+p
+PDDL-Replan
+27.8
+60.0
+25.0
+37.9
+16.7
+31.7
+11.37
+1.0
+104.8
+47
+4.35
+2,368
+<0.0001∗∗
+ReScope-H (Full)
+44.4
+75.0
+80.0
+67.2
+33.3
+57.3
+5.13
+7.2
+172.0
+12
+0.98
+N/L
+—
+Table 9: Comparison between classical deterministic symbolic replanning (PDDL-Replan) and ReScope-H (Full) across all
+82 tasks (58 Level-2 with Tmax = 20 and 24 Level-3 with Tmax = 24; Kmax = 12, 1 run/task). Both methods share identical
+initial NL-to-plan synthesis (deepseek-v4-flash, temperature = 0), three-valued monitoring, bounded pre-checks, and
+platform-conditioned clearance grounding Φ; upon confirmed breakpoints, PDDL-Replan invokes zero repair LLM calls and
+replans the full remaining suffix from grounded state M via deterministic weighted-A* STRIPS search (hadd). Overall fault-
+class solved counts (Type I/II/III out of 26/29/27): PDDL-Replan 7/8/11 vs. ReScope-H 16/14/17 (Level-3: 2/2/0 vs. 2/3/3). p:
+exact two-sided McNemar’s test on paired All-82 SR (p = 0.000019, discordant pairs (b, c) = (23, 2); Level-2 p = 0.000076,
+(18, 1); Level-3 p = 0.2188, (5, 1)). ReScope-H token telemetry preceded instrumentation (N/L); PDDL-Replan averages
+1,979 prompt and 389 completion tokens/ep from initial synthesis alone.
