@@ -1,0 +1,1028 @@
+Distillation-Based CTDE for Collaborative Transportation of Unknown
+Objects Across Team Sizes with Local Collision Avoidance
+Francesca Bray, Cesar Cadena, Marco Hutter
+©This work has been submitted to the IEEE for possible publication. Copyright may be transferred without notice, after which this version may no longer
+be accessible.
+Abstract— Collaborative carrying is a fundamental activity
+in everyday life and across a wide range of professional
+settings. Automating this task with coordinated robot teams
+can reduce human physical effort and exposure to hazardous
+working conditions. A key challenge is transporting payloads
+of diverse shapes and sizes with a varying number of agents
+while avoiding collisions with the surrounding environment. To
+address generalisation to unseen payloads, scalability in the
+team size, and collision avoidance, we propose a Centralised
+Training with Decentralised Execution (CTDE) algorithm based
+on teacher-student distillation. A centralised teacher with full-
+system observations is trained in simulation on a set of two-
+robot systems carrying bars of different lengths to learn
+coordinated obstacle-aware behaviour. This policy is then frozen
+and distilled into a single weight-shared ego-agent student that is
+executed independently on each robot. During deployment, each
+of the N ≥2 agents relies only on local onboard observations,
+including the motion and bearing of the object reference point.
+Simulation experiments demonstrate scalability to teams of up
+to N = 10 robots and generalisation to unknown payloads with-
+out pre-specified offsets between the agents’ mounting points
+and the object reference point. Hardware experiments with
+two and three quadrupedal robots in cluttered environments
+validate transfer to the real world. We compare our method
+against Multi-Agent PPO (MAPPO) and a fully centralised
+controller that is restricted to its N = 2 training configuration.
+In simulated experiments with N > 2, we achieve 100% success
+across all evaluated baseline scenarios, while MAPPO achieves
+success rates of 76% and 35% in the two N = 3 scenarios and
+fails all N = 4 trials due to collisions with nearby obstacles.
+Index Terms - Multi-Agent Reinforcement Learning, Collab-
+orative Transportation, Obstacle Avoidance.
+I. INTRODUCTION AND RELATED WORKS
+Collaborative carrying is a common activity in human
+societies, required whenever an object cannot be transported
+by a single person. It is routine on construction sites, where
+items such as windows, planks and tools are moved from a
+storage area to the place where they are installed. It is equally
+relevant in search and rescue, where the payload and the
+environment are known only at intervention time. Delegating
+these tasks to robot teams can reduce the physical burden
+on people and their exposure to hazardous environments.
+A robotic team performing this task must coordinate its
+agents’ motion and exhibit sufficient compliance to limit
+This work was supported by the Luxembourg National Research
+Fund (Ref. 18990533), and the Swiss National Science Foundation (Ref.
+200021E 229503). This project has received funding from the European
+Union’s Horizon Europe Framework Programme under grant agreement No
+101121321. This work has been conducted as part of ANYmal Research,
+a community to advance legged robotics. All authors are with the Robotic
+Systems Lab, ETH Zurich, Switzerland. Email: frbray@ethz.ch.
+We thank William Talbot for his invaluable support.
+Fig. 1: Three agents collaboratively carrying a triangular frame unseen
+during training while avoiding two obstacles.
+internal forces on the payload while avoiding collisions with
+the surroundings. It must also accommodate payloads of
+different shapes and sizes and remain applicable to different
+team sizes, according to robot availability, payload weight
+and space constraints.
+Coordinated locomotion has been studied extensively in
+obstacle-free environments. Model-based approaches de-
+scribe the team through the holonomic constraints imposed
+by the carried object and stabilise the resulting coupled
+dynamics [1]–[3], or coordinate the agents through an
+impedance architecture that assumes the object trajectory
+to be collision-free and provided externally [4]. Learning-
+based approaches learn coordination directly and use domain
+randomisation for robustness to unmodelled effects [5]–[7].
+Obstacle avoidance is most often delegated to a planner
+supplied with obstacle positions and dimensions, either an-
+alytically [3], [8], [9] or through a prerecorded map [10],
+[11]. The formation optimisation in [12] also accounts for
+moving obstacles, but still relies on externally supplied
+obstacle information. Onboard sensing is used in [13], where
+a CNN-based Q-learning framework selects among three
+manually defined high-level motion types, requiring coordi-
+nation strategies to be specified beforehand. Finally, [14] uses
+an onboard elevation map for real-time collision avoidance,
+but is restricted to two agents carrying a bar-shaped object.
+Adaptability to payloads of different shapes and sizes has
+been addressed through explicit modelling and online adapta-
+tion. Optimisation- and planning-based methods represent the
+payload explicitly [3], [9], [12], [15], requiring its geometry
+to be specified for each new object. Adaptive controllers
+instead estimate unknown parameters online, but require
+access to the payload velocity at its centre of mass [16], inter-
+robot communication for motion synchronisation [17], or
+known grasp locations and communication of force-capacity
+arXiv:2612.24553v1  [cs.RO]  15 Dec 2026
+
+
+Fig. 2: (a) Centralised teacher jointly controlling both agents. (b) On-policy distillation: two shared-weight student instances control the robots and learn
+from the frozen teacher’s per-agent actions. (c) Deployment: each robot independently executes the student using local observations. High-level superscripts
+are omitted; ξi ≡ξbasei,obj denotes the unit quaternion representing the rotation from the object frame to the basei frame.
+shortfalls [18].
+Scalability in the number of agents has been demonstrated
+in [19] and [20]. In [19], a shared recurrent policy is trained
+with Independent PPO (IPPO) [21] on teams of up to three
+agents and deployed independently on each robot, without
+inter-robot communication. However, each robot observes its
+attachment position relative to the carrier control point, as-
+sumed known from the mechanical layout. The work in [20]
+extends this approach to legged mobile manipulators using
+MAPPO [22] with asymmetric critics and shared actors. A
+policy trained on two-robot systems scales to ten robots in
+simulation and four on hardware. For each new payload, the
+method requires a contact frame to be defined for every robot
+and its offset from the payload root frame to be specified in
+advance.
+MAPPO, used in [20], is one approach within the CTDE
+paradigm, in which team-level information is available dur-
+ing training and each robot acts on local observations at de-
+ployment [23]. Distillation provides another way to train de-
+centralised policies within this paradigm. CTEDD [24] first
+trains globally informed per-agent policies, then distils them
+into locally executable policies using previously collected
+trajectories. CTDS [25] instead trains teacher and student
+concurrently on teacher-generated rollouts. Its teacher uses
+a value-mixing network, while the shared student matches
+the teacher’s per-agent Q-values. Neither work investigates
+whether the learned policies generalise to different team sizes
+without retraining.
+The contributions of this paper are twofold. First, we
+present a method-agnostic formulation for transporting pay-
+loads with geometries unseen during training while perform-
+ing online local collision avoidance. The formulation uses
+online observations of a shared payload reference point,
+without requiring prior knowledge of payload geometry
+or mounting offsets. We validate this with both MAPPO
+and our proposed method, introduced below. Second, we
+propose a teacher-student distillation-based CTDE algorithm
+that achieves higher success rates and more reliable collision
+avoidance than MAPPO in the evaluated cluttered environ-
+ments. We validate these contributions on hardware with
+teams of N = 2 and N = 3 agents carrying payloads of
+different geometries. In simulation, we demonstrate transfer
+to teams as large as N = 10, although the maximum team size
+to which the policy can generalise has not been determined.
+We systematically compare our method with MAPPO and
+a fully centralised baseline in terms of command tracking,
+inter-agent coordination, and task completion, finding that
+only our method achieves 100% success in every evaluated
+baseline scenario.
+II. METHOD
+A. Problem Statement
+In this paper we address the problem of collaborative
+carrying of unknown objects with local collision avoidance
+for a team of N robots, with N ≥2. Each agent is connected
+to the carried object via a ball joint that allows independent
+yaw rotation underneath it, together with limited roll and
+pitch motion, to allow non-synchronised locomotion between
+the agents and introduce compliance in the mechanism.
+We formulate the problem as the search for a single-agent
+controller πs that, at each time step t, maps the proprioceptive
+observations oi(t) and exteroceptive observations zi(t) of
+agent i to joint-level actions ai(t),
+ai(t) = πs(︁
+oi(t),zi(t)
+)︁
+,
+i = 1,...,N.
+(1)
+We define the object reference point as any point rigidly at-
+tached to the payload and lying inside its convex hull. It is not
+required to coincide with the centroid or with the centre of
+mass of the object, nor to be equidistant from the agents. The
+proprioceptive observations oi(t) include the object reference
+point velocities, vobj,xy and ωobj,z, the planar linear velocity
+vbasei,xy and yaw rate ωbasei,z of agent i’s base, together with
+the bearing angle θi between the object reference point and
+ego-agent basei. The exteroceptive observations zi(t) consist
+of an elevation map of the surroundings of the ego-agent i,
+of dimensions H ×W s and resolution hres, which is flattened
+into the vector zi(t) ∈RH×W s.
+
+
+To address this problem, our formulation combines train-
+ing on two-agent systems carrying bars of varying lengths
+with local observations of payload motion. The resulting
+policy transfers to teams of size N > 2 without retraining
+or requiring explicit payload geometry or mounting offsets
+at deployment. We instantiate this formulation using the
+hierarchical teacher-student architecture shown in Fig. 2.
+Throughout this work, we use the notation hl
+b xs
+a to denote
+the variable x of frame a expressed in the reference frame b.
+The left superscript distinguishes between high-level (hl) and
+low-level (ll) quantities. As introduced later in Sec. II-B, a
+teacher-student architecture is implemented, and we use the
+right superscript to distinguish between the teacher (t) and
+student (s) controllers. Parameter values for this section are
+listed in Table III in the Appendix.
+B. Policy Architecture
+To enable collaborative carrying across team sizes, we
+propose a CTDE method that uses on-policy distillation of a
+centralised teacher to learn a shared student policy that each
+robot can execute independently using local observations. In
+the following we describe the proposed method, including
+the structures of both teacher and student networks.
+1) Teacher
+The teacher network πt inherits the centralised hierarchi-
+cal architecture of the work presented in [14], which we
+summarise here and to which we refer the interested reader
+for details. The controller comprises two nested layers, as
+shown in Fig. 2(a). The low level consists of two identical,
+frozen locomotion policies llπ, one per agent, each tracking
+an SE(2) twist command expressed in the agent base frame
+and producing joint-level actions executed by a joint-space
+PD controller. The high level consists of a single centralised
+policy hlπt, trained with PPO [26]. We express its obser-
+vations in an object frame centred at the object reference
+point, with its y-axis aligned with the bar. These observations
+include the object and agents’ base linear and angular
+velocities, the relative yaw angles between the object and
+each agent base, the commanded velocity direction and the
+previous action. These proprioceptive terms are concatenated
+with an elevation map of size H ×Wt centred on and aligned
+with the object frame, which constitutes the only source of
+information about the surroundings. The teacher, in addition
+to the observations used in [14], observes a set of privileged
+quantities, which are available in simulation but cannot be
+estimated onboard: the bar length l, the position of the bar
+centre of mass, and a proxy for the internal forces acting
+on the object δint. Since the agents are connected to the bar
+via a spherical joint, the interaction they exert on each other
+is carried entirely by the linear part of their motion. As a
+proxy for internal forces, we therefore use the disagreement
+between the two agents’ commanded velocities along the bar
+axis, which coincides with the y axis of the object frame:
+δint = hl
+ob jvt
+ybase1 −hl
+ob jvt
+ybase2.
+(2)
+The 6D action space stacks the per-agent velocity com-
+mands expressed in the object reference frame:
+hl
+objat
+base1,2 =
+(︂
+hl
+obj(vx,vy,ωz)t
+base1, hl
+obj(vx,vy,ωz)t
+base2
+)︂
+(3)
+and coincides with the low-level velocity commands rotated
+into the object frame.
+Training takes place on flat terrain populated by box-
+shaped obstacles of varying sizes. Their density determines
+the difficulty of a game-inspired curriculum [27], in which
+each system is promoted or demoted according to the fraction
+of its assigned path traversed. Commands are obtained from
+randomly sampled paths that are guaranteed to be feasible
+for a single agent only. At each step, the command hl
+objct
+obj
+is the direction from the current object position to the next
+waypoint, expressed in the xy-plane of the object frame.
+From the reward function of [14] we removed the Align
+Object to Command reward, as it encodes the assumption
+of a bar-shaped payload. The command-tracking reward, the
+penalty for proximity to obstacles, and the penalty on δint
+remain unchanged. The latter discourages opposing velocity
+commands along the bar, helping to limit internal forces.
+Episodes terminate when an agent’s base is too low or
+excessively tilted.
+Finally, unlike [14], the teacher network is trained on a
+population of systems whose bar length is sampled from
+the discrete set {l1,l2,l3,l4}, preventing the policy from
+specialising to a single object geometry. The object reference
+point is always placed at the midpoint of the bar, but the
+centre of mass of the payload is displaced from it along the
+bar axis by a random offset. For a bar of length l j, this offset
+is drawn from a uniform distribution over [dmin
+j
+,dmax
+j
+], with
+j = 1,...,4, so that the admissible displacement scales with
+the sampled geometry.
+The network outputs a bounded action through a tanh
+nonlinearity followed by a fixed scaling factor αtanh, as
+explained in [14].
+2) Student
+The student network also uses a hierarchical controller
+and reuses the low-level locomotion policy llπ from teacher
+training. The high-level student network hlπs is a decen-
+tralised policy responsible for controlling a single ego-agent
+i (Fig. 2(c)).
+The high-level observations are expressed in the ego-
+agent base frame basei, i = 1,...,N and comprise the ob-
+ject reference point linear velocity in the xy-plane and its
+yaw rate basei(vx,vy,ωz)obj; the ego-agent base velocities
+basei(vx,vy,ωz)basei; the commanded velocity direction of the
+object reference point in the basei frame: hl
+baseics
+obj; the last
+action applied by the ego-agent, hl
+baseias
+basei(t −1); and the
+bearing angle θi between the object reference point and the
+ego-agent basei frame. The bearing θi replaces the relative
+yaw observed by the teacher, and it is computed directly
+from online onboard point detections, without requiring
+estimation of the object frame orientation. Finally, the height
+scan of size H ×W s, centred on and aligned with the ego-
+agent basei frame, is observed. The student therefore has no
+access to the other agent’s observations nor to the privileged
+information available to the teacher. All observation terms
+
+
+are corrupted with noise during distillation, which improves
+the robustness of the policy to the state-estimation and
+perception errors encountered on hardware.
+The high-level actions are the desired linear and angular
+velocities of the ego-agent base expressed in its own frame:
+hl
+baseias
+basei =basei (vx,vy,ωz)basei,i = 1,...,N.
+3) Distillation Process
+As introduced in Sec. II-B, we obtain the high-level
+student controller hlπs via a modified distillation approach
+depicted in Fig. 2(b). We distil a single teacher network,
+which commands the whole system jointly, into a single
+weight-shared student that controls a single ego-agent. The
+distillation is carried out on-policy, in the sense of DAg-
+ger [28]: at every step the actions applied to the environment
+are those produced by the two student network instances
+hlπs, and the frozen teacher is queried at the resulting
+states in order to provide the regression targets. Both student
+instances act simultaneously, so the data reflects the closed-
+loop dynamics of the decentralised execution. The regression
+targets are obtained by splitting the 6D teacher output into
+per-agent actions and rotating each into its basei frame:
+hl
+baseiat
+basei = ξbasei,obj hl
+objat
+basei,
+i = 1,2,
+(4)
+where ξb,a is the unit quaternion representing the rotation
+from a to b frame. Then, the distillation loss is defined as
+the sum of the mean squared errors (MSE) between each
+student actions and the corresponding teacher actions:
+Ldist =
+2
+∑
+i=1⃦⃦⃦
+hl
+baseiat
+basei −hl
+baseias
+basei⃦⃦⃦
+2
+.
+(5)
+The student network outputs a bounded action through a tanh
+nonlinearity scaled by a factor αtanh. We distil the student on
+the same set of two-robot systems used to train the teacher,
+covering all four bar lengths. The specifications of the student
+network are described in Table III in the Appendix.
+III. RESULTS
+A. Hardware Setup
+On hardware, the student policy relies only on onboard
+observations, obtained as described below. Base velocities
+come from each robot’s state estimator, while four depth
+cameras provide the elevation map following [29]. To detect
+the object reference point, we use retro-reflective spheres or
+a rod, which each robot identifies from the high-intensity
+returns in its LiDAR point cloud. Expressing the detections
+in the basei frame gives the marker’s planar position pmi(t) ≡
+baseirobj,basei(t). By tracking this position over time, we
+estimate the relative planar velocity as:
+baseivob jxy(t) = pmi(t)−pmi(t −1)
+∆t
+,
+(6)
+where ∆t = 0.05s is set by the 20Hz execution frequency of
+the student policy. The same position measurement provides
+the bearing to the reference point:
+θi(t) = atan2(pmi,y(t), pmi,x(t)).
+(7)
+Since the payload mounting point lies above the robot base,
+changes in this bearing reflect the payload’s yaw rotation
+relative to the robot. We therefore estimate the relative yaw
+rate from consecutive bearing measurements:
+baseiωobjz(t) = wrap(θi(t)−θi(t −1))
+∆t
+,
+(8)
+where wrap maps angular differences to [−π, π).
+Before each experiment, we initialise a common waypoint
+path for the object reference point. We first manually align
+the robots’ headings so that the x-axes of their local inertial
+mapi frames point in the same direction. The waypoints are
+then specified in a temporary frame centred at the initial
+object reference point and aligned with the mapi axes. Using
+its state estimate and marker detection, each agent transforms
+the waypoints once into its own mapi frame. Each robot thus
+stores the same physical path in its own local coordinates
+after a one-time frame alignment, allowing execution without
+ongoing shared localisation or inter-robot communication.
+Following [14], the command hl
+baseics
+obj is the normalised
+planar direction from the detected object reference point to
+the current target (initially the first waypoint), expressed in
+basei. The target advances to the next available waypoint
+once the object reference point is within dwp = 0.5m of the
+target in the xy-plane.
+B. Hardware Results
+Figures 3, 4, and 5 show hardware experiments involving
+collaborative carrying with local collision avoidance for
+teams of N = 2 and N = 3 agents. In all experiments,
+the same student policy runs independently on every robot,
+without retraining or parameter changes across team sizes
+and payload geometries. Each agent relies on onboard ob-
+servations and operates without inter-robot communication.
+To quantify coordination among the agents we report the
+kinematic internal-force proxy εint. Intuitively, this metric
+quantifies disagreement between the agents’ commanded
+velocities that cannot be explained by a common rigid-body
+motion of the payload. We use a velocity-based internal-force
+proxy for both training and evaluation because interaction-
+force measurements in the IsaacSim simulator [30] are insuf-
+ficiently accurate. Because of this, we extend the command-
+level incompatibility δint used to train the centralised teacher
+to arbitrary team sizes and payload geometries. For each ego-
+agent i, we express its commanded linear xy velocity in the
+object frame: objv∗
+baseixy, which, for the sake of clarity, we
+abbreviate to v∗
+i . Commanded yaw rates are excluded because
+the ball joints transmit no yaw moment to the carried object.
+We then use the commanded linear velocities of all agents
+to estimate the planar rigid-body twist of the payload that
+best fits all of them:
+(︁
+v∗
+obj, ω∗
+obj
+)︁
+= arg
+min
+vobj,ωobj
+N
+∑
+i=1⃦⃦
+v∗
+i −
+(︁
+vobj +ωobj ×ri
+)︁⃦⃦2
+2 ,
+(9)
+where (v∗
+obj, ω∗
+obj) represent the best-fit for the linear xy
+and angular z velocities for the object frame. ri is the
+lever arm from the object reference point to the mounting
+point of agent i. These lever arms are used only to evaluate
+coordination and are not inputs to the deployed controller.
+The residual therefore measures the portion of the agents’
+commanded velocities v∗
+i that does not contribute to the fitted
+
+
+Fig. 3: Two agents carry a 2.0m bar with a central reference point.
+planar payload twist:
+εint =
+√︄
+1
+N
+N
+∑
+i=1⃦⃦⃦
+v∗
+i −
+(︂
+v∗
+ob j +ω∗
+ob j ×ri
+)︂⃦⃦⃦2
+2.
+(10)
+Thus, εint measures commanded incompatibility rather than
+force directly, and has units of m/s. Lower values indicate
+better command-level coordination: εint = 0 denotes fully
+compatible velocity commands, whereas larger values indi-
+cate greater incompatibility. For each hardware experiment,
+we report its time-averaged value.
+1) Two agents
+In Fig. 3, two agents carry a 2.0m bar with the object
+reference point at its midpoint, equidistant from both agents.
+This geometry matches one of the four configurations used
+during teacher training and student distillation. The team
+navigates an outdoor environment containing a bench and
+surrounding walls. It reorients the payload to negotiate the
+corner at the upper right of the plot, traverses the corridor
+between the bench and the wall, and returns to the open
+area. The three snapshots are taken from the full video
+provided in the supplementary material, while the trajectory
+visualisation is reconstructed solely from onboard record-
+ings. Solid coloured lines show the agents’ trajectories, and
+coloured dashed lines show their estimates of the object
+reference point trajectory, obtained by detecting a reflective
+marker. Grey regions indicate obstacles, while coloured
+overlays show the corresponding elevation-map observations.
+Discretisation of the elevation map can inflate the apparent
+obstacle boundaries by up to one grid cell in the worst
+case, corresponding to its spatial resolution of hres = 0.30m.
+The mean internal-force proxy εint over this experiment is
+0.066m/s, as shown in both Fig. 3 and Table I.
+Figure 4 shows two agents carrying a 2.5m bar with
+an asymmetrically placed object reference point. Although
+this bar length is included in training and distillation, the
+asymmetric reference-point placement is unseen. The team
+reaches a goal located 9m ahead of the initial object refer-
+ence point position while avoiding two boxes along the route,
+Fig. 4: Two agents carry a 2.5m bar with an asymmetrically placed reference
+point.
+showing a mean εint value of 0.084m/s (see Table I). This
+experiment provides hardware evidence of transfer beyond
+the symmetric training configurations. Transfer to unseen
+payloads is possible because the student policy relies on
+local motion observations without requiring knowledge of the
+full payload geometry. The same policy can therefore carry
+payloads not encountered during training whose observed
+linear and angular velocities of the object reference point
+remain within the distribution encountered during training
+and distillation.
+2) Three agents
+For N = 3, the agents carry a triangular frame with sides
+of 1.5, 2.0, and 2.5m, as shown in Fig. 5. A bar is mounted
+perpendicular to the 2.0m side at its midpoint, with a retro-
+reflective rod placed along it to mark the object reference
+point. The reference point is therefore not equidistant from
+the three mounting points. Neither this payload geometry
+nor a three-agent team is ever used during teacher training
+or student distillation. Nevertheless, the team reaches a goal
+located 7.0m ahead of its initial position while avoiding
+two boxes and the pillars delimiting the workspace, with
+a mean εint of 0.279m/s (see Table I). Along the route,
+the team rotates the triangular frame to maintain clearance
+from the surrounding obstacles, as illustrated in Fig. 5. This
+experiment provides hardware evidence of generalisation to
+both an unseen payload configuration and an unseen team
+size. Regarding team sizes, each ego-agent experiences the
+influence of the remaining team through a resultant force
+at its ball-joint mounting point. For N > 2, this force is
+the superposition of the contributions from the other agents
+transmitted through the payload. The form of this local
+mechanical interaction therefore remains the same across
+team sizes, helping explain coordination without explicit
+knowledge of the number of partners.
+Table I summarises the mean values of εint for both
+the hardware experiments discussed in this paper and the
+
+
+Fig. 5: Three agents carry an unseen triangular frame.
+TABLE I: Mean εint [m/s] of all the hardware experiments completed. Experiments
+marked with an asterisk are discussed in the main text; the others are presented in the
+supplementary material. The two values for 3robots boxes correspond to two separate
+trials.
+Exp.
+εint
+Exp.
+εint
+200cm-symm outdoor * 0.066
+3robots boxes I* / II 0.279 / 0.245
+200cm-symm indoor
+0.078
+3robots left
+0.210
+250cm-asymm corridor
+0.099
+3robots right
+0.278
+250cm-asymm boxes *
+0.084
+2robots 1human
+-
+additional ones presented in the supplementary material.
+These values are comparable in magnitude to those of the
+simulated two- and three-agent experiments reported later
+in Sec. III-C (Table II), suggesting that command-level
+coordination is retained during hardware deployment. For a
+more direct comparison, onboard recordings of the 3robots
+right hardware experiment presented in the supplementary
+material were used to reconstruct the simulated Tri-right
+scenario shown in Fig. 6(c). The mean εint is 0.278m/s on
+hardware, compared with a mean of 0.220m/s across the
+100 simulated trials. The higher hardware value may reflect
+perception and state-estimation errors. We also demonstrate
+collaborative carrying with a mixed team of two robots and
+a human replacing the third agent, as reported in the final
+entry of Table I. This experiment illustrates the flexibility of
+the proposed approach to accommodate human participation
+when additional robots are unavailable. Videos of all hard-
+ware experiments, including the mixed human-robot trial, are
+provided in the supplementary material. Experiments with
+N > 3 are shown in simulation only, due to the limited
+availability of identical robots.
+C. Baseline Comparisons
+We compare the proposed method against two baselines:
+the fully centralised controller of [14], and MAPPO, a
+natively CTDE on-policy multi-agent algorithm, for which
+we adopt the weight-shared formulation. Besides comparing
+controller performance, these experiments test whether trans-
+fer to unseen payload geometries, without explicit payload
+geometry or pre-specified mounting-to-reference offsets at
+deployment, extends beyond our distillation algorithm.
+The MAPPO policy is trained on the same population of
+environments used for teacher training and student distilla-
+tion. Its critic network receives the same observations as our
+teacher policy, while its actor network receives the same
+observations as our student policy. Following the weight-
+sharing paradigm of MAPPO, the same actor network is
+deployed on both agents during training, so that the algorithm
+returns a single decentralised policy shared by both agents.
+The training environment, rewards, termination conditions,
+and curriculum are otherwise identical to those used for the
+teacher. We use the fully centralised controller presented
+in [14] as an additional baseline. During evaluation, we ad-
+ditionally terminate episodes upon collision for all methods,
+alongside the termination conditions used during training.
+The three controllers (Ours, MAPPO, Centralised) are
+compared over six experiments, illustrated in Fig. 6, spanning
+team sizes N = 2, 3, 4. In the Corridor experiments (C200,
+C250 and C300 in Table II), a system of two agents carrying
+a 2m bar is commanded to walk 6m forward while crossing
+a corridor of width 200, 250 and 300cm, respectively. The
+Triangle experiments ( Tri-left and Tri-right in Table II)
+employ three agents carrying a triangular frame with sides of
+150, 200 and 250cm, while the Rectangle experiment (Rect
+in Table II) employs four agents carrying a rectangular frame
+with sides of 100 and 300cm. The object reference point is
+equidistant from the mounting points, except in Tri-right,
+where its placement matches the hardware setup.
+For each experiment, all 100 trials start from identical
+initial conditions, shared across methods, and differ only in
+the noise added to the observation vectors. They are carried
+out in the IsaacSim simulator, the same simulator used to
+train the different controllers. The command-tracking error
+MSEv reported in Table II is the mean squared error between
+the commanded and normalised actual linear xy velocity of
+the object frame. Coordination is quantified by the kinematic
+internal-force proxy εint defined in Eq. (10). Both quantities
+are first averaged over each episode up to termination and
+then over all 100 trials. Task completion is assessed through
+the time to goal tgoal, averaged over successful trials only;
+the success rate (SR), reported as the number of successful
+trials out of 100; and episode progress Prog, defined as the
+fraction of the nominal path completed before termination
+and averaged over all 100 trials.
+We first consider the two-agent experiments, which allow
+a direct comparison of all three controllers. As shown in
+Table II, the centralised controller (Centr) attains the lowest
+εint in all two-agent experiments, by a factor of roughly
+5 to 11 with respect to the decentralised controllers. This
+coordination advantage is expected, since the controller ob-
+serves the full system state and jointly selects both agents’
+actions. We therefore use it to assess the coordination cost
+of decentralised execution. However, as the corridor narrows
+from C300 to C200, the success rate of the centralised
+
+
+Fig. 6: Baseline scenarios: (a) corridors of varying width; (b,c) triangular payload in two configurations; (d) rectangular payload.
+TABLE II: Comparison of the three controllers across the scenarios in Fig. 6, with 100
+trials per configuration. Metrics assess command tracking (MSEv), coordination (εint,
+in m/s), and task completion (tgoal, SR, and Prog.). Averaged quantities are reported as
+means with standard deviations in subscript; tgoal includes successful trials only, while
+other averages include all trials.
+Method
+Exp.
+MSEv
+εint [×10−2]
+tgoal [s]
+SR
+Prog
+Centr
+C300
+0.24±0.07
+0.79±0.09
+12.70±0.40
+94
+0.95±0.19
+MAPPO
+0.15±0.02
+8.71±0.46
+21.76±0.65
+100 1.00±0.00
+Ours
+0.08±0.01
+4.42±0.23
+20.03±0.27
+100 1.00±0.00
+Centr
+C250
+0.37±0.15
+0.98±0.29
+14.21±0.90
+90
+0.92±0.25
+MAPPO
+0.18±0.02
+9.34±0.61
+22.27±0.72
+100 1.00±0.00
+Ours
+0.10±0.01
+5.13±0.24
+21.98±0.33
+100 1.00±0.00
+Centr
+C200
+0.52±0.18
+1.27±0.48
+15.69±1.48
+82
+0.87±0.29
+MAPPO
+0.29±0.08
+12.62±1.14
+20.88±0.81
+2
+0.34±0.09
+Ours
+0.15±0.01
+5.99±0.21
+26.39±0.51
+100 1.00±0.00
+MAPPO
+Tri-left
+0.22±0.02
+18.82±0.89
+48.88±1.29
+76
+0.93±0.12
+Ours
+0.40±0.03
+17.70±0.28
+61.64±1.84
+100 1.00±0.00
+MAPPO Tri-right 0.23±0.06
+16.20±0.03
+26.11±1.59
+35
+0.64±0.28
+Ours
+0.27±0.02
+22.05±0.70
+26.59±0.93
+100 1.00±0.00
+MAPPO
+Rect
+0.06±0.01
+25.47±1.46
+–
+0
+0.74±0.02
+Ours
+0.18±0.02
+18.61±0.37
+33.31±1.51
+100 1.00±0.00
+controller decreases from 94/100 to 82/100, while its mean
+progress decreases from 0.95 to 0.87. Moreover, this con-
+troller is tied to the team configuration used during training,
+limiting its scalability and generalisation. We thus restrict its
+evaluation to N = 2. Now focusing the comparison on the two
+decentralised controllers, our student attains lower εint and
+MSEv than MAPPO in all three Corridor experiments, and
+it is the only controller to reach the goal in all 100 trials of
+every two-agent experiment. MAPPO performance degrades
+as the corridor narrows, completing all trials in C300 and
+C250 but only 2 in C200, where its mean progress is 0.34.
+Since the reported metrics are evaluated only up to episode
+termination, the C200 values for MAPPO predominantly
+characterise its behaviour before collision; nevertheless, our
+policy achieves lower values for both metrics while complet-
+ing all trials.
+We next consider the Tri-left, Tri-right, and Rect ex-
+periments, which evaluate generalisation to unseen team
+sizes and payload geometries. As shown in Table II, our
+policy succeeds in all 100 trials of each experiment, whereas
+MAPPO succeeds in 76 Tri-left trials, 35 Tri-right trials,
+and none of the Rect trials, achieving a mean progress
+of 0.74 in the latter. MAPPO achieves lower MSEv in all
+three experiments, while our method achieves lower εint
+in Tri-left and Rect, but a higher value in Tri-right. Both
+MSEv and εint are averaged only up to episode termination,
+so lower values on trajectories ending in collision do not
+necessarily indicate superior task-level performance. Our
+policy temporarily deviates from the commanded direction
+to reorient the payload around obstacles, increasing the
+tracking error. These avoidance manoeuvres may also require
+transient increases in commanded velocity incompatibility.
+The results therefore suggest that our policy more effectively
+balances command tracking, inter-agent coordination, and
+collision avoidance, achieving reliable task completion. We
+hypothesise that our method’s robustness advantage over
+MAPPO stems partly from the different learning problems
+solved by the two approaches. Our student learns through
+supervised distillation from a frozen centralised teacher that
+has already acquired a coordinated collision-avoidance strat-
+egy. MAPPO must instead discover a decentralised strategy
+directly through reinforcement learning, while its centralised
+critic is learned concurrently. Distillation from an already
+coordinated policy may ease the acquisition of effective
+avoidance behaviours, contributing to our method’s advan-
+tage over MAPPO. Despite this performance gap, MAPPO’s
+successful trials with N > 2 suggest that the proposed training
+and observation formulation extends beyond our distillation-
+based method.
+Simulation experiments with team size N > 4 are reported
+in the supplementary material; these include a team of 10
+agents carrying an L-shaped object resembling a couch.
+IV. CONCLUSIONS
+In this paper, we presented a method-agnostic formula-
+tion for collaborative carrying with local collision avoid-
+ance, combining local observations of payload motion with
+training on two-agent systems carrying bars of varying
+lengths. This formulation supports transfer to unseen payload
+geometries and larger teams with N > 2 agents, without
+retraining or explicit geometry or mounting-offset informa-
+tion at deployment. Within this formulation, we proposed a
+teacher-student distillation-based CTDE algorithm that learns
+a shared, locally executable policy. Hardware experiments
+validate our controller with teams of N = 2 and N = 3
+robots, as well as a mixed team of two robots and one
+human. Baseline comparisons show that the fully centralised
+controller achieves the best coordination in the two-agent
+experiments but remains tied to its N = 2 training configura-
+tion. Using the same formulation, MAPPO also transfers to
+unseen payload geometries, achieving 76% and 35% success
+in the two N = 3 scenarios. However, it fails all N = 4
+trials due to obstacle collisions, whereas our policy achieves
+100% success in every evaluated baseline scenario. Further
+simulation experiments demonstrate transfer of our policy
+to teams of up to N = 10 agents, the largest team size
+evaluated in this study, without establishing an upper limit
+on scalability.
+
+
+Two limitations follow from the proposed formulation.
+First, generalisation to unseen payloads may be limited when
+the linear and angular velocity observations of the object
+reference point fall outside the ranges experienced during
+training and distillation. Larger distances between an agent’s
+mounting point and the object reference point can increase
+this risk by amplifying relative linear velocity observations
+during rotation. Second, the learned collision-avoidance be-
+haviour protects the agents and the object reference point,
+but does not explicitly account for the full payload outline.
+Consequently, an obstacle may strike a payload edge even
+when the agents and the reference point remain clear.
+Future work should address both limitations. The object
+reference point velocity ranges covered during training and
+distillation could be expanded through higher agent velocity
+command limits. To mitigate the second limitation, keeping
+the agents sufficiently close together can help reduce colli-
+sions with payload edges. For additional protection, future
+work could introduce a non-zero safety radius dsi around
+the object reference point in the obstacle-distance penalty
+of [14]. Choosing this radius according to the maximum
+expected distance to the payload boundary would encourage
+greater clearance without explicitly observing the edges.
+Finally, we intend to evaluate the system on rough terrain,
+where legged teams are expected to show their advantage
+over wheeled platforms.
+REFERENCES
+[1] K. A. Hamed, V. R. Kamidi, A. Pandala, W.-L. Ma, and A. D. Ames,
+“Distributed feedback controllers for stable cooperative locomotion of
+quadrupedal robots: A virtual constraint approach,” in 2020 American
+Control Conference (ACC), 2020, pp. 5314–5321.
+[2] J. Kim, R. T. Fawcett, V. R. Kamidi, A. D. Ames, and K. A. Hamed,
+“Layered control for cooperative locomotion of two quadrupedal
+robots: Centralized and distributed approaches,” 2022.
+[3] F. D. Vincenti and S. Coros, “Centralized Model Predictive Control
+for Collaborative Loco-Manipulation,” in Proceedings of Robotics:
+Science and Systems, Daegu, Republic of Korea, July 2023.
+[4] S. Erhart, D. Sieber, and S. Hirche, “An impedance-based control ar-
+chitecture for multi-robot cooperative dual-arm mobile manipulation,”
+in 2013 IEEE/RSJ International Conference on Intelligent Robots and
+Systems, 2013, pp. 315–322.
+[5] Y. Ji, B. Zhang, and K. Sreenath, “Reinforcement learning for col-
+laborative quadrupedal manipulation of a payload over challenging
+terrain,” in 2021 IEEE 17th International Conference on Automation
+Science and Engineering (CASE), 2021, pp. 899–904.
+[6] H. Zhu, S. Yang, W. Wang, X. He, and N. Ding, “Cooperative trans-
+portation of tether-suspended payload via quadruped robots based on
+deep reinforcement learning,” in 2023 IEEE International Conference
+on Robotics and Biomimetics (ROBIO), 2023, pp. 1–6.
+[7] O. Nachum, M. Ahn, H. Ponte, S. Gu, and V. Kumar, “Multi-agent
+manipulation via locomotion using hierarchical sim2real,” 2019.
+[8] J. Kim, J. Lee, and A. D. Ames, “Safety-critical coordination for
+cooperative legged locomotion via control barrier functions,” 2023.
+[9] F. Kennel-Maushart and S. Coros, “Payload-aware trajectory optimisa-
+tion for non-holonomic mobile multi-robot manipulation with tip-over
+avoidance,” IEEE Robotics and Automation Letters, vol. 9, no. 9, pp.
+7669–7676, 2024.
+[10] Y. Feng, C. Hong, Y. Niu, S. Liu, Y. Yang, W. Yu, T. Zhang, J. Tan, and
+D. Zhao, “Learning multi-agent loco-manipulation for long-horizon
+quadrupedal pushing,” 2025.
+[11] L. Zhang, Y. Sun, A. Barth, and O. Ma, “Decentralized control of
+multi-robot system in cooperative object transportation using deep
+reinforcement learning,” IEEE Access, vol. 8, pp. 184 109–184 119,
+2020.
+[12] J. Alonso-Mora, S. Baker, and D. Rus, “Multi-robot formation control
+and object transport in dynamic environments via constrained opti-
+mization,” The International Journal of Robotics Research, vol. 36,
+no. 9, pp. 1000–1021, 2017.
+[13] S. V. Manko, S. A. K. Diane, A. E. Krivoshatskiy, I. D. Margolin,
+and E. A. Slepynina, “Adaptive control of a multi-robot system for
+transportation of large-sized objects based on reinforcement learning,”
+in 2018 IEEE Conference of Russian Young Researchers in Electrical
+and Electronic Engineering (EIConRus), 2018, pp. 923–927.
+[14] F. Bray, S. Tolomei, A. Cramariuc, C. Cadena, and M. Hutter,
+“Learning multi-agent local collision-avoidance for collaborative
+carrying tasks with coupled quadrupedal robots,” 2026. [Online].
+Available: https://arxiv.org/abs/2603.23278
+[15] N. Kumar and S. Coros, “An optimization framework for simulation
+and kinematic control of constrained collaborative mobile agents
+(ccma) system,” in 2019 IEEE/RSJ International Conference on In-
+telligent Robots and Systems (IROS), 2019, pp. 8215–8222.
+[16] P. Culbertson and M. Schwager, “Decentralized adaptive control for
+collaborative manipulation,” in 2018 IEEE International Conference
+on Robotics and Automation (ICRA), 2018, pp. 278–285.
+[17] Y. Ren, S. Sosnowski, and S. Hirche, “Fully distributed cooperation
+for networked uncertain mobile manipulators,” IEEE Transactions on
+Robotics, vol. 36, no. 4, pp. 984–1003, 2020.
+[18] L. Yan, T. Stouraitis, and S. Vijayakumar, “Decentralized ability-aware
+adaptive control for multi-robot collaborative manipulation,” IEEE
+Robotics and Automation Letters, vol. 6, no. 2, pp. 2311–2318, 2021.
+[19] B. Pandit, A. Gupta, M. S. Gadde, A. Johnson, A. K. Shrestha,
+H. Duan, J. Dao, and A. Fern, “Learning decentralized multi-biped
+control for payload transport,” 2024.
+[20] B. Pandit, A. K. Shrestha, and A. Fern, “Multi-quadruped cooperative
+object transport: Learning decentralized pinch-lift-move,” 2025.
+[21] R. LeRoy and J. Kolb, “Ippo learns the game, not the team: A study
+on generalization in heterogeneous agent teams,” 2026. [Online].
+Available: https://arxiv.org/abs/2512.08877
+[22] C. Yu, A. Velu, E. Vinitsky, J. Gao, Y. Wang, A. Bayen, and
+Y. Wu, “The surprising effectiveness of ppo in cooperative, multi-
+agent games,” 2022.
+[23] C. Amato, “An introduction to centralized training for decentralized
+execution in cooperative multi-agent reinforcement learning,” 2024.
+[Online]. Available: https://arxiv.org/abs/2409.03052
+[24] G. Chen, “A new framework for multi-agent reinforcement learning –
+centralized training and exploration with decentralized execution via
+policy distillation,” 2019.
+[25] J. Zhao, X. Hu, M. Yang, W. Zhou, J. Zhu, and H. Li, “CTDS: Central-
+ized teacher with decentralized student for multiagent reinforcement
+learning,” IEEE Transactions on Games, vol. 16, no. 1, pp. 140–150,
+2024.
+[26] J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov,
+“Proximal policy optimization algorithms,” 2017.
+[27] N. Rudin, D. Hoeller, P. Reist, and M. Hutter, “Learning to walk in
+minutes using massively parallel deep reinforcement learning,” 2022.
+[28] S. Ross, G. J. Gordon, and J. A. Bagnell, “A reduction of imitation
+learning and structured prediction to no-regret online learning,” in
+Proceedings of the Fourteenth International Conference on Artificial
+Intelligence and Statistics (AISTATS), ser. Proceedings of Machine
+Learning Research, vol. 15, 2011, pp. 627–635.
+[29] T. Miki, L. Wellhausen, R. Grandia, F. Jenelten, T. Homberger, and
+M. Hutter, “Elevation mapping for locomotion and navigation using
+gpu,” 2022.
+[30] M. Mittal, P. Roth, J. Tigue, A. Richard, O. Zhang, P. Du, A. Serrano-
+Mu˜noz, X. Yao, R. Zurbr¨ugg, N. Rudin et al., “Isaac lab: A gpu-
+accelerated simulation framework for multi-modal robot learning,”
+arXiv preprint arXiv:2511.04831, 2025.
+APPENDIX
+TABLE III: Summary of all parameters introduced in the paper.
+H ×Wt
+4 m × 6 m
+{l1,l2,l3,l4}
+{1.5,2.0,2.5,3.0} m
+H ×W s
+4 m × 4 m
+[dmin
+1
+,dmax
+1
+]
+[−0.25,0.25] m
+hres
+0.3 m
+[dmin
+2
+,dmax
+2
+]
+[−0.35,0.35] m
+αtanh
+0.8
+[dmin
+3
+,dmax
+3
+]
+[−0.30,0.30] m
+hlπt
+[128, 128, 128], ELU
+[dmin
+4
+,dmax
+4
+]
+[−0.50,0.50] m
+hlπs
+[128, 128, 128], ELU
+∆t
+0.05 s
+dsi
+0.0 m
+dwp
+0.5 m

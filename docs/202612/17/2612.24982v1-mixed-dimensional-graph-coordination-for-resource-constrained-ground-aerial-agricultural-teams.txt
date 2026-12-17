@@ -1,0 +1,2374 @@
+1
+Mixed-Dimensional Graph Coordination for
+Resource-Constrained Ground-Aerial Agricultural
+Teams
+Sajad Ahmadi and Javad Mohammadpour Velni
+Abstract—This paper presents a mixed-dimensional graph-
+based
+mission
+coordination
+framework
+for
+heterogeneous
+ground–aerial
+robot
+teams
+which
+performing
+energy-
+and
+payload-constrained agricultural field operations. First, The
+workspace is represented as a labeled metric graph and connector
+route nodes in a common planning state. Then, a centralized
+mission coordinator screens feasible service nodes using battery
+reserve and payload constraints as well as assigning graph
+partitions to active robots. It selects prioritized service targets,
+extracts graph prefixes along shortest paths, and interfaces these
+prefixes with ground and aerial graph corridor execution models.
+The framework also considers service dwell times, spray payload
+depletion and refill, battery discharge and charging, sortie limits,
+along with deterministic mode transitions among service, return,
+and charge states. Shortest paths are then passed to an agent-
+wise model predictive control (MPC) interface for the ground
+and aerial robots. The results demonstrate that the proposed
+framework can effectively coordinate heterogeneous agricultural
+robot teams while remaining suitable for mission-level planning
+in real time.
+Index Terms—Mixed-dimensional planning, graph-based mis-
+sion coordination, heterogeneous robots, multi-robot task alloca-
+tion, energy-aware planning, agricultural robotics.
+I. INTRODUCTION
+A
+GRICULTURAL robotics is moving from automating
+individual machines toward coordinated fleets of field
+robots that spray, scout, and treat crops over large farms [1]–
+[3]. Unmanned aerial vehicles are now an established part
+of this picture, both for crop monitoring [4]–[6] and, more
+recently, for chemical application with dedicated spraying
+drones [7], [8]. On real farms, crop protection tasks can
+be modeled as coverage over two-dimensional field regions,
+while transit between regions must respect fieldwork tracks,
+headland passes, farm access roads, and field entrances or
+gates [9], [10]. Therefore, a mission planner for such crop
+protection tasks has to coordinate two related decisions: how
+treatment effort should be allocated across crop regions, and
+how robots can move between crop blocks without losing
+track of battery energy, tank payload, timing, and return-to-
+base constraints.
+Coverage path planning addresses the first decision by
+examining how a vehicle or team visits a spatial domain
+under obstacles, sensing, and motion constraints [11]–[13].
+In agriculture, this literature has produced route planning
+Sajad Ahmadi and Javad Mohammadpour Velni are with the Dept. of
+Mechanical Engineering, Clemson University, Clemson, SC 29634, USA (e-
+mail: {sahmadi, javadm}@clemson.edu).
+methods for farm machines [14], [15]. Multi-robot coverage
+and coverage control methods further address workload parti-
+tioning and team coordination [16], [17]. These methods also
+include graph-based deployment of heterogeneous teams for
+precision agriculture [18], [19]. The second decision is more
+closely related to vehicle routing and field logistics planning.
+These methods determine how machines move among spatially
+separated tasks while accounting for travel costs, resource
+limits, and operational constraints [20]–[23]. However, these
+two bodies of work are less suited to missions that combine
+continuous coverage of crop blocks with travel along one-
+dimensional lane connectors. Also, if coverage and inter-block
+routing are modeled separately, then task assignment, route
+selection, and return feasibility can become inconsistent at the
+sampling instants when the coordinator makes decisions.
+Heterogeneous ground-aerial teams make this coupling
+more needed. Agricultural ground robots are usually slow
+but offer longer endurance and larger tank capacity, whereas
+spraying drones move faster and treat a wider footprint but
+are limited to short sorties by their battery capacity and
+payload. Existing work on heterogeneous teams, like truck-
+drone systems, and UAV-UGV cooperation shows the value
+of combining these vehicle classes [24]–[27], and cooperative
+ground-aerial systems have been studied for precision agricul-
+ture in particular [28]–[33]. For persistent spraying, however, a
+good target depends on more than proximity, because payload,
+charging, lane access, and safe return will limit ground and
+aerial robots differently.
+Existing task allocation, vehicle routing, UAV routing, and
+UAV energy models cover important parts of this setting,
+including capability-based assignment [34], [35], depot or
+recharging visits [36]–[38], payload-sensitive endurance in
+drone delivery [39], empirically grounded flight energy models
+[40]–[42], and energy-aware multi-UAV coverage mission
+planning [43]. What remains less developed is a unified
+mission coordination model that, at every decision instant,
+updates the treatment completed in each crop block together
+with each robot’s limitations. Such coordination is especially
+important when robots must alternate between treating two-
+dimensional crop regions and traveling along one-dimensional
+lane connections.
+To represent these coupled mission variables consistently,
+we model the farm as a labeled metric graph (Fig. 1). Crop
+blocks are represented by discretized nodes covering two-
+dimensional treatment regions, while lanes, headlands, and
+access routes are represented by nodes and edges along one-
+arXiv:2612.24982v1  [cs.RO]  15 Dec 2026
+
+
+2
+Fig. 1. Illustrative mission setting. Two-dimensional crop blocks (area nodes)
+and one-dimensional lanes and headlands (connector nodes) are combined
+in one labeled graph. The centralized mission coordinator assigns pending
+demand nodes to the ground robots r1-r4 and the aerial robots r5 and r6,
+and it sends each robot a graph-route prefix Ci(k) that its MPC tracks. A
+robot returns to its charger for charging and payload refill when the return
+condition is met, as r6 does here.
+dimensional travel corridors. Both are included in a single con-
+nected graph, and each node is labeled according to whether it
+belongs to a crop block or a travel lane. We use the term mixed-
+dimensional to describe this combination of two-dimensional
+treatment regions and one-dimensional transportation routes.
+Because treatment regions and travel routes share the same
+graph, the coordinator can consistently assign robots, track
+treatment, compute routes, and verify return feasibility.
+Contributions: The main contributions of this paper are as
+follows:
+1) A centralized graph-based mission coordinator for het-
+erogeneous ground–aerial teams. At each planning step,
+it removes infeasible treatment nodes, assigns the re-
+maining nodes to robots, retains or selects treatment
+targets, computes short graph routes, and passes them
+to the MPC tracking layer of each vehicle.
+2) A mixed-dimensional graph model that represents two-
+dimensional crop blocks and one-dimensional travel
+lanes in a single labeled graph. This model allows
+treatment progress, routing, payload, battery, charging,
+and return-to-base conditions to be updated consistently.
+3) It proves that the coordinator generates valid graph
+routes of bounded length, maintains the modeled energy
+needed for a safe return, and never loses completed
+treatment progress.
+Simulation and scalability studies are conducted to demon-
+strate the benefits of the proposed framework. In the detailed
+case with six robots, all 360 treatment nodes are completed by
+284 min on a graph with 1394 nodes, and all robots return to
+their chargers. All 132 scalability cases, including teams of up
+to 50 robots and 520 treatment nodes, also reach completion
+with high-level computation below 5 ms per planning step.
+Over 30 paired demand layouts, the proposed coordinator is
+faster than block-sweep and Voronoi coverage baselines on
+every tested mission except one, where it ties block sweep.
+The remainder of the paper provides the problem for-
+mulation and the model (Section II), the proposed energy-
+TABLE I
+PRINCIPAL NOTATION
+Symbol
+Meaning
+Units/domain
+W, L
+World and local graph frames
+frames
+sm
+Local-to-world scale
+m/unit
+Ω= Ω2 ∪Ω1
+Farm workspace: service regions and connec-
+tors
+subset of R2
+G = (V, E)
+Undirected weighted graph of Ω
+finite graph
+pL
+v , pW
+v
+Local/world coordinates of node v
+units, m
+ℓe, dG(u, v)
+Edge length and graph distance
+m, m
+νv
+Node label (region/connector)
+{1, 2}
+D, Dp(k)
+Demand and pending demand at sample k
+subsets of V
+wv
+Graph node weight
+dimensionless
+A = {1, . . . , N}
+Robot index set
+finite set
+τi
+Robot type (ground/aerial)
+{g, a}
+qi(k), pi(k)
+Synchronized node and world position
+node, m
+ci
+Charger node of robot i
+node in V
+mi(k)
+Status: serve, return, or charge
+{0, 1, 2}
+av(k), Vi(k)
+Owner of node v and active partition
+index, ⊂V
+zi(k), hi(k)
+Medoid and active service target
+nodes in V
+xv(k), χ(k)
+Node progress and completed demand fraction
+[0, 1]
+∆t, Ts
+High-level period and MPC sample time
+s, s
+Np, Ni(k)
+Max and active MPC horizons
+steps
+si, rsvc
+i
+Nominal graph speed and service radius
+m/s, m
+Bi, bi(k)
+Battery capacity and energy
+Wh
+¯ℓi, ℓi(k)
+Refill and remaining spray payload
+kg
+mspray
+v
+Spray mass per complete service
+kg
+ρiBi
+Required reserve energy
+Wh
+P svc
+i
+, P idle
+i
+Service and idle/return powers
+W
+P fly
+i
+Aerial flight power model
+W
+T ch
+i , ηch
+i , γi
+Charge time, efficiency, taper coefficient
+s, –, –
+Fi(k), Lpay
+i
+(k)
+Energy and payload feasible sets
+⊂V, D
+ˆ︁
+Ri(q), Ri(q)
+Planning and certified return cost-to-go
+Wh
+Gsvc
+i
+, Gret
+i
+Service and return energy per step
+Wh
+σi(k)
+Away-from-charger reserve margin
+Wh
+H(k)
+Instantaneous diagnostic cost
+weighted s2
+aware mission coordinator (Section III), analysis (Section IV),
+simulation studies and results (Section V), and concluding
+remarks (Section VI).
+II. PROBLEM FORMULATION AND SYSTEM MODEL
+In this section, we define the farm graph, service state,
+execution interface, and energy reserve quantities used by the
+coordinator. Table I summarizes the principal notation.
+A. Mixed-Dimensional Graph
+The physical farm workspace is modeled as a union of two-
+dimensional service regions and one-dimensional connector
+routes,
+Ω=
+(︄n2
+⋃︂
+r=1
+Ω2,r
+)︄
+∪
+(︄n1
+⋃︂
+ℓ=1
+Ω1,ℓ
+)︄
+,
+where Ω2,r ⊂R2 is a polygonal service region and Ω1,ℓis a
+connector segment or polyline. The graph is generated in a lo-
+cal frame L and scaled to the world frame W by pW
+v = smpL
+v ,
+where pL
+v and pW
+v
+are the local and world coordinates of node
+v, and sm > 0 is the metric scale factor. The discretization
+yields an undirected graph G = (V, E), whose nodes are
+labeled by νv = 1 for every service region nodes and νv = 2
+for connector nodes. For an edge e = (u, v) ∈E, the local
+and metric lengths are
+ℓL
+e = ∥pL
+u −pL
+v ∥2,
+ℓe = smℓL
+e .
+
+
+3
+The graph distance used by assignment, energy screening, and
+graph corridor commands is
+dG(u, v) = min
+Γ:u⇝v
+∑︂
+e∈Γ
+ℓe,
+where Γ is for any path from u to v on G. The distance table
+is then computed using Dijkstra’s algorithm [44] to determine
+the shortest paths between all pairs of nodes.
+The demand set D ⊂V contains the nodes that require
+dwell time for the service. Static graph weights are assigned
+by
+wv =
+⎧
+⎪
+⎨
+⎪
+⎩
+wdem,
+v ∈D,
+warea,
+v /∈D and νv = 1,
+wconn,
+νv = 2,
+where wdem > 0 and warea, wconn ≥0 are design parameters.
+Only nodes in D contribute to completion, and only pending
+nodes receive service credit.
+B. Mission State and Service Progress
+Robot i ∈A = {1, . . . , N} has type τi ∈{g, a}, synchro-
+nized node qi(k) ∈V, world position pi(k), battery energy
+bi(k), remaining spray payload ℓi(k), and status mi(k) ∈
+{0, 1, 2}, where 0 = serve, 1 = return, and 2 = charge.
+Mode changes are triggered by sortie time limits, pay-
+load availability, low battery state of charge, and recharge
+completion, as well as mission completion. Service progress
+xv(k) ∈[0, 1] is stored for every graph node, while completion
+is evaluated only over D as
+χ(k) =
+1
+|D|
+∑︂
+v∈D
+1{xv(k) ≥1 −εx},
+(1a)
+Dp(k) = {v ∈D : xv(k) < 1 −εx},
+(1b)
+where χ(k) is the fraction of demand nodes whose service
+is complete, and Dp(k) ⊆D is the set of pending demand
+nodes that have not yet reached the completion threshold. The
+parameter εx ∈(0, 1) is a numerical completion tolerance.
+Service reachability uses a metric that depends on the robot
+type as
+dsvc
+i
+(k, v) =
+{︄
+dG(qi(k), v),
+τi = g,
+∥πxy(pi(k)) −pW
+v ∥2,
+τi = a,
+(2)
+where πxy maps the aerial vehicle position onto the ground
+plane. Therefore, service depends only on the horizontal
+distance to a node. A pending node is reachable for service
+when
+dsvc
+i
+(k, v) ≤rsvc
+i
+.
+In this experiment, aerial vehicles are also assigned and routed
+on graph corridors. The Euclidean aerial footprint in (2) is used
+only to decide whether a demand node can be serviced from
+the reached graph corridor position.
+At the service update instant after the motion, define
+Ri(k) = {v ∈Dp(k) : mi(k) = 0, dsvc
+i
+(k, v) ≤rsvc
+i
+}.
+(3)
+If the retained target hi(k) lies in Ri(k), robot i continues
+servicing that target. Otherwise, it selects
+vsvc
+i
+(k) = arg min
+v∈Ri(k)
+dsvc
+i
+(k, v),
+(4)
+with ties broken deterministically in lexicographic order. Also,
+if Ri(k) = ∅, then vsvc
+i
+(k) = ∅. For each demand node,
+Iv(k) = {i ∈A : vsvc
+i
+(k) = v},
+(5)
+if Iv(k) is nonempty, one service event is credited to a
+single robot i⋆
+v(k) using the same target retention rule, with
+remaining ties broken by robot index.
+The credited service time during sample k is τ svc
+i
+(k) =
+max {0, ∆t −min (∆t, tarr
+i (k))} , where tarr
+i (k) is the first
+substep arrival time to the synchronized endpoint within the
+node tolerance radius. For a credited demand node, the planned
+progress increment is
+∆xplan
+i⋆v
+(k) = min
+{︄
+1 −xv(k),
+τ svc
+i⋆v (k)
+max(δi⋆v, ∆t)
+}︄
+,
+(6)
+where δi is the service dwell time for robot i. The spray mass
+required for one complete service of demand node v is
+mspray
+v
+= ρℓaapp
+Av
+104 ,
+where ρℓis liquid density, aapp is the application rate in
+L/ha, and Av is the patch area in m2. The factor 104 converts
+hectares to square meters. The progress increment limited by
+available payload is
+∆xi⋆v(k) = min
+{︃
+∆xplan
+i⋆v
+(k), ℓi⋆v(k)
+mspray
+v
+}︃
+,
+(7)
+and the state update is
+xv(k + 1) = min{1, xv(k) + ∆xi⋆v(k)},
+ℓi⋆v(k + 1) = max{0, ℓi⋆v(k) −mspray
+v
+∆xi⋆v(k)}.
+(8)
+Payload is refilled to ¯ℓi when robot i charges at its charger.
+C. MPC Execution Interface
+At every high-level sample, each moving robot receives a
+graph corridor path prefix in world coordinates
+Ci(k) = (ci,0, ci,1, . . . , ci,Mi),
+ci,0 = pi(k),
+(9)
+with polyline arclength |Ci|. The MPC sample time is Ts, and
+the prediction horizon is
+Ni(k) = min
+{︃
+Np,
+⌈︃∆t
+Ts
+⌉︃}︃
+,
+(10)
+where Np is the maximum prediction horizon. The position
+reference is sampled along the graph corridor at nominal graph
+speed si, defined as
+pref
+i,j = Ci(min{jsiTs, |Ci|}) ,
+j = 1, . . . , Ni,
+(11)
+where Ci(σ) denotes the point at arclength σ from ci,0. For
+ground robots, pref
+i,j is this planar graph corridor point. For
+aerial robots, pref
+i,j denotes the three-dimensional reference
+obtained by augmenting the planar graph corridor sample
+
+
+4
+with the altitude reference generated by (20), so pref
+i,j
+=
+[(pref
+xy,i,j)T pref
+z,i,j]T ∈R3.
+The MPC decision variables for robot i are the predicted
+control sequence ui = (ui,0, . . . , ui,Ni−1) and the associated
+state sequence xi = (xi,0, . . . , xi,Ni). In compact form, the
+agent-wise MPC problem is
+min
+xi,ui
+Ji(xi, ui; pref
+i )
+(12a)
+s.t.
+xi,0 = ˆxi(k)
+(12b)
+xi,j+1 = fτi(xi,j, ui,j, Ts),
+j = 0, . . . , Ni −1
+(12c)
+gτi(xi,j, ui,j, ui,j−1) ≤0,
+j = 0, . . . , Ni −1
+(12d)
+ui,−1 = ui(k−),
+(12e)
+where ui(k−) is the last control applied before the current
+high-level solve. At the initialization, ui,−1 is set to zero. For
+ground vehicles, this gives ug
+i,−1 = [vi,−1 ωi,−1]T , and for
+aerial vehicles it gives the previous acceleration ai,−1.
+The MPC layer runs separately for each agent. It tracks
+the graph corridor reference and does not optimize service
+assignment, target selection, charging, or multi-robot collision
+avoidance. The following two models specify fτi, gτi, and Ji
+for the two vehicle classes.
+For the ground robots, τi = g. Therefore, the functions in
+(12) are fτi = fg, gτi = gg, and Ji = Jg
+i . The ground robot
+state and input are
+xg
+i,j =
+[︁px,i,j
+py,i,j
+θi,j
+]︁T ,
+ug
+i,j =
+[︁vi,j
+ωi,j
+]︁T .
+(13)
+The ground robot transition map fg is given by midpoint
+unicycle discretization
+xg
+i,j+1 = fg
+(︁
+xg
+i,j, ug
+i,j, Ts
+)︁
+≜
+⎡
+⎢⎣
+px,i,j + Tsvi,j cos
+(︁
+θi,j + 1
+2ωi,jTs
+)︁
+py,i,j + Tsvi,j sin
+(︁
+θi,j + 1
+2ωi,jTs
+)︁
+wrap[−π,π] (θi,j + ωi,jTs)
+⎤
+⎥⎦.
+(14)
+The ground robot constraint map gg collects the bounds on
+speed, yaw rate, and input rate as
+gg
+(︁
+xg
+i,j, ug
+i,j, ug
+i,j−1
+)︁
+≜
+⎡
+⎢⎢⎢⎢⎢⎢⎢⎢⎢⎢⎣
+−vi,j
+vi,j −vmax
+g
+ωi,j −ωmax
+g
+−ωi,j −ωmax
+g
+vi,j −vi,j−1 −amax
+g
+Ts
+−vi,j + vi,j−1 −amax
+g
+Ts
+ωi,j −ωi,j−1 −αmax
+g
+Ts
+−ωi,j + ωi,j−1 −αmax
+g
+Ts
+⎤
+⎥⎥⎥⎥⎥⎥⎥⎥⎥⎥⎦
+≤0.
+(15)
+The state argument is retained to match the common constraint
+map interface in (12), although the ground constraints depend
+only on the current and previous inputs.
+The ground MPC objective Ji = Jg
+i is
+Jg
+i = Jg
+p,i + Jg
+u,i + Jg
+∆u,i,
+(16a)
+Jg
+p,i = qp,g
+Ni
+∑︂
+j=1⃦⃦
+pi,j −pref
+i,j⃦⃦
+2
+2 +qf,g⃦⃦pi,Ni −pref
+i,Ni⃦⃦
+2
+2 , (16b)
+Jg
+u,i = ru,g
+Ni−1
+∑︂
+j=0⃦⃦⃦⃦
+[︃vi,j
+Liωi,j
+]︃⃦⃦⃦⃦2
+2
+,
+(16c)
+Jg
+∆u,i = r∆u,g
+Ni−1
+∑︂
+j=0⃦⃦⃦⃦
+[︃
+vi,j −vi,j−1
+Li (ωi,j −ωi,j−1)
+]︃⃦⃦⃦⃦2
+2
+.
+(16d)
+Here, qp,g, qf,g, ru,g, and r∆u,g are nonnegative weights, and
+Li is the scaling parameter.
+For an aerial robot, τi = a. Therefore, the functions in (12)
+are fτi = fa, gτi = ga, and Ji = Ja
+i . The aerial robot state
+and input are
+xa
+i,j =
+[︁px,i,j
+py,i,j
+pz,i,j
+vx,i,j
+vy,i,j
+vz,i,j
+]︁T ,
+ua
+i,j =
+[︁ax,i,j
+ay,i,j
+az,i,j
+]︁T .
+(17)
+Define
+pi,j =
+[︁px,i,j
+py,i,j
+pz,i,j
+]︁T ,
+vi,j =
+[︁
+vx,i,j
+vy,i,j
+vz,i,j
+]︁T ,
+ai,j =
+[︁ax,i,j
+ay,i,j
+az,i,j
+]︁T .
+(18)
+The aerial robot transition map fa is the discrete double
+integrator,
+xa
+i,j+1 = fτi
+(︁
+xa
+i,j, ua
+i,j, Ts
+)︁
+= fa
+(︁
+xa
+i,j, ua
+i,j, Ts
+)︁
+≜
+[︄
+pi,j + Tsvi,j + 1
+2T 2
+s ai,j
+vi,j + Tsai,j
+]︄
+.
+(19)
+The altitude reference is generated using the smooth tran-
+sition polynomial
+β(λ) = λ2(3 −2λ),
+λ ∈[0, 1],
+(20)
+which transitions from ground altitude to cruise altitude over
+the specified takeoff transition time, and from cruise altitude
+to ground altitude during landing.
+Define the horizontal velocity and acceleration vectors as
+vxy,i,j =
+[︁vx,i,j
+vy,i,j
+]︁T ,
+axy,i,j =
+[︁ax,i,j
+ay,i,j
+]︁T .
+(21)
+The aerial robot constraint map ga collects the horizontal
+and vertical velocity and acceleration bounds as
+ga
+(︁
+xa
+i,j, ua
+i,j, ua
+i,j−1
+)︁
+≜
+⎡
+⎢⎢⎢⎢⎢⎢⎣
+∥vxy,i,j∥2 −vmax
+xy,a
+vz,i,j −vmax
+z,a
+−vz,i,j −vmax
+z,a
+∥axy,i,j∥2 −amax
+xy,a
+az,i,j −amax
+z,a
+−az,i,j −amax
+z,a
+⎤
+⎥⎥⎥⎥⎥⎥⎦
+≤0.
+(22)
+The aerial MPC objective Ji = Ja
+i is
+Ja
+i = Ja
+p,i + Ja
+u,i + Ja
+∆u,i + Ja
+v,i,
+(23a)
+Ja
+p,i = qp,a
+Ni
+∑︂
+j=1⃦⃦
+pi,j −pref
+i,j⃦⃦
+2
+2 +qf,a⃦⃦pi,Ni −pref
+i,Ni⃦⃦
+2
+2 , (23b)
+
+
+5
+Ja
+u,i = ru,a
+Ni−1
+∑︂
+j=0
+∥ai,j∥2
+2,
+(23c)
+Ja
+∆u,i = r∆u,a
+Ni−1
+∑︂
+j=0
+∥∆ai,j∥2
+2,
+(23d)
+Ja
+v,i = qv,a
+Ni
+∑︂
+j=1
+∥vxy,i,j∥2
+2,
+(23e)
+where ∆ai,j = ai,j −ai,j−1 for j = 0, . . . , Ni −1, with ai,−1
+defined by (12e). The horizontal speed penalty is a regularizer
+in the planning level and not an aerodynamic drag model.
+The receding horizon interpretation is as follows. At sample
+k, the high-level mission coordinator generates Ci(k), the MPC
+problem (12) is attempted over Ni substeps, and the resulting
+interval trajectory is used to update the synchronized graph
+node and service state.
+D. Battery and Return Reserve Models
+We model the battery accurately enough for route, mission,
+and charging planning, but not for detailed battery or vehicle
+physics analysis. For a ground vehicle, the interval energy is
+Eg
+i (k) = µidi(k) + P idle
+i
+∆t −τ svc
+i
+(k)
+3600
++ P svc
+i
+τ svc
+i
+(k)
+3600 , (24)
+where di(k) is the executed metric distance in sample k and
+µi is the ground motion energy coefficient. Aerial vehicles use
+P fly
+i (vxy, vz) = P hover
+i
++ κd,i∥vxy∥2
+2 + κc,i max(vz, 0), (25)
+with a hover power that depends on the current payload,
+P hover
+i
+= P hover,ref
+i
+(︄
+mbody
+i
++ mpayload
+i
+mref
+i
+)︄3/2
+.
+(26)
+Here mpayload
+i
+is the aerial payload mass at the beginning
+of the high-level interval. With reconstructed MPC substep
+velocities, the aerial interval energy is
+Ea
+i (k) =
+Ni
+∑︂
+j=1
+P fly
+i (vxy,i,j, vz,i,j)
+∆t
+3600Ni
++ P svc
+i
+τ svc
+i
+(k)
+3600 .
+(27)
+For service and return modes,
+bi(k + 1) = max{0, bi(k) −Ei(k)},
+(28)
+where Ei(k) = Eg
+i (k) for τi = g and Ei(k) = Ea
+i (k) for
+τi = a. In charge mode,
+bi(k + 1) = min{Bi, bi(k) + Bi
+T ch
+i
+ηch
+i
+× max
+(︃
+ηmin
+i
+, 1 −γi
+bi(k)
+Bi
+)︃
+∆t}.
+(29)
+where T ch
+i
+is the nominal full charge time, ηch
+i
+is charge
+efficiency, γi controls charge taper, and ηmin
+i
+> 0 enforces
+a minimum taper factor.
+Return screening uses planning energy estimates. Let
+ttrav
+i
+(q, v) = di(q, v)
+si
+,
+where di is the planning distance used by robot i. For ground
+vehicles, the outbound and return planning energies are
+Eout
+i
+(q, v) = µidi(q, v) + P idle
+i
+ttrav
+i
+(q, v)
+3600
+.
+(30a)
+Eret
+i
+(q, ci) = µidi(q, ci) + P idle
+i
+ttrav
+i
+(q, ci)
+3600
+.
+(30b)
+For aerial vehicles, the screening model uses the nominal
+flight power at the graph speed. In this planning formula,
+P fly
+i (si, 0) denotes P fly
+i (vxy, 0) for any horizontal velocity
+vector satisfying ∥vxy∥2 = si. Also, the direction does not
+affect the results because (25) depends on vxy only through
+its norm:
+Eout
+i
+(q, v) = P fly
+i (si, 0)ttrav
+i
+(q, v)
+3600
+.
+(31a)
+Eret
+i
+(q, ci) = P fly
+i (si, 0)ttrav
+i
+(q, ci)
+3600
+.
+(31b)
+For a formal return reserve certificate, the return function
+must upper bound the return cost of each step as realized by
+the simulator. Let Uret
+i
+(q) be the graph nodes reachable by
+one admissible return prefix toward ci within si∆t, excluding
+successors that make no progress when q̸ = ci and let
+Gret
+i (q, u) be the discharge for that prefix. A sufficient certified
+return function is then given by the Bellman recursion:
+Ri(q) =
+⎧
+⎪
+⎪
+⎪
+⎨
+⎪
+⎪
+⎪
+⎩
+0,
+q = ci,
+min
+u∈Uret
+i
+(q)
+(︁
+Gret
+i (q, u) + Ri(u)
+)︁
+,
+q̸=ci,
+Uret
+i
+(q)̸=∅,
+∞,
+q̸=ci,
+Uret
+i
+(q)=∅.
+(32)
+III. PROPOSED ENERGY-AWARE MISSION COORDINATOR
+The coordinator runs once per high-level sample. It is
+centralized and deterministic. It evaluates return reserve and
+payload conditions, assigns graph nodes to feasible active
+robots, computes medoid and prioritized service targets, ex-
+tracts path prefixes that are admissible on the graph, invokes
+the agent-wise MPC execution interface and updates service,
+payload, battery, and mode states.
+Let A0(k) = {i ∈A : mi(k) = 0} be the set of robots in
+service mode. For active robot i and graph node v, define the
+travel time score, that depend on the robot type, as
+Tiv(k) = di(qi(k), v)
+siηi(v)
+,
+(33)
+where di is the planning distance metric, si is the nominal
+graph speed, and ηi(v) is an efficiency factor that depends on
+the node label
+ηi(v) =
+{︄
+ηarea
+τi
+,
+νv = 1,
+ηconn
+τi
+,
+νv = 2.
+(34)
+A graph node is energy feasible for active service robot i
+if moving from the current node to that node, retaining one
+
+
+6
+service allowance, and returning to the charger leaves the
+required reserve:
+Fi(k) = {v ∈V :Eout
+i
+(qi(k), v) + Eret
+i
+(v, ci)
++ Esvc
+i
+(∆t) + ρiBi ≤bi(k)}.
+(35)
+Here, the service allowance Esvc
+i
+(∆t) is the energy of one
+sample of service without motion, that is, P svc
+i
+∆t/3600 for a
+ground robot by (24) and (P fly
+i (0, 0) + P svc
+i
+)∆t/3600 for an
+aerial robot by (27). Payload feasibility for demand nodes is
+Lpay
+i
+(k) = {v ∈D :ℓi(k) + εℓ
+≥min((1 −xv(k))mspray
+v
+, mspray
+v
+)}.
+(36)
+An empty payload prevents new service assignments but does
+not prevent connector motion or return-to-charger motion.
+The screened assignment score is
+˜︁Tiv(k) =
+⎧
+⎪
+⎨
+⎪
+⎩
+Tiv(k),
+mi(k) = 0, v ∈Fi(k),
+v /∈D or v ∈Lpay
+i
+(k),
+∞,
+otherwise,
+(37)
+and the owner of node v is
+av(k) =
+{︄
+arg mini∈A ˜︁Tiv(k),
+mini∈A ˜︁Tiv(k) < ∞,
+0,
+mini∈A ˜︁Tiv(k) = ∞.
+(38)
+The active partition of robot i is Vi(k) = {v ∈V : av(k) = i}.
+Nodes with av(k) = 0 are unassigned at the current sample.
+For each nonempty active partition, the graph medoid target
+is
+zi(k) = arg min
+z∈Vi(k)
+∑︂
+v∈Vi(k)
+wv
+(︃di(z, v)
+siηi(v)
+)︃2
+.
+(39)
+A prioritization layer then retains an unfinished target when
+possible. Robots are processed in increasing index order, and
+a pending demand node is claimed at sample k once an earlier
+robot in this order retains it or selects it as its service target;
+otherwise, it is unclaimed. A robot that retains no target selects
+hi(k) = arg min
+v∈Dcand
+i
+(k)
+di(qi(k), v)
+wv
+(40)
+from a candidate set Dcand
+i
+(k). Let Down
+i
+(k) = {v ∈Vi(k) ∩
+Dp(k) : v is unclaimed} denote the unclaimed pending nodes
+assigned to robot i. If Down
+i
+(k)̸ = ∅, then Dcand
+i
+(k) =
+Down
+i
+(k). Because (38) gives each node to the robot that can
+reach it first, a fast robot can own more nodes than it can
+serve soon, while a slower robot runs out of assigned work.
+If Down
+i
+(k) = ∅, the candidate set therefore contains every
+unclaimed pending node that passes the feasibility tests,
+Dcand
+i
+(k) = {v ∈Dp(k)∩Fi(k)∩Lpay
+i
+(k) : v is unclaimed}.
+(41)
+This work-conserving fallback changes the target selection but
+not the assignment (38), and its candidates remain subject to
+the energy test (35). The graph target gi(k) of a robot in
+service mode is its retained target, if any, and otherwise hi(k);
+if neither exists, gi(k) = zi(k). A robot in return mode uses
+gi(k) = ci.
+The diagnostic cost plotted in the simulations is
+Hsvc(k) =
+∑︂
+i∈A0(k)
+∑︂
+v∈Vi(k)
+wv
+(︃di(qi(k), v)
+siηi(v)
+)︃2
+,
+(42a)
+Hret(k) =
+∑︂
+i:mi(k)=1
+(︃di(qi(k), ci)
+si
+)︃2
+,
+(42b)
+H(k) = Hsvc(k) + Hret(k).
+(42c)
+Charging robots contribute no diagnostic cost. Since H(k)
+in (42c) only reflects the current service assignment and
+return costs defined in (42a) and (42b), respectively, it can
+decrease when feasible partitions become empty or robots
+enter charging mode, even if unfinished demand remains.
+Moreover, H(k) is not guaranteed to decrease monotonically
+and may approach zero before mission completion, as illus-
+trated in Fig. 4. Therefore, it is used only as an instantaneous
+diagnostic rather than a Lyapunov function or a convergence
+measure. Mission completion is evaluated separately using the
+completed demand fraction χ(k) defined in (1a).
+Algorithm 1 Centralized high-level receding-horizon mission
+coordinator.
+Input: Graph G, distance table, demand set D, chargers {ci},
+robot parameters, and horizon K.
+Output: Robot, service, battery, payload, mode, and diagnos-
+tic histories.
+1: Initialize qi(0) = ci, pi(0) = pW
+ci , bi(0) = Bi, ℓi(0) = ¯ℓi,
+mi(0) = 0, hi(0) = 0, and xv(0) = 0.
+2: for k = 0, . . . , K −1 do
+3:
+Apply the return condition (43), the sortie time limit,
+and the payload-feasibility test (36); set triggered robots
+to return mode.
+4:
+Compute ˜︁Tiv(k) and av(k) using (37)-(38).
+5:
+Set Vi(k) = {v ∈V : av(k) = i}; compute zi(k) and
+hi(k) using (39)-(41), and compute H(k) using (42).
+6:
+Leave nodes with av(k) = 0 in (38) unassigned until a
+later sample.
+7:
+For each serve or return robot, choose target gi(k) and
+extract a graph prefix of whole edges along a shortest
+path according to (44); hold if no admissible progress
+edge fits.
+8:
+Solve the
+agent-wise MPC problem (12) using the dynamics,
+constraints, and objective function corresponding to
+robot type τi.
+9:
+Enforce the graph corridor; resolve service ties and
+update service and payload using (5)-(8).
+10:
+Update the battery (28), and synchronize the robot
+position and graph node states.
+11:
+Apply status changes after motion; update charging
+according to (29). Charging robots refill payload and
+re-enter service only after full charge.
+12:
+Store the state snapshot at t = (k + 1)∆t.
+13: end for
+Robots in service mode are commanded to return when
+bi(k) ≤ˆ︁Ri(qi(k)) + ρiBi,
+(43)
+
+
+7
+Mission state
+, (1)
+Shared map
+and state
+, 
+, Table I
+Mission coordinator (Alg. 1)
+Return screening
+(43)
+Feasible sets
+(35)–(37)
+Assignment
+(38)
+Medoid, target
+(39)–(41)
+Path prefix
+(44)
+Agent-wise MPC (12)
+Reference (10)–(11)
+Ground
+(13)–(16)
+Aerial
+(17)–(23)
+State update
+Service, payload
+(5)–(8)
+Battery
+(24)–(29)
+Mode
+transition
+Fig. 2.
+Centralized mixed-dimensional mission coordination stack. The
+schematic abbreviates the service and assignment equations.
+when their sortie timer expires, or when they lack sufficient
+payload for a new service node while away from the charger.
+Here, ˆ︁Ri(q) = Eret
+i
+(q, ci) is the planning return energy of
+(30b) or (31b), whereas the certified return function Ri in
+(32) is used in the analysis of Section IV.
+A. Path Prefix Extraction and Architecture
+The high-level target is then converted into a graph prefix
+made of whole edges, using the table of shortest paths. From
+node q towards target g = gi(k), a neighbor u is accepted
+when it lies on a stored shortest path,
+ℓL(q, u) + dL
+G(u, g) = dL
+G(q, g),
+(44)
+within tolerance εsp and when the edge fits within the re-
+maining local budget LL = si∆t/sm. If the next edge on the
+shortest path exceeds the remaining budget, the robot may hold
+even though partial progress along that physical edge would
+be possible. The resulting prefix is admissible on the graph
+and has metric length no larger than si∆t.
+Fig. 2 summarizes the centralized stack. The shared mission
+state contains the mixed-dimensional graph, graph distances,
+robot nodes, world poses, battery states, payload states, service
+progress, active targets, and status labels.
+IV. ANALYSIS
+Let Gsvc
+i
+(q, u) and Gret
+i (q, u) denote the exact watt hours
+removed by the simulator when robot i execute a service or
+return prefix over one sample from graph node q to graph node
+u.
+Assumption 1 (Sampled return reserve condition at each
+step): For every sample in which the robot returns to its
+charger, the coordinator selects a prefix ending at the node
+u = qi(k + 1) that satisfies
+Ri(qi(k)) ≥Gret
+i (qi(k), u) + Ri(u).
+(45)
+For every accepted service prefix ending at node u, the
+feasibility test implies
+bi(k) ≥Gsvc
+i
+(qi(k), u) + Ri(u) + ρiBi.
+(46)
+The battery update removes the same cost Gsvc
+i
+or Gret
+i
+used in
+these inequalities, and charging never decreases bi. If a prefix
+of whole edges would produce no progress away from the
+charger, the command is either rejected for certified operation
+or Ri includes enough hold slack for (45) to remain true.
+Theorem 1 (Positive invariance of modeled return reserve
+safety): Define the reserve safe set for returning to the charger
+as
+X safe
+i
+= {(q, b) : q = ci} ∪{(q, b) : b ≥Ri(q) + ρiBi}, (47)
+where Ri(q) is the conservative sampled return energy from
+node q to charger ci. Also, if Assumption 1 holds and
+(qi(0), bi(0)) ∈X safe
+i
+, then (qi(k), bi(k)) ∈X safe
+i
+for all k.
+Proof: If qi(k) = ci and the robot is stopped or charged,
+the next state remains in X safe
+i
+by definition and because
+charging does not decrease bi. If the robot executes an accepted
+service prefix to u = qi(k + 1), Assumption 1 gives (46).
+After the battery update removes Gsvc
+i
+(qi(k), u), the remain-
+ing battery satisfies bi(k + 1) ≥Ri(qi(k + 1)) + ρiBi. If the
+robot executes a return prefix to u = qi(k + 1), (45) and the
+battery update give
+bi(k + 1) −Ri(qi(k + 1)) −ρiBi
+≥bi(k) −Ri(qi(k)) −ρiBi ≥0.
+Therefore, every admissible service and return step preserves
+membership in X safe
+i
+. Finally, induction over k proves positive
+invariance.
+The union with {q = ci} in (47) is intentional. A robot can
+be safe while charging even if its raw battery fraction is below
+the reserve threshold for beginning a new sortie. Thus reserve
+safety away from the charger is a return energy certificate
+rather than a threshold on the raw state of charge. The margin
+for the empirical validation is σi(k) = bi(k) −Ri(qi(k)) −
+ρiBi, for all of samples with qi(k)̸ = ci.
+Assumption 2: All graph edges have positive local length,
+and the stored distance table equals the graph distance in
+local graph units. The path prefix function is called with finite
+start and target nodes and a nonnegative local distance budget.
+When a numerical tolerance εsp is used in (44), an accepted
+neighbor must also pass a strict descent test
+dL
+G(u, g) ≤dL
+G(q, g) −εdec
+(48)
+for some εdec > 0, or the prefix routine must reject revisits
+with an explicit visited set.
+Theorem 2 (Termination and graph admissibility of prefix
+extraction): Under Assumption 2, the prefix extraction routine
+terminates after finitely many neighbor expansions. If it returns
+a nontrivial path Γ = (v0, v1, . . . , vm), then every consecutive
+pair (vj, vj+1) is an edge of G, the local length satisfies
+m−1
+∑︂
+j=0
+ℓL(vj, vj+1) ≤LL,
+(49)
+and each accepted edge lies on a stored shortest path to the
+target whenever the target is reachable. Consequently, the low-
+level execution layer get a prefix that is admissible on the
+graph whose metric length is no larger than smLL = si∆t. If
+no neighbor on a shortest path satisfies the tolerance test and
+fits within the remaining budget, the routine returns the current
+prefix, and the robot may not advance during that high-level
+sample.
+Proof: The routine returns the current prefix immediately
+if the robot has reached the target, if no movement budget
+
+
+8
+remain, or if the target cannot be reached from the current
+node. Otherwise, the finite neighbor set is enumerated. For
+any accepted neighbor on a shortest path, the exact equality
+case gives
+dL
+G(vj+1, g) = dL
+G(vj, g) −ℓL(vj, vj+1) < dL
+G(vj, g).
+With a numerical tolerance, Assumption 2 enforces the same
+conclusion through (48) or prevents cycles through a visited
+set. Therefore, the stored distance to the target strictly de-
+creases after each accepted expansion, or no node can be
+revisited. Since the prefix routine checks whether each edge fit
+within the remaining budget before accepting it, all accepted
+edges satisfy (49). A finite graph cannot contain infinitely
+many accepted expansions that strictly decrease the distance,
+and each appended node is selected from the current node’s
+neighbor list. Multiplication of (49) by sm gives the metric
+prefix bound used by the graph corridor command.
+Proposition 1 (Monotone service progress): For every de-
+mand node v and every k, xv(k+1) ≥xv(k). Therefore, χ(k)
+is nondecreasing and Dp(k + 1) ⊆Dp(k).
+Proof: Since xv(k) ≤1 and τ svc
+i
+(k) ≥0, the planned
+increment (6) is nonnegative. Because (8) and the refill keep
+the payload nonnegative, the increment (7) limited by the
+payload is also nonnegative. Consequently, (8) gives xv(k +
+1) = min{1, xv(k) + ∆xi⋆v(k)} ≥xv(k) for a credited
+node, and a node that is not credited keeps its progress. No
+other update changes xv. Each indicator in (1a) is therefore
+nondecreasing, which gives both claims.
+This property does not imply finite completion, which still
+requires repeated feasible visitation of the pending demand
+nodes.
+V. SIMULATION RESULTS AND SCALABILITY ANALYSIS
+A. Environment, Team, and Parameters
+The detailed case uses four Husky-style ground robots and
+two DJI T50-style aerial robots on a graph with 1,394 nodes
+and 360 demand nodes. The simulation stores 301 high-
+levelsnapshots from 0 to 300 min. The mission coordinator
+is updated every 60 s, and the MPC of each agent uses a 5 s
+sampling time with a maximum horizon of 12 steps.
+The charger coordinates, which are also the initial and final
+stored positions, are
+pW
+c1 = (−87.5, −72.5),
+pW
+c2 = (−37.5, −72.5),
+pW
+c3 = (37.5, −72.5),
+pW
+c4 = (87.5, −72.5),
+pW
+c5 = (−50.0, 52.5),
+pW
+c6 = (50.0, 52.5),
+in meters. Table II lists the graph, mission, vehicle, and MPC
+parameters; a value centered across the ground and aerial
+columns applies to both vehicle types. The ground values are
+at the scale of a Husky-class outdoor UGV [45]; the aerial
+battery’s capacity follows the DJI Agras T50 intelligent flight
+battery scale [46]. The spray application rate is representative
+of UAV herbicide application studies [8]. The simulations were
+conducted in MATLAB R2026a on a MacBook Pro with an
+Apple M4 Pro processor. The code that reproduces every table
+and figure is available from the authors upon request.
+TABLE II
+SIMULATION PARAMETERS IN THE DETAILED RUN
+Quantity
+Symbol
+Ground
+Aerial
+Graph, service, and mission
+Graph nodes / edges
+|V|, |E|
+1394 / 4376
+Area / connector nodes
+νv = 1, 2
+1198 / 196
+Regions / connector routes
+n2, n1
+9 / 16
+World field extent
+–
+approx. 800 × 750 m
+Local-to-world scale
+sm
+50 m/unit
+Demand nodes
+|D|
+360
+High-level samples; period
+K, ∆t
+300; 60 s
+Graph weights
+warea, wconn, wdem
+1, 0.75, 7
+Liquid density; application rate
+ρℓ, aapp
+1.0 kg/L; 100 L/ha
+Patch area; spray mass
+Av, mspray
+v
+156.25 m2; 1.5625 kg
+Vehicle, energy, payload, and assignment
+Nominal graph speed
+si
+1.0 m/s
+6.0 m/s
+Battery capacity
+Bi
+1024 Wh
+1567 Wh
+Reserve fraction
+ρi
+0.15
+0.25
+Motion energy coeff.
+µi
+0.08 Wh/m
+–
+Idle / return power
+P idle
+i
+60 W
+–
+Service power
+P svc
+i
+80 W
+2500 W
+Service dwell time
+δi
+90 s
+60 s
+Service radius
+rsvc
+i
+20 m
+35 m
+Initial/refill payload
+¯ℓi
+40 kg
+10 kg
+Full charge time
+T ch
+i
+10800 s
+720 s
+Charge efficiency
+ηch
+i
+0.92
+0.88
+Charge taper coefficient
+γi
+0.25
+0.55
+Minimum charge taper factor
+ηmin
+i
+0.1
+Maximum sortie time
+T sortie
+i
+240 min
+20 min
+Area efficiency factor
+ηarea
+τi
+0.9
+1.25
+Connector efficiency factor
+ηconn
+τi
+1.1
+0.85
+Cruise altitude
+zcr
+–
+4 m
+Takeoff/landing transition time
+Ttr
+–
+20 s
+Body / reference mass
+mbody
+i
+, mref
+i
+–
+52 / 92 kg
+Reference hover power
+P hover,ref
+i
+–
+5200 W
+Flight drag / climb power coeff.
+κd,i, κc,i
+–
+18 / 320
+MPC bounds and weights
+Sample time; horizon
+Ts, Np
+5 s; 12
+Horizontal speed bound
+vmax
+g
+, vmax
+xy,a
+1.0 m/s
+6.0 m/s
+Vertical speed bound
+vmax
+z,a
+–
+3.0 m/s
+Horizontal accel. bound
+amax
+g
+, amax
+xy,a
+0.45 m/s2
+2.50 m/s2
+Vertical accel. bound
+amax
+z,a
+–
+1.80 m/s2
+Yaw-rate bound
+ωmax
+g
+0.60 rad/s
+–
+Yaw-accel. bound
+αmax
+g
+1.60 rad/s2
+–
+Wheel track scaling
+Li
+0.555 m
+–
+Position / terminal weight
+qp, qf
+1 / 8
+Control effort / rate weight
+ru, r∆u
+0.08 / 0.75
+Horizontal speed penalty
+qv,a
+–
+0.05
+B. Deployment, Completion, and Energy Results
+Fig. 3 combines the initial deployment, final deployment,
+and graph corridor trajectories. The initial display shows the
+800 m by 750 m graph, remaining demand, chargers, and
+initial active partitions. At 300 minute, all 360 demand nodes
+are serviced and all robots are at their charger.
+Service completion reached 25%, 50%, 75%, 90%, and 99%
+at 37, 128, 180, 246, and 277 min, respectively, and first
+reached 100% at 284 min. The largest number of partially
+serviced but unfinished demand nodes was 10 at 127 min.
+Ground robot travel ranged from 3.941 to 4.641 km, cu-
+mulative energy use from 513.5 to 631.3 Wh, spray use from
+78.02 to 109.41 kg, minimum payload from 0.73 to 1.28 kg,
+and minimum battery fraction from 0.693 to 0.805. Each aerial
+robot completed 10 return and 10 charge events. Aerial travel
+ranged from 6.872 to 8.081 km, cumulative energy use from
+10.561 to 10.873 kWh, spray use from 97.12 to 100.0 kg, and
+minimum battery fraction from 0.194 to 0.252; both aerial
+robot payloads reached zero. Only r6 fell below the nominal
+
+
+9
+Map
+graph
+region boundary
+charger
+remaining demand in (a)
+serviced demand in (b)
+Robots (paths in (c))
+r1, ground
+r2, ground
+r3, ground
+r4, ground
+r5, aerial
+r6, aerial
+(a) Initial deployment
+(b) Final deployment
+(c) Graph corridor trajectories
+Fig. 3. Deployment and graph corridor trajectories in the detailed run; one legend serves all three panels. (a) Initial graph, pending demand, chargers, robot
+locations, and active partitions. (b) Terminal snapshot at 300 min with all demand serviced and all robots at chargers. (c) Executed graph corridor paths.
+0.25 reserve, and only when it was returning to, or was at, its
+charger.
+C. Low-Level Execution Diagnostics
+Figs. 5 and 6 combine the low-level state, command, and
+payload histories. These plots are reconstructed graph corridor
+execution histories. Ground forward speed is nonnegative
+and bounded by 1 m/s, yaw-rate commands are bounded by
+approximately ±0.6 rad/s, and heading jumps at ±180◦are
+wrapping artifacts. Aerial altitude switches between ground
+and the 4 m cruise reference; horizontal velocities remain
+within the configured 6 m/s limit. The mean and maximum
+solver times were 12.5 ms and 39.8 ms, respectively.
+D. Scalability Study
+1) Sweep Design:
+The scalability sweep evaluates the
+high-level mission coordination layer on the same mixed-
+dimensional environment class. In all cases the low-level MPC
+execution layer is disabled, so runtime includes assignment,
+medoid computation, return/charge logic, service and payload
+
+
+10
+0
+5
+10
+15
+H (weighted s2)
+×108
+status
+serve
+return
+charge
+service
+0
+0.5
+1
+time (min)
+0
+50
+100
+150
+200
+250
+300
+battery (Wh)
+0
+500
+1000
+1500
+r1
+r2
+r3
+r4
+r5
+r6
+Fig. 4.
+Histories of diagnostic cost, robot modes, service completion, and
+battery state in the detailed run. The diagnostic cost H is instantaneous, so
+low values do not imply completion; it can drop when partitions become
+empty or robots charge. Aerial robots show repeated discharge/charge cycles,
+meanwhile ground robots discharge more slowly. Minimum raw battery
+fractions are 0.693 for the ground fleet and 0.194 for the aerial fleet. The
+time axes of Figs. 4–6 end at 300 min, since all robots are parked at their
+chargers from 294 min; the remaining ground recharging ends at 371 min.
+updates, and graph prefix extraction, but not SQP solves or
+graph corridor postprocessing.
+The 132 deterministic cases combine fleet sizes N
+∈
+{3, 6, 9, 11, 14, 16, 24, 32, 40, 45, 50}, demand counts |D| ∈
+{80, 160, 240, 320, 400, 520}, and two graph resolutions: 1040
+nodes/3055 edges at 15 m spacing and 1394 nodes/4376 edges
+at 12.5 m spacing. The graph with 1394 nodes matches the
+size used in the detailed run, but the sweep covers only the
+high-level layer and is therefore not directly comparable to the
+detailed execution audit over 300 min. The compact workload
+metrics are
+λdem = |D|
+N ,
+Sprob = N(|V| + |E|)
+103
+.
+Across the sweep, λdem = 1.60 – 173.33 nodes/vehicle, with
+median 13.33, and Sprob = 12.3 – 288.5. Each case uses the
+payload and service settings of the detailed run and ∆t = 60
+s. All 132 case reached complete service, in 13–803 min with
+a median of 65.5 min. Each case had 5–95 payload refill and
+0–58 return with an empty payload.
+2) Observed Scaling Trends: Fig. 7 summarizes the sweep.
+All plotted cases reach completion, so the main workload trend
+is finish time. Completion time grows strongly with demand
+per vehicle because additional demand increases dwell, travel,
+spray use, return, refill, and charging.
+The objective reduction panel uses the same diagnostic cost
+convention as the detailed run. Its ratio is not an optimality gap
+because H(k) excludes backlog, is not accumulated, and can
+drop when active feasible partitions become empty. Likewise,
+x (m)
+-500
+0
+500
+y (m)
+-250
+0
+250
+time (min)
+0
+50
+100
+150
+200
+250
+300
+θ (deg)
+-200
+0
+200
+(a) States
+v (m/s)
+0
+0.5
+1
+time (min)
+0
+50
+100
+150
+200
+250
+300
+ω (rad/s)
+-0.5
+0
+0.5
+(b) Control inputs
+payload (kg)
+0
+20
+40
+time (min)
+0
+50
+100
+150
+200
+250
+300
+spray used (kg)
+0
+50
+100
+r1
+r2
+r3
+r4
+(c) Payload and spray use
+Fig. 5. Ground robot execution diagnostics for r1-r4. (a) Reconstructed planar
+positions and wrapped heading. (b) Forward speed and yaw-rate commands
+reconstructed from the enforced graph corridor. (c) Payload and cumulative
+spray use.
+the battery panel is a diagnostic of the raw state of charge and
+does not replace the reserve margin σi(k).
+High-level runtime increases approximately with Sprob and
+remains between 1.173 and 4.268 ms per 60 s planning sample
+over the tested graphs, with a median of 2.280 ms. Over this
+range, the high-level layer was not the computational bottle-
+neck, although these timings exclude low-level execution.
+E. Comparison With Existing Methods
+1) Baselines: The proposed graph-based mission coordina-
+tor is compared with two coverage strategies adapted from
+
+
+11
+x (m)
+-500
+0
+500
+y (m)
+-250
+0
+250
+time (min)
+0
+100
+200
+300
+z (m)
+0
+2
+4
+vx (m/s)
+-5
+0
+5
+vy (m/s)
+-5
+0
+5
+time (min)
+0
+100
+200
+300
+vz (m/s)
+-0.2
+0
+0.2
+(a) States
+ax (m/s2)
+-1
+0
+1
+ay (m/s2)
+-1
+0
+1
+time (min)
+0
+50
+100
+150
+200
+250
+300
+az (m/s2)
+-0.02
+0
+0.02
+(b) Reconstructed accelerations
+payload (kg)
+0
+5
+10
+time (min)
+0
+50
+100
+150
+200
+250
+300
+spray used (kg)
+0
+50
+100
+r5
+r6
+(c) Payload and spray use
+Fig. 6.
+Aerial robot execution diagnostics for r5 and r6. (a) Position and
+velocity histories. (b) Reconstructed acceleration commands. (c) Payload and
+cumulative spray use. The payload sawtooth pattern corresponds to service,
+return, charge, and refill cycles.
+the literature. To isolate the effect of node assignment and
+target selection, only Lines 4-6 of Algorithm 1 are replaced.
+All methods share the graph, vehicle parameters, path-prefix
+extraction, MPC layer, service crediting, and energy, payload,
+and charging updates. The first baseline, termed energy-blind
+Voronoi, follows distance-based Voronoi coverage strategies
+[47], [48] and assigns each node to the robot at the shortest
+graph distance. It omits the speed, efficiency, energy, and
+demand/vehicle (nodes)
+0
+50
+100
+150
+200
+completion
+0
+0.5
+1
+service throughput
+demand/vehicle (nodes)
+0
+50
+100
+150
+200
+finish time (min)
+0
+500
+1000
+time to finish
+demand/vehicle (nodes)
+0
+50
+100
+150
+200
+best complete H/H0
+0
+0.5
+1
+objective reduction
+demand/vehicle (nodes)
+0
+50
+100
+150
+200
+charge events/vehicle
+0
+5
+10
+energy burden
+demand/vehicle (nodes)
+0
+50
+100
+150
+200
+min. battery fraction
+0
+0.5
+1
+battery margin
+103 vehicle-graph elements
+0
+100
+200
+300
+runtime/iteration (ms)
+1
+2
+3
+4
+5
+computation
+N=3: 3G/0A
+N=6: 4G/2A
+N=9: 7G/2A
+N=11: 8G/3A
+N=14: 10G/4A
+N=16: 12G/4A
+N=24: 16G/8A
+N=32: 22G/10A
+N=40: 28G/12A
+N=45: 31G/14A
+N=50: 34G/16A
+Fig. 7. Scalability summary for 132 high-level cases with the low-level MPC
+layer disabled. All cases reach complete service; finish time and charge events
+grow mainly with demand per vehicle. Markers denote deterministic cases,
+and connecting lines showing the trend.
+payload terms of (37) and does not use the candidate set (41).
+The second baseline, termed block sweep, serves the demand
+in each crop block along boustrophedon rows, following
+coverage strategies used in [49], [50]. A robot without a block
+is sent to the nearest block that has pending demand and
+no assigned robot. Once every such block is occupied, an
+additional robot joins the block with the most pending nodes
+per assigned robot and sweeps it from the opposite end. In
+addition, three ablations remove the energy screen (35), the
+payload screen (36), and the efficiency factors (34) from the
+proposed coordinator.
+2) Evaluation Protocol: Each method is evaluated on the
+same 30 demand layouts, so that the results are paired by
+layout. The first layout is that of the detailed run, on which
+the proposed coordinator again completes the mission in 284
+min. The nominal mission is simulated with the MPC layer
+in the loop, whereas the remaining missions in Table III use
+the high-level execution of the scalability study. Differences
+between methods are assessed with the Wilcoxon signed-rank
+test over the 30 pairs, with the Holm correction applied within
+each mission.
+
+
+12
+TABLE III
+MEDIAN COMPLETION TIME (MIN) OVER 30 PAIRED LAYOUTS
+MPC
+High-level execution
+Method
+Nominal
+160
+520
+3G/3A 40 kg Loss
+Late
++20%
+Proposed
+278.5
+136.0 383.0
+287.0
+295.5 311.0 291.0 306.5
+Energy-blind Voronoi
+311.0
+154.5 435.5
+318.0
+332.0 350.0 319.0 334.5
+Block sweep
+294.5
+137.0 410.5
+291.5
+323.0 340.0 310.0 330.0
+Nominal: the detailed-run mission. 160, 520: demand nodes. 3G/3A: three ground and
+three aerial robots. 40 kg: aerial refill payload at rated capacity. Loss: r5 lost at 60 min.
+Late: 25% of demand revealed at 60 min. +20%: realized energy 20% above the planning
+model. Bold: shortest in the column.
+completion (min)
+260
+280
+300
+320
+340
+360
+380
+Energy-blind Voronoi
+Block sweep
+Proposed
+Fig. 8. Completion time on the nominal mission with MPC in the loop. Dots
+are the 30 layouts and bars are medians.
+3) Nominal Mission: The first column of Table III and
+Fig. 8 report the results for the nominal mission. All 1080
+runs of the study completed their missions, and in no run did
+a robot serve below its reserve ρiBi or deplete its battery away
+from its charger.
+The proposed coordinator achieved a median completion
+time of 278.5 min, whereas the block-sweep and energy-blind
+Voronoi baselines were slower by a median of 5.5% and
+11.3%, respectively, over the paired layouts (Holm-corrected
+p < 0.001). It also consumed the least energy, with a median
+of 23.5 kWh, compared with 24.8 kWh for block sweep
+and 26.0 kWh for energy-blind Voronoi. A ground robot is
+considered parked when it is in service mode before mission
+completion but neither moves nor sprays. Under energy-blind
+Voronoi, ground robots were parked for a median of 64
+robot-min, compared with 11 robot-min under the proposed
+coordinator and 10 robot-min under block sweep.
+The median lower bound for the nominal mission is 138.6
+min; thus, the completion time of the proposed coordinator is
+within a factor of 2.01 of the bound. For the 160-node, 520-
+node, 3G/3A, and 40 kg missions, the median bounds are 43.4,
+215.3, 137.1, and 117.5 min, corresponding to factors of 3.13,
+1.78, 2.09, and 2.51, respectively.
+4) Ablations: The three ablations were evaluated on the
+nominal and 40 kg missions, and none of them changed
+the completion time significantly on either mission (Holm-
+corrected p > 0.05). Removing the payload screen left every
+run unchanged, because a robot that fails (36) has already
+been directed to return by the payload-empty rule. Without the
+energy screen or the efficiency factors, the median completion
+time on the nominal mission was 279.0 or 276.5 min, respec-
+tively, compared with 278.5 min for the proposed coordinator;
+on the 40 kg mission, it was 294.5 or 292.5 min, compared
+with 295.5 min.
+5) Workload and Disturbances: The remaining columns
+of Table III vary the demand, fleet composition, and aerial
+payload, and introduce three disturbances. The proposed coor-
+dinator was faster than energy-blind Voronoi on every mission,
+by a median of 9.8%-12.5% (Holm-corrected p < 0.001). It
+was also faster than block sweep on every mission except the
+160-node mission, by 2.1%-9.6%. On the 160-node mission,
+the two methods differed by 0.4%, which was not statistically
+significant.
+6) Computational Cost: In a serial run on the layout of
+the detailed run, the mean decision time per 60 s sample was
+1.40 ms for the proposed coordinator and 0.38–1.05 ms for
+the baselines.
+VI. CONCLUSION
+This paper developed an energy- and payload-aware graph-
+based mission coordinator for heterogeneous agricultural field
+service missions in farms that crop blocks are connected
+through narrow lanes and headland paths. The proposed la-
+beled metric graph representation unifies mixed-dimensional
+routing while retaining the information required for treatment
+progress monitoring. The detailed simulation demonstrated
+the intended interaction among these components, with all
+360 demand nodes serviced by 284 min on a graph with
+1394 nodes. The vehicle histories also showed how the two
+platforms differ. Aerial vehicles required frequent returns and
+charging due to their smaller tank and battery, whereas ground
+vehicles provided slower service with longer endurance.
+The scalability study further showed that all 132 tested cases
+completed their missions. The computation time of the coor-
+dinator remained below 5 ms per iteration for configurations
+containing up to 50 robots and 5770 graph elements. In the
+comparison with block-sweep and Voronoi coverage baselines
+over 30 paired layouts, the coordinator was faster on every
+tested mission except one tie with block sweep. Future work
+will integrate the obstacle- and terrain-aware adaptive graph
+weighting, together with online edge updates, local replan-
+ning, connector reservations, collision avoidance, and return
+cost margins accounting for wind, terrain slip, aerodynamic
+effects of payload, actuator delays, and traffic interactions.
+Validation on physical ground-aerial fleets in representative
+crop field environments will provide the final assessment of
+the framework under realistic operational conditions.
+REFERENCES
+[1] M. Spagnuolo, G. Todde, M. Caria, N. Furnitto, G. Schillaci, and
+S. Failla, “Agricultural robotics: A technical review addressing chal-
+lenges in sustainable crop production,” Robotics, vol. 14, no. 2, 2025,
+art. no. 9.
+[2] N. Almtireen and M. Ryalat, “Robotics in precision agriculture: Task-
+, platform-, and evaluation-oriented review,” Robotics, vol. 15, no. 4,
+2026, art. no. 81.
+[3] C. Ju, J. Kim, J. Seol, and H. I. Son, “A review on multirobot systems in
+agriculture,” Comput. Electron. Agric., vol. 202, 2022, art. no. 107336.
+[4] V. N. Arsenoaia, D. C. Topa, R. N. Ratu, and I. Tenu, “From sensing to
+intervention: A critical review of agricultural drones for precision agri-
+culture, data-driven decision making, and sustainable intensification,”
+Agronomy, vol. 16, no. 5, 2026, art. no. 564.
+
+
+13
+[5] D. C. Tsouros, S. Bibi, and P. G. Sarigiannidis, “A review on UAV-based
+applications for precision agriculture,” Information, vol. 10, no. 11,
+2019, art. no. 349.
+[6] J. del Cerro, C. Cruz Ulloa, A. Barrientos, and J. de Le´on Rivas,
+“Unmanned aerial vehicles in agriculture: A survey,” Agronomy, vol. 11,
+no. 2, 2021, art. no. 203.
+[7] A. Talaeizadeh, I. Sharifi, A. Alasty, and S. Ghatrehsamani, “Agricultural
+spraying drones: A comprehensive review,” Smart Agric. Technol.,
+vol. 12, 2025, art. no. 101519.
+[8] R. A. I. Paul, M. A. Palanisamy, P. Peramaiyan, V. Kumar, M. Bagavathi-
+annan, B. Gurjar, S. Vijayakumar, M. Djanaguiraman, S. Pazhanivelan,
+and K. Ramasamy, “Spray volume optimization with UAV-based her-
+bicide application for effective droplet deposition and weed control in
+direct-seeded rice,” Front. Agron., vol. 6, 2024, art. no. 1491842.
+[9] Conservation practice standard: Access road, U.S. Department of
+Agriculture, Natural Resources Conservation Service Conservation
+Practice Standard Code 560, Sep. 2020, accessed: Jul. 28, 2026.
+[Online]. Available: https://www.nrcs.usda.gov/resources/guides-and-i
+nstructions/access-road-ft-560-conservation-practice-standard
+[10] S. Higgins and L. Moser, “Farm gates: Design considerations,”
+University of Kentucky College of Agriculture, Food and Environment,
+Cooperative
+Extension
+Service,
+Extension
+Publication
+AEN-137,
+Feb.
+2019,
+accessed:
+Jul.
+28,
+2026.
+[Online].
+Available: https:
+//publications.mgcafe.uky.edu/aen-137
+[11] H. Choset, “Coverage for robotics: A survey of recent results,” Ann.
+Math. Artif. Intell., vol. 31, no. 1–4, pp. 113–126, 2001.
+[12] K. P. Jayalakshmi, V. G. Nair, and D. Sathish, “A comprehensive survey
+on coverage path planning for mobile robots in dynamic environments,”
+IEEE Access, vol. 13, pp. 60 158–60 185, 2025.
+[13] W. Meng, X. Zhang, L. Zhou, H. Guo, and X. Hu, “Advances in UAV
+path planning: A comprehensive review of methods, challenges, and
+future directions,” Drones, vol. 9, no. 5, 2025, art. no. 376.
+[14] C. Liu, H. Zhang, and Y. Ji, “Complete coverage path planning algorithm
+for multiple agricultural robots,” Int. J. Veh. Des., vol. 97, no. 2/3/4, pp.
+91–109, 2025.
+[15] H. Fu, Z. Li, W. Zhang, Y. Feng, L. Zhu, Y. Long, and J. Li, “Path
+planning for agricultural UAVs based on deep reinforcement learning
+and energy consumption constraints,” Agriculture, vol. 15, no. 9, 2025,
+art. no. 943.
+[16] J. Cort´es, S. Mart´ınez, T. Karatas, and F. Bullo, “Coverage control for
+mobile sensing networks,” IEEE Trans. Robot. Autom., vol. 20, no. 2,
+pp. 243–255, 2004.
+[17] F. Bullo, J. Cort´es, and S. Mart´ınez, Distributed Control of Robotic Net-
+works: A Mathematical Approach to Motion Coordination Algorithms.
+Princeton, NJ, USA: Princeton University Press, 2009.
+[18] M. Davoodi, S. Faryadi, and J. Mohammadpour Velni, “A graph
+theoretic-based approach for deploying heterogeneous multi-agent sys-
+tems with application in precision agriculture,” J. Intell. Robot. Syst.,
+vol. 101, no. 1, 2021, art. no. 10.
+[19] S. Faryadi and J. Mohammadpour Velni, “A reinforcement learning-
+based approach for modeling and coverage of an unknown field using a
+team of autonomous ground vehicles,” Int. J. Intell. Syst., vol. 36, no. 2,
+pp. 1069–1084, 2021.
+[20] D. D. Bochtis and C. G. Sørensen, “The vehicle routing problem in field
+logistics: Part I,” Biosyst. Eng., vol. 104, no. 4, pp. 447–457, 2009.
+[21] A. L´opez-S´anchez, M. Lujak, F. Semet, and H. Billhardt, “Fair and
+efficient multi-agent routing for cooperative and autonomous agricultural
+fleets with implements,” Comput. Oper. Res., vol. 185, 2026, art. no.
+107252.
+[22] K. Hayakawa, S. Miyashita, N. Fujiwara, R. Yoshiuchi, J. Lu,
+R. Takamido, and J. Ota, “A task allocation framework for field-based
+mobile machines with algorithm selection and hyperparameter tuning,”
+J. Robot. Mechatron., vol. 38, no. 2, pp. 413–426, 2026.
+[23] S. Ahmadi, M. Davoodi, and J. Mohammadpour Velni, “An adaptive
+coverage control approach for multiple autonomous off-road vehicles in
+dynamic agricultural fields,” IFAC-PapersOnLine, vol. 59, no. 23, pp.
+356–361, 2025.
+[24] N. Mathew, S. L. Smith, and S. L. Waslander, “Planning paths for
+package delivery in heterogeneous multirobot teams,” IEEE Trans.
+Autom. Sci. Eng., vol. 12, no. 4, pp. 1298–1308, 2015.
+[25] C. C. Murray and A. G. Chu, “The flying sidekick traveling salesman
+problem: Optimization of drone-assisted parcel delivery,” Transp. Res.
+Part C Emerg. Technol., vol. 54, pp. 86–109, 2015.
+[26] J. Li, G. Deng, C. Luo, Q. Lin, Q. Yan, and Z. Ming, “A hybrid
+path planning method in unmanned air/ground vehicle (UAV/UGV)
+cooperative systems,” IEEE Trans. Veh. Technol., vol. 65, no. 12, pp.
+9585–9596, 2016.
+[27] O. S. Oubbati, J. Alotaibi, F. Alromithy, M. Atiquzzaman, and M. R.
+Altimania, “A UAV-UGV cooperative system: Patrolling and energy
+management for urban monitoring,” IEEE Trans. Veh. Technol., vol. 74,
+no. 9, pp. 13 521–13 536, 2025.
+[28] P. Tokekar, J. Vander Hook, D. Mulla, and V. Isler, “Sensor planning
+for a symbiotic UAV and UGV system for precision agriculture,” IEEE
+Trans. Robot., vol. 32, no. 6, pp. 1498–1511, 2016.
+[29] C. Potena, R. Khanna, J. Nieto, R. Siegwart, D. Nardi, and A. Pretto,
+“AgriColMap: Aerial-ground collaborative 3D mapping for precision
+farming,” IEEE Robot. Autom. Lett., vol. 4, no. 2, pp. 1085–1092, 2019.
+[30] C. Ju and H. I. Son, “Multiple UAV systems for agricultural applications:
+Control, implementation, and evaluation,” Electronics, vol. 7, no. 9,
+2018, art. no. 162.
+[31] C. Lytridis, V. G. Kaburlasos, T. Pachidis, M. Manios, E. Vrochidou,
+T. Kalampokas, and S. Chatzistamatis, “An overview of cooperative
+robotics in agriculture,” Agronomy, vol. 11, no. 9, 2021, art. no. 1818.
+[32] M. Mammarella, L. Comba, A. Biglia, F. Dabbene, and P. Gay, “Coop-
+eration of unmanned systems for agricultural applications: A theoretical
+framework,” Biosyst. Eng., vol. 223, pp. 61–80, 2022.
+[33] Z. Ren, H. Zheng, J. Chen, T. Chen, P. Xie, Y. Xu, J. Deng, H. Wang,
+M. Sun, and W. Jiao, “Integrating UAV, UGV and UAV-UGV collab-
+oration in future industrialized agriculture: Analysis, opportunities and
+challenges,” Comput. Electron. Agric., vol. 227, 2024, art. no. 109631.
+[34] B. P. Gerkey and M. J. Matari´c, “A formal analysis and taxonomy of
+task allocation in multi-robot systems,” Int. J. Robot. Res., vol. 23, no. 9,
+pp. 939–954, 2004.
+[35] G. A. Korsah, A. Stentz, and M. B. Dias, “A comprehensive taxonomy
+for multi-robot task allocation,” Int. J. Robot. Res., vol. 32, no. 12, pp.
+1495–1512, 2013.
+[36] K. Sundar and S. Rathinam, “Algorithms for routing an unmanned aerial
+vehicle in the presence of refueling depots,” IEEE Trans. Autom. Sci.
+Eng., vol. 11, no. 1, pp. 287–294, 2014.
+[37] M. Schneider, A. Stenger, and D. Goeke, “The electric vehicle-routing
+problem with time windows and recharging stations,” Transp. Sci.,
+vol. 48, no. 4, pp. 500–520, 2014.
+[38] M. Fan, Y. Wu, T. Liao, Z. Cao, H. Guo, G. Sartoretti, and G. Wu, “Deep
+reinforcement learning for UAV routing in the presence of multiple
+charging stations,” IEEE Trans. Veh. Technol., vol. 72, no. 5, pp. 5732–
+5746, 2023.
+[39] K. Dorling, J. Heinrichs, G. G. Messier, and S. Magierowski, “Vehicle
+routing problems for drone delivery,” IEEE Trans. Syst., Man, Cybern.,
+Syst., vol. 47, no. 1, pp. 70–85, 2017.
+[40] Y. Zeng and R. Zhang, “Energy-efficient UAV communication with
+trajectory optimization,” IEEE Trans. Wireless Commun., vol. 16, no. 6,
+pp. 3747–3760, 2017.
+[41] H. V. Abeywickrama, B. A. Jayawickrama, Y. He, and E. Dutkiewicz,
+“Comprehensive energy consumption model for unmanned aerial vehi-
+cles, based on empirical studies of battery performance,” IEEE Access,
+vol. 6, pp. 58 383–58 394, 2018.
+[42] Y. Zeng, J. Xu, and R. Zhang, “Energy minimization for wireless
+communication with rotary-wing UAV,” IEEE Trans. Wireless Commun.,
+vol. 18, no. 4, pp. 2329–2345, 2019.
+[43] D. Datsko, F. Nekov´aˇr, R. Pˇeniˇcka, and M. Saska, “Energy-aware multi-
+UAV coverage mission planning with optimal speed of flight,” IEEE
+Robot. Autom. Lett., vol. 9, no. 3, pp. 2893–2900, 2024.
+[44] E. W. Dijkstra, “A note on two problems in connexion with graphs,”
+Numer. Math., vol. 1, pp. 269–271, Dec. 1959.
+[45] Clearpath Robotics. Husky A300 unmanned ground vehicle. Product
+documentation. Accessed: Jul. 28, 2026. [Online]. Available: https:
+//clearpathrobotics.com/husky-a300-unmanned-ground-vehicle-robot/
+[46] DJI. DJI AGRAS T50 technical specifications. Product documentation.
+Accessed: Jul. 28, 2026. [Online]. Available: https://ag.dji.com/t50/specs
+[47] T. Liu and J. Mohammadpour Velni, “Multi-agent systems cover-
+age control in mixed-dimensional and hybrid environments,” IFAC-
+PapersOnLine, vol. 54, no. 20, pp. 765–770, 2021.
+[48] V. G. Nair, M. V. Dileep, and K. R. Guruprasad, “Robust online
+multi-robot simultaneous exploration and coverage path planning,” IEEE
+Access, vol. 12, pp. 72 990–73 003, 2024.
+[49] G. Mier, J. Valente, and S. de Bruin, “Fields2Cover: An open-source
+coverage path planning library for unmanned agricultural vehicles,”
+IEEE Robotics and Automation Letters, vol. 8, no. 4, pp. 2166–2172,
+2023.
+[50] J. Gong, H. Kim, and S. Lee, “Resilient multi-robot coverage path
+redistribution using boustrophedon decomposition for environmental
+monitoring,” Sensors, vol. 24, no. 23, p. 7482, 2024.
