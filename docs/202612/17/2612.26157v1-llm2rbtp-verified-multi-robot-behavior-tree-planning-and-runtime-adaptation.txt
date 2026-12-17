@@ -1,0 +1,908 @@
+LLM2RBTP: Verified Multi-Robot Behavior Tree Planning
+and Runtime Adaptation
+Yevgeniy Dikun1
+Aditya Narendra2,*
+Rawda Alsamahi2
+Ramy Kachwaa2
+Fares Abu-Dakka3
+Abdalla Swikir2
+1Nazarbayev University, Astana, Kazakhstan
+2Mohamed bin Zayed University of Artificial Intelligence,
+Abu Dhabi, United Arab Emirates
+3New York University Abu Dhabi, Abu Dhabi, United Arab Emirates
+*Corresponding author: aditya.narendra@mbzuai.ac.ae
+Abstract
+Heterogeneous robot teams need policies that respect capabilities, dependencies,
+and resources while adapting to failures. We present LLM2RBTP, which uses a large
+language model (LLM) to author complete synchronized behavior tree (BT) forests.
+Static validation checks grounding, causality, synchronization, and resources; bounded
+contract simulation checks executability. Rejections trigger budgeted correction without
+deterministic repair. Continuations start from measured failure states and pursue
+contract-defined goals. Atomic commit checks mission, revision, state, and artifact
+identity under a mission gate; rejection refreshes context within the remaining call
+budget. We compare six methods on 50 Isaac Sim tasks with ten configurations each
+and conduct 40 hardware trials covering thermal inspection, intervention, obstructions,
+and no-anomaly monitoring. Nominal simulation completion is 90.0%, fault-contract
+success 80.0%, and hardware success 85.0%. Verification, commit, and physical success
+remain distinct endpoints.
+Figure 1: LLM2RBTP overview.
+The LLM authors complete forests; checks return
+diagnostics for bounded regeneration. Commit rejection refreshes the context within the
+same call budget. The diagram’s G is the active contract-defined goal, preserved across
+retries. Nominal verification includes independent rechecking; runtime publication and first
+dispatch occur under the mission gate.
+1
+arXiv:2612.26157v1  [cs.RO]  16 Dec 2026
+
+
+Franka A
+Franka A
+Source
+zone
+Pick
+source
+Place in
+source
+cradle
+Source
+zone
+Sequence
+Unitree B2 + Z1
+Unitree B2 + Z1
+Payload
+at src.
+cradle
+Source
+zone
+Pick src.
+cradle
+Source
+zone
+Navigate
+to dest.
+Dest.
+zone
+Place in
+dest.
+cradle
+Stow
+arm at
+dest.
+Dest.
+zone
+Sequence
+Franka B
+Franka B
+Payload
+at dest.
+cradle
+Z1 arm
+stowed
+Dest.
+zone
+Pick
+dest.
+cradle
+Install in
+target
+fixture
+Dest.
+zone
+Sequence
+Control
+Action
+Spatial constraint
+Condition
+Children execute left to right. Actions operate on the payload; src. = source, dest. = destination.
+Figure 2: Schematic of three-robot courier coordination. Franka A stages a payload, a
+legged mobile manipulator transports it and stows its arm, and Franka B retrieves and
+installs it. Place markers show spatial constraints; predicate waits enforce inter-robot
+prerequisites.
+I
+Introduction
+BTs support modular, reactive control [1] and are used in LLM-based and multi-robot
+planning [2, 3, 4, 5]. LLM2RBTP independently checks complete model-authored policies
+and matches verified replacements to their dispatch context. Contributions are (Fig. 1):
+• Complete LLM-authored synchronized BT forests with deterministic schema, capa-
+bility, coordination, and bounded execution checks. Rejected policies return to the
+LLM without deterministic repair.
+• State-bound continuation admission, with context and artifact checks, executor
+installation, and first dispatch under one mission gate.
+• Matched admission ablations, commit stress tests, and outcome–cost comparisons,
+alongside simulation and 40 hardware trials.
+II
+Related Work
+BTs compose reactive skills [6]; blended planning expands unmet conditions [7]. ProgPrompt
+grounds programs in available actions [8]; LLM+P uses classical planning [9]. ISR-LLM
+and LLM-as-BT-Planner refine plans through feedback [10, 2].
+MRBTP coordinates capabilities through cross-tree expansion and intention shar-
+ing [3]. Resource-aware BTs address concurrency conflicts [11]; flags synchronize generated
+construction-machine trees [12]. LLM-HBT extends trees locally or reassigns centrally [4].
+Statler maintains world state [13]; REFLECT explains failures [14]. DoReMi detects
+misalignment [15], CoMuRoS triggers event-based replanning [5], and RRARA combines
+reaction with asynchronous reflection [16]. Conditional BTs analyze executability [17];
+BehaVerify checks temporal properties [18]. Our focus is complete-forest contract admission
+and atomic matching of each replacement to its verified execution context.
+2
+
+
+Check
+Requirement
+Representation
+Schema, mission, required fields, unique IDs, supported nodes, provenance.
+Grounding
+Valid ownership, capabilities, resources, types, predicates, constants.
+Causality
+Initial/generated goal and precondition support in valid local order.
+Synchronization
+Bounded waits, valid producers, acyclic dependencies.
+Resources
+Capacity, acquisition before use, valid release, no leaks or cyclic acquisition.
+Execution
+No precondition failure, timeout, deadlock, resource misuse, or unmet goals.
+Table I: Deterministic checks on the generated forest.
+III
+Method: Verified Multi-Robot BT Generation
+A
+Overview and Problem Formulation
+Algorithm 1 separates LLM authorship, deterministic validation, and state-bound admission.
+Verified means passing static checks and bounded simulation, not physical correctness.
+Equation (1) defines the scenario:
+S = ⟨E, R, Q, C, I, G, F, u⟩,
+(1)
+with typed entities E, robots R, capacity-limited resources Q, capability libraries C = {Ci},
+grounded initial/goal predicates I, G, fault contracts F, and instruction u. Capabilities
+declare typed parameters, preconditions, add/delete effects, resources, duration, and
+timeout. Nominal execution targets G from I; fault contracts fix observation-dependent
+recovery affordances and permitted terminal outcomes, including quarantine or justified
+rejection. The LLM cannot redefine these contracts.
+B
+LLM-Generated Coordination Forest
+The LLM returns the forest in Eq. (2):
+P = ⟨m, {Ti | i ∈R}⟩,
+(2)
+where m identifies the mission and Ti is robot i’s complete BT. Nodes return Success,
+Failure, or Running. Forests contain grounded actions/conditions, bounded WaitFor
+leaves, and resource acquisition/release.
+Sequence/Fallback retain the running child;
+ReactiveSequence restarts at its first child. Parallel latches completed children until its
+success threshold is met. Every leaf has unique node/task IDs and model provenance. The
+model authors all assignments and coordination; checks never rewrite them.
+Figure 2 illustrates inter-robot dependencies: the courier waits for payload availability,
+while the receiver checks arrival and arm stowage before retrieval.
+C
+Static Validation
+Table I and Fig. 3 summarize validation. Goals/preconditions need initial or producer
+support; cross-robot consumers need earlier exact waits and declared producers. Leaf-order
+checks track support and ownership, rejecting invalid acquisition/release, leaks, and cycles
+without repair. Structural checks can reject executable forests; simulation checks selected
+branches, delete effects, and resource interactions.
+3
+
+
+Figure 3: Deterministic validation of a generated BT forest. Declared contracts support
+static checks and bounded symbolic execution; acceptance requires every root to succeed and
+all goals to hold within the tick budget. Robot renderings show the platform configuration.
+D
+Contract Simulation and Bounded Correction
+A tick visits roots in canonical robot-ID order, exposing completed effects to later roots.
+Each robot completes at most one symbolic action per tick. Contracts specify integer
+durations and finite action/wait/ acquisition bounds. Wait timers persist while running and
+reset on reactivation; actions fail on false preconditions. Release or a declared abort updates
+ownership. The simulator rejects invariant violations and blocked dependency components
+without a live producer/release path, excluding actions still progressing. Admission requires
+successful roots, goals, and resource release within B = 200 ticks:
+AB(S, P) = V(S, P) ∧XB(S, P),
+(3)
+where V denotes static acceptance and XB successful execution within B ticks. Acceptance
+covers the checked run, not all schedules, disturbances, or physical realizations.
+With LLM M, fixed schema/rules, and context z (empty for nominal planning),
+candidates follow:
+P0 = M(S, z, ⊥, ∅),
+Pk+1 = M(S, z, Pk, Dk),
+(4)
+where Dk gives rejection diagnostics.
+Each call requests one forest; checks make no
+calls. With K = 2 corrections, C = K + 1 = 3 bounds all calls, including malformed
+responses, API failures, and transport retries. Cancellation records consumed calls. The
+first accepted nominal artifact is independently re-parsed, checked, and simulated before
+dispatch. Exhaustion or failed recheck means non-admission, not infeasibility.
+4
+
+
+Figure 4: Representative Isaac Sim tasks: assembly, cooperative transport, shared-passage
+coordination, and cross-table component relay. All 50 suite tasks use ten configurations
+per method.
+Figure 5: Hardware inspection and intervention sequence using B2–Z1 (top) and Husky
+A300–Franka FR3 (bottom).
+5
+
+
+0.1
+1
+10
+100
+Planning time (s; log scale)
+0
+75
+150
+225
+300
+BT nodes
+MRBTP
+BETR-XP-LLM
+LLM-BT
+LLM-HBT
+LLM-as-BT-Planner
+LLM2RBTP: 74 nodes
+Smaller / faster
+(a) Planning cost and forest size
+Initial-planning means: repeated Isaac Sim suite.
+Symbolic validation: mean of 55 ticks per method.
+0
+5
+20
+50
+100
+Tokens (thousands; symlog scale)
+0
+10
+20
+30
+40
+50
+LLM calls
+LLM-as-BT-Planner
+LLM-HBT
+LLM-BT
+BETR-XP-LLM
+MRBTP
+LLM2RBTP: 1.73 calls
+(b) LLM inference budget
+Initial-planning means: repeated Isaac Sim suite.
+Symbolic validation: mean of 55 ticks per method.
+Figure 6: Initial-planning comparison across the six methods in Table IV. (a) Planning
+time versus total team BT nodes, with a logarithmic time axis. (b) LLM calls versus tokens;
+token spacing is linear up to 5,000 and logarithmic above. Purple denotes LLM2RBTP and
+blue denotes baselines. Costs include all scored planning requests; forest size is conditional
+on admission.
+Figure 7: Hardware planning means: (a) LLM calls, (b) tokens in thousands, (c) wall-clock
+planning time, (d) BT nodes, and (e) symbolic ticks. Purple: nominal phase; hatched
+blue: continuation. Costs include failed requests; structure is conditional on admission or
+verification.
+IV
+State-Bound Runtime Adaptation
+A
+Failure State and Recovery Context
+Replacement halts execution; existing-BT responses need no episode. Scenario Sf starts
+from measured sf with Gf fixed by F: recovery retains G; quarantine/rejection uses
+its terminal criteria. The LLM cannot relax goals, and exhausted retries do not justify
+rejection. The context is:
+Cf = ⟨m, r, hs⟩,
+hs = H(sf),
+(5)
+where r is the installed revision. Canonical state includes grounded predicates, relevant lo-
+cations, robot/action status, resource owners, completed effects, and active waits/deadlines.
+Fence old dispatch and acknowledge outstanding actions before capture under Lm; sensor,
+timer, and completion updates use the same gate. Planning releases it, so context may
+change. Contracts and schema remain fixed.
+6
+
+
+Algorithm 1. Budgeted generation and runtime replacement
+Inputs: S, m, C = K + 1, B. Budget b is passed by reference; v enables nominal rechecking. Failed
+admission returns ⊥.
+1 function Propose(S, z, b, v)
+2
+P ←⊥; D ←∅
+3
+while b > 0 and not cancelled do
+4
+b ←b −1; P ←M(S, z, P, D)
+5
+D ←StaticCheck(S, P)
+6
+if D = ∅: D ←SimulateB(S, P)
+7
+if D = ∅and v: independently re-parse and repeat both checks; return ⊥on failure.
+8
+if D = ∅return P
+9
+end while; return ⊥
+10 b ←C; P ←Propose(S, ∅, b, true)
+11 if P = ⊥return ⊥; else dispatch exact P.
+12 on replacement fault f: fence dispatch, halt, acknowledge outstanding actions; fix contract goal Gf;
+b ←C.
+13 while b > 0 and mission m active do
+14
+Under Lm, capture Cf and installed P; release; form Sf from sf, Gf.
+15
+˜︁P ←Propose(Sf, (f, P), b, false); if ⊥, break.
+16
+Bind Γ; prepare immutable executor without effects; abort on preparation failure.
+17
+Acquire Lm; re-read and test Eq. (7).
+18
+if pass: atomically publish executor, r + 1, and first dispatch; release Lm; return ˜︁P.
+19
+Release Lm; discard executor/certificate; retry without resetting b.
+20 end while; remain halted; return ⊥.
+API/parse failures consume calls and return diagnostics. All writers and dispatchers obey Lm; rejected
+attempts publish nothing.
+B
+LLM-Generated Continuation Forest
+From Sf, the fault observation, and the installed forest, the LLM authors a complete
+continuation ˜︁P in the format of Eq. (2). Starting from sf avoids replaying completed
+actions. Equations (4) and (3) apply without advancing r. The certificate binds context
+and accepted artifact:
+Γ = ⟨m, r, hs, hP ⟩,
+hP = H( ˜︁P).
+(6)
+C
+Checked Revision Commit
+Prepare a faithful immutable executor from Eq. (6), without commands or state effects.
+Acquire Lm, shared by all writers/dispatchers, and re-read:
+m′ = m,
+r′ = r,
+H(s′) = hs,
+H( ˜︁P′) = hP ,
+(7)
+where primes denote current values. Mismatch discards the executor/certificate; release
+the gate, refresh context, and regenerate while calls remain. Corrections and refreshes
+share three calls; Gf remains fixed. Mission change cancels the episode; exhaustion leaves
+the team halted. A rejected attempt never advances r or dispatches its candidate.
+Success atomically publishes the executor, r + 1, and first dispatch under Lm, without
+interleaving or partial visibility. Later dispatch rejects superseded revisions. Dispatch
+authorizes/enqueues work; physical completion is asynchronous.
+D
+Admission Guarantee
+Assume consistent snapshots, fixed contracts, trusted certificates, canonical serialization
+without relevant digest collisions, faithful immutable executors, and gate-compliant writ-
+7
+
+
+ers/dispatchers. A successful commit then installs an admitted continuation whose source
+context matches the current mission, revision, and represented state.
+Argument. Equation (6) binds acceptance to context and artifact. Equation (7) checks
+both while Lm excludes updates; immutability and atomic publication preserve them
+through first-dispatch authorization. Each retry needs a fresh certificate. This proves
+neither physical completion nor post-release stability; the budget ensures termination, not
+recovery.
+V
+Experimental Evaluation
+A
+Evaluation Questions and Simulation Protocol
+We assess contract/context errors (RQ1), valid commits and recovery (RQ2), outcome–
+latency tradeoffs (RQ3), and reproducibility (RQ4).
+The Isaac Sim suite contains 36 nominal (SAT), ten forced-failure (FAIL), two infeasible
+(UNSAT), and two development (DEV) tasks. Each uses ten seeded start/goal configura-
+tions preserving capabilities, dependencies, and its designated fault or infeasibility. Each
+of the six methods uses the same 500 task–configuration pairs, yielding 3,000 trials: 2,880
+scored and 120 DEV. UNSAT may terminate without dispatch.
+Teams of three to five fixed/mobile manipulators, logistics platforms, and humanoids
+perform handoffs, assembly, transport, inspection, and shared-resource tasks (Fig. 4).
+Faults affect grasps, supplies, temperature, tools, passages, support, or sensing. Eight FAIL
+tasks require recovery; FAIL04 requires quarantine; FAIL10 permits alternate inspection
+or justified rejection. Initial and fault episodes have separate C = 3 budgets, shared by
+corrections and refreshes. Simulation uses B = 200 ticks; physical deadlines are separate
+contract parameters.
+B
+Hardware Setup and Trial Protocol
+B2–Z1 carries a thermal camera for pipe inspection; Husky A300–Franka FR3 removes
+obstructions and closes valves (Fig. 5). Four conditions use ten distinct seeded layouts/start–
+goal configurations each, totaling 40 trials. Seeds identify layouts, not deterministic sensing
+or human motion.
+I, heating anomaly: thermal observations trigger a verified valve-maintenance forest.
+II, object obstruction: a continuation relocates the object before intervention. III,
+person obstruction: a bounded wait-and-repeat continuation resumes after clearance. IV,
+no anomaly: strict success requires no false alarm, unnecessary maintenance assignment,
+or valve actuation.
+The exact verified forests execute without repair; Cases II–III use the commit protocol in
+Sec. IV-C. Records link observations, forests, verification, commit, and terminal outcomes.
+C
+Metrics and Success Criteria
+Costs include API calls, input-plus-output tokens, and request-to-terminal wall time,
+including failures, corrections, and checks. Initial and continuation episodes are separate;
+hardware interpretation differs from forest generation. Nodes and symbolic ticks are
+conditional on admission or verification, even if commit is rejected. Eligible task means
+are:
+¯x =
+1
+|T |
+∑︂
+j∈T
+1
+nj
+nj
+∑︂
+i=1
+xji,
+(8)
+8
+
+
+where nj > 0 counts eligible episodes. Initial costs use 48 scored tasks; structure uses
+admitted forests from 46 executable tasks. DEV is separate. Continuation costs pool
+requests; structure averages verified-forest task means. Hardware uses condition/phase
+means.
+First/final acceptance distinguish initial candidates from correction. Physical completion
+must meet terminal conditions within its deadline; FAIL uses recovery/quarantine/rejection
+contracts. UNSAT recognition requires an explicit contradiction, beyond non-admission.
+Detection uses injected faults; false alarms use nominal trials.
+Execution time averages successful-run task means in simulator seconds, excluding
+LLM pauses. Hardware mission time spans approach to decision; detection spans fault
+onset to monitor; replanning spans request to verified candidate; fault-to-terminal spans
+onset to outcome. Simulator and wall-clock durations are never added.
+D
+Controlled Ablation Protocol
+Ten fault tasks with ten configurations share forests, snapshots, observations, and contracts;
+external triggers isolate recovery from detection. Variants use existing BTs (E), schema
+checks (S), static checks without simulation (V), verification with unchecked installation
+(U), non-atomic recheck (N), or the full system (F). S/V retain the gate. Candidate replay
+isolates rejection; matched regeneration tests feedback within three calls. All 100 snapshots
+enter outcome/invalid-dispatch denominators, including non-admission.
+E
+Commit Stress Tests and Records
+U/N/F share candidates and schedules. Barrier-controlled tests isolate unchanged con-
+texts, binding mismatches, delayed updates/completions, check/install races, and obsolete
+commands. Rejection, valid commits, refresh recovery, halts, and overhead are separate
+endpoints. All variants retain revision tags; recovery never erases invalid dispatch.
+Episode/attempt IDs link configurations, model/API settings, schema/ contracts,
+canonical snapshots/artifacts, calls/tokens, diagnostics, remaining budget, ticks, commit
+reason, dispatch tags, and outcome. Monotonic timestamps retain clock domains and
+timeout/cancellation reasons. The statistical protocol specifies paired task means and a
+task bootstrap retaining configurations/variants together (10,000 resamples; seed 0; 95%
+percentile intervals); hardware uses 95% Wilson intervals. Brackets in Tables II–VI give
+95% intervals. Timing records retain denominators and censoring rules.
+F
+Baseline Configuration
+Baselines are LLM-as-BT-Planner [2], LLM-BT [19], BETR-XP-LLM [20], LLM-HBT [4],
+and MRBTP [3]. LLM-based methods use gpt-5.6-sol [21] with default temperature;
+LLM-BT also uses DistilBERT [22]. MRBTP’s LLM plugin is disabled. Native procedures
+remain unchanged; our variants have the three-call cap. Recovery compares LLM-HBT
+and state-adapted MRBTP; adapter/translation time counts. Manifests retain reasoning
+effort, output limits, request dates, and model/API versions.
+9
+
+
+Group
+n
+Admit (%)
+Outcome (%)
+Exec. (s)
+SAT
+360
+94.4
+[91.6–96.4]
+90.0
+[86.5–92.7]
+143.2
+[131.5–154.9]
+FAIL
+100
+100.0
+[96.3–100.0]
+80.0
+[71.1–86.7]
+199.5
+[168.6–230.4]
+UNSAT
+20
+0.0
+[0.0–16.1]
+90.0
+[69.9–97.2]
+–
+DEV
+20
+100.0
+[83.9–100.0]
+100.0
+[83.9–100.0]
+70.0
+[45.7–94.3]
+Table II: Simulation outcomes with 95% intervals. Outcome: completion (SAT/DEV),
+fault-contract success (FAIL), or infeasibility recognition (UNSAT). Exec.: simulator
+seconds conditional on outcome; DEV is unscored.
+Variant
+O
+I
+S
+Time
+E
+28 [20.1–37.5]
+0 [0.0–3.7]
+0 [0.0–3.7]
+–
+S
+55 [45.2–64.4]
+18 [11.7–26.7]
+0 [0.0–3.7]
+18/44
+V
+68 [58.3–76.3]
+8 [4.1–15.0]
+0 [0.0–3.7]
+46/92
+U
+74 [64.6–81.6]
+0 [0.0–3.7]
+12 [7.0–19.8]
+109/158
+N
+79 [70.0–85.8]
+0 [0.0–3.7]
+4 [1.6–9.8]
+110/159
+F
+84 [75.6–89.9]
+0 [0.0–3.7]
+0 [0.0–3.7]
+122/176
+Table III: Matched ablation on 100 fault states; variants in Sec. V-D. O/I/S: outcome and
+contract/context errors (% [95% intervals]); time: median/p95 (s).
+VI
+Results
+A
+Simulation Outcomes and Failure Analysis
+Nominal acceptance is 280/360 (77.8%) initially and 340/360 (94.4%) after 45 one-round
+and 15 two-round acceptances. Completion reaches 324/360 (90.0%; 95.3% of admissions;
+Table II). The 36 failures comprise 20 non-admissions and 16 incomplete executions. False
+alarms affect 18/360 nominal trials (5.0%); four trigger unnecessary replanning (1.1%).
+All 100 FAIL trials reach fault injection. Of 96 detections, 26 use existing-BT responses
+(24 outcomes); 70 request replacement (64 verified, 62 committed, 56 outcomes). Thus
+80/100 meet their contracts: 64/80 recoveries, 9/10 quarantines (FAIL04), and 7/10
+outcomes in FAIL10 (five alternate inspections, two justified rejections). Mission completion
+(69) differs from required diversion/rejection (11). The 20 failures comprise four missed
+detections, two failed existing-BT responses, six unverified replacements, two uncommitted
+continuations, and six post-commit failures. UNSAT has 20 non-admissions but 18 explicit
+recognitions; DEV has 19 first-pass and 20 final admissions/completions.
+B
+Ablation Results: Contract Errors and Recovery
+Table III pairs outcomes with contract/context errors over 100 matched snapshots. Controls
+separate unsupported actions, missing producers, branch-dependent precondition/resource
+failures, and context invalidation. E retains fallback/wait behavior. These externally trig-
+gered trials differ from 70 monitor-selected replacements and 80/100 end-to-end outcomes;
+rejection alone is not useful recovery.
+10
+
+
+Approach
+Calls
+Tokens
+Time
+Nodes
+Ticks
+Admit (%) Complete (%)
+LLM-as-BT-Planner
+23.0±1.6
+60.9±4.4
+159.0±11.2 280.0±12.0 55.0±2.0 92.6 [89.8–94.7] 85.0 [80.9–88.3]
+LLM-BT
+1
+3.5±0.2
+11.4±0.8 259.0±11.0 55.0±2.0 90.0 [86.9–92.4] 83.3 [79.1–86.8]
+BETR-XP-LLM
+1 1.59±0.11
+3.3±0.2 259.0±11.0 55.0±2.0 91.5 [88.6–93.7] 86.1 [82.2–89.3]
+LLM-HBT
+45.0±3.2 110.5±7.9
+97.1±6.9 276.0±12.0 55.0±2.0 96.1 [93.9–97.5] 90.6 [87.1–93.2]
+MRBTP
+0
+0 0.060±0.004 259.0±11.0 55.0±2.0 97.8 [96.0–98.8] 91.1 [87.7–93.6]
+LLM2RBTP
+1.73±0.12
+44.5±3.2
+125.8±8.9
+74.0±3.0 55.0±2.0 95.7 [93.4–97.2] 90.0 [86.5–92.7]
+Table IV: Initial planning: costs use 480 requests across 48 tasks; structure is conditional
+on admission in 46 executable tasks. Means ± 95% half-widths; tokens in thousands, time
+in seconds. Admission (460 executable trials) and completion (360 nominal trials) are
+percentages [95% intervals].
+Group
+Calls
+Tokens
+Time
+Nodes
+Ticks
+SAT
+1.32
+[1.21–1.43]
+44.6
+[41.0–48.3]
+126.1
+[115.8–136.4]
+74.1
+[70.5–77.7]
+55.1
+[52.4–57.8]
+FAIL
+2.99
+[2.53–3.00]
+44.3
+[37.5–51.2]
+125.2
+[105.8–144.6]
+73.5
+[66.7–80.3]
+54.6
+[49.5–59.7]
+UNSAT
+2.90
+[1.90–3.00]
+43.4
+[28.4–58.5]
+122.7
+[80.2–165.2]
+–
+–
+DEV
+1.10
+[1.00–1.48]
+44.5
+[29.1–60.0]
+125.8
+[82.2–169.4]
+56.0
+[44.4–67.6]
+41.5
+[32.9–50.1]
+Table V: Initial-planning means with 95% intervals. Costs include all requests; nodes/ticks
+are conditional on admission. Tokens in thousands; time in wall-clock seconds.
+Planner
+O
+I
+S
+Time
+Calls
+MRBTP+R
+78
+[68.9–85.0]
+3
+[1.0–8.5]
+5
+[2.2–11.2]
+0.8/1.6
+0
+LLM-HBT
+77
+[67.8–84.2]
+4
+[1.6–9.8]
+6
+[2.8–12.5]
+94/151
+24.00
+[20.28–27.72]
+LLM2RBTP
+84
+[75.6–89.9]
+0
+[0.0–3.7]
+0
+[0.0–3.7]
+122/176
+2.60
+[2.20–3.00]
+Table VI: Recovery on 100 common fault states. O/I/S: outcome, contract-invalid dispatch,
+invalid-context dispatch (%, with 95% intervals). Time: median/p95 (s). Calls include all
+regeneration requests.
+C
+Comparative Outcomes and Planning Cost
+Tables IV–V give initial means. SAT/FAIL/UNSAT/DEV use 360/100/20/20 cost episodes
+and 340/100/0/20 admitted forests. The 70 fault-continuation requests average 2.60 calls,
+30,750 tokens, and 125.2 s; 64 verified forests average 55.5 nodes and 40.4 ticks across tasks.
+Four unnecessary nominal replans are excluded.
+Table IV and Fig. 6 show smaller admitted forests but slower planning than MRBTP
+and the one-call baselines. Admission/completion denominators contextualize compactness,
+which also depends on behavior coverage and MRBTP’s backup structures; all methods
+average 55 symbolic ticks.
+Table VI compares matched-state outcomes and latency. MRBTP+R rebuilds from the
+changed state through an explicit adapter; LLM-HBT retains native extension/reassignment.
+All requests count, including termination at a shared 180 s planning deadline. Physical
+deadlines remain task-defined.
+11
+
+
+Case
+Outcome
+Mission
+Detect
+Replan
+Fault-to-
+terminal
+I
+9/10
+180
+–
+–
+–
+II
+8/10
+340
+0.8
+110
+215
+III
+8/10
+290
+0.6
+75
+270
+IV
+9/10
+85
+–
+–
+–
+Table VII: Hardware outcomes and phase means (s). Mission: approach to decision;
+detection/replanning: obstructions. Outcome and timing populations differ.
+Condition
+Event
+U
+N
+F
+Unchanged valid
+Commit
+20
+20
+20
+Mission changed
+Bad
+20
+0
+0
+Revision changed
+Bad
+20
+0
+0
+State changed
+Bad
+20
+0
+0
+Artifact substituted
+Bad
+20
+0
+0
+Check/install race
+Bad
+20
+20
+0
+Old queued entries
+Dispatch
+0
+0
+0
+Refresh episode
+Recovery
+–
+–
+16
+Persistent changes
+Halt
+–
+–
+4
+Gate overhead median/p95 (ms)
+–
+1/2
+2/5
+Table VIII: Commit tests: 20 cases/test; refresh rows partition 20 episodes. Entries
+count events; Bad: invalid-context dispatch. U/N/F: Sec. V-D. Overhead excludes genera-
+tion/validation.
+D
+Hardware Outcomes and Planning
+Hardware achieves 34/40 required outcomes: 25/30 valve closures and 9/10 strict no-
+anomaly controls (Table VII). Thermal detection succeeds in 29/30 trials (9, 10, and 10 in
+Cases I/II/III); each obstruction type is detected in 10/10. Case IV’s false alarm causes
+neither maintenance deployment nor actuation but fails its criterion. Under binomial
+independence, 95% Wilson intervals are 59.6–98.2% for Cases I/IV and 49.0–94.3% for
+II/III; they exclude repeated-setup dependence.
+Twenty obstruction requests yield 19 verified candidates, 18 commits, and 16 completions
+(80.0% of requests; 88.9% of commits). Cases II/III contribute 9/10 and 10/10 verified
+candidates, respectively, 9/10 commits each, and eight completions each.
+Figure 7 reports phase means. Nominal planning includes thermal interpretation and a
+policy, including no intervention; admission does not imply correct recognition. Costs use
+ten requests/condition/phase; structure uses ten nominal artifacts and nine/ten verified
+continuations in II/III. Successive forests are not summed.
+E
+Commit Protection, Retry Progress, and Overhead
+Table VIII separates protection from progress. Mismatches follow verification; substitution
+precedes immutable executor construction. A forced check/install race contrasts non-
+atomic checking with gated serialization. Valid controls require first-attempt dispatch;
+transient/persistent changes distinguish recovery from terminal halt.
+Traces link snapshot (r, hs), artifact hP , intervening delta, rejection, remaining calls,
+refreshed context, and terminal commit/halt; attempt IDs distinguish rejection from
+recovery.
+12
+
+
+FAIL means are 0.58 s detection, 125.5 s verified replanning, and 91.0 simulator seconds
+post-fault execution; the 125.2 s all-request cost uses different weighting. Table VII gives
+hardware latencies; local thermal assessment adds 2.0 s separately from model interpretation.
+VII
+Limitations and Conclusion
+LLM2RBTP combines complete model-authored forests, deterministic checking, and atomic
+state-bound replacement. Matched comparisons separate contract errors, context protection,
+useful recovery, and planning latency.
+Admission assumes correct contracts/state; a bounded rollout cannot establish percep-
+tion correctness, collision avoidance, physical safety, or all-schedule validity. Checks can
+reject executable forests; regeneration is costly. Four hardware conditions limit generaliza-
+tion. Compactness or rejection alone does not establish an advantage.
+References
+[1] M. Colledanchise and P. Ögren, Behavior Trees in Robotics and AI: An Introduction.
+CRC Press, 2018.
+[2] J. Ao, F. Wu, Y. Wu, A. Swikir, and S. Haddadin, “LLM-as-BT-Planner: Leveraging
+LLMs for behavior tree generation in robot task planning,” in 2025 IEEE Interna-
+tional Conference on Robotics and Automation (ICRA), pp. 1233–1239, IEEE, 2025.
+[3] Y. Cai, X. Chen, Z. Cai, Y. Mao, M. Li, W. Yang, and J. Wang, “MRBTP: Efficient
+multi-robot behavior tree planning and collaboration,” Proceedings of the AAAI Con-
+ference on Artificial Intelligence, vol. 39, no. 14, pp. 14548–14557, 2025.
+[4] C. Wang, J. Sun, Y. Zhang, M. Zhang, and C. Wu, “LLM-HBT: Dynamic behavior
+tree construction for adaptive coordination in heterogeneous robots.” arXiv preprint
+arXiv:2510.09963, 2025.
+[5] S. Borate, B. Rai B, V. Pardeshi, and M. Vadali, “CoMuRoS—an LLM-based gen-
+eralizable hierarchical task planning and execution framework for heterogeneous
+robot teams with event-driven re-planning,” Frontiers in Robotics and AI, vol. 13,
+p. 1843313, 2026.
+[6] M. Iovino, E. Scukins, J. Styrud, P. Ögren, and C. Smith, “A survey of behavior trees
+in robotics and AI,” Robotics and Autonomous Systems, vol. 154, p. 104096, 2022.
+[7] M. Colledanchise, D. Almeida, and P. Ögren, “Towards blended reactive planning
+and acting using Behavior Trees,” in 2019 International Conference on Robotics and
+Automation (ICRA), pp. 8839–8845, IEEE, 2019.
+[8] I. Singh, V. Blukis, A. Mousavian, A. Goyal, D. Xu, J. Tremblay, D. Fox, J. Thoma-
+son, and A. Garg, “ProgPrompt: Generating situated robot task plans using large
+language models,” in 2023 IEEE International Conference on Robotics and Automa-
+tion (ICRA), pp. 11523–11530, IEEE, 2023.
+[9] B. Liu, Y. Jiang, X. Zhang, Q. Liu, S. Zhang, J. Biswas, and P. Stone, “LLM+P:
+Empowering large language models with optimal planning proficiency.” arXiv preprint
+arXiv:2304.11477, 2023.
+13
+
+
+[10] Z. Zhou, J. Song, K. Yao, Z. Shu, and L. Ma, “ISR-LLM: Iterative self-refined large
+language model for long-horizon sequential task planning,” in 2024 IEEE Interna-
+tional Conference on Robotics and Automation (ICRA), pp. 2081–2088, IEEE, 2024.
+[11] M. Colledanchise and L. Natale, “Handling concurrency in behavior trees,” IEEE
+Transactions on Robotics, vol. 38, no. 4, pp. 2557–2576, 2022.
+[12] A. Tsutsumi, T. Itsuka, Y. Kasahara, T. Kouno, K. Akinari, G. Yamauchi, D. Endo,
+T. Abe, T. Hashimoto, K. Nagatani, and R. Kurazume, “Coordinated control of
+multiple construction machines using LLM-generated behavior trees with flag-based
+synchronization,” 2026. arXiv preprint arXiv:2602.01041.
+[13] T. Yoneda, J. Fang, P. Li, H. Zhang, T. Jiang, S. Lin, B. Picker, D. Yunis, H. Mei,
+and M. R. Walter, “Statler: State-maintaining language models for embodied reason-
+ing,” in 2024 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 15083–15091, IEEE, 2024.
+[14] Z. Liu, A. Bahety, and S. Song, “REFLECT: Summarizing robot experiences for fail-
+ure explanation and correction,” in Proceedings of The 7th Conference on Robot Learn-
+ing, vol. 229 of Proceedings of Machine Learning Research, pp. 3468–3484, PMLR,
+2023.
+[15] Y. Guo, Y.-J. Wang, L. Zha, and J. Chen, “DoReMi: Grounding language model
+by detecting and recovering from plan-execution misalignment,” in 2024 IEEE/RSJ
+International Conference on Intelligent Robots and Systems (IROS), pp. 12123–12130,
+IEEE, 2024.
+[16] Y. Zheng, S. Mao, D. Zhang, and W. Cai, “LLM-enhanced rapid-reflex async-reflect
+embodied agent for real-time decision-making in dynamically changing environments,”
+2025. Accepted by the CVPR 2025 Embodied AI Workshop.
+[17] E. Giunchiglia, M. Colledanchise, L. Natale, and A. Tacchella, “Conditional Behav-
+ior Trees: Definition, executability, and applications,” in 2019 IEEE International
+Conference on Systems, Man and Cybernetics (SMC), pp. 1899–1906, IEEE, 2019.
+[18] S. Serbinowska and T. T. Johnson, “BehaVerify: Verifying temporal logic specifi-
+cations for Behavior Trees,” in Software Engineering and Formal Methods (SEFM),
+pp. 307–323, Springer, 2022.
+[19] H. Zhou, Y. Lin, L. Yan, J. Zhu, and H. Min, “LLM-BT: Performing robotic adaptive
+tasks based on large language models and behavior trees,” in 2024 IEEE International
+Conference on Robotics and Automation (ICRA), pp. 16655–16661, IEEE, 2024.
+[20] J. Styrud, M. Iovino, M. Norrlöf, M. Björkman, and C. Smith, “Automatic behavior
+tree expansion with LLMs for robotic manipulation,” in 2025 IEEE International
+Conference on Robotics and Automation (ICRA), pp. 1225–1232, IEEE, 2025.
+[21] OpenAI, “GPT-5.6 Sol model.” OpenAI API documentation, 2026. Accessed: Sep.
+14, 2026.
+[22] V. Sanh, L. Debut, J. Chaumond, and T. Wolf, “DistilBERT, a distilled version of
+BERT: Smaller, faster, cheaper and lighter.” arXiv preprint arXiv:1910.01108, 2019.
+14

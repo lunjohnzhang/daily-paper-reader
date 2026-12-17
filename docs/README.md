@@ -51,14 +51,14 @@
       <span class="dpr-home-dashboard-kicker">2026-12-17</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 6 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
-    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>2</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>1</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>2 次</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-17 01:13:04 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-17 22:26:45 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选 3 篇多智能体协作论文，重点精读团队规模变化的协同搬运与视觉编队导航。最值得关注：基于蒸馏的 CTDE（集中训练、分散执行）框架通过局部避碰，支持不同规模团队的未知物体协作运输；RSSS 用“真实到仿真再到集群”的流程，实现可扩展的纯视觉弹性编队导航。建议普通读者优先看这两篇精读文章，理解“局部感知、分散决策”如何让机器人团队更稳健地协作。</p>
+<p>今日共筛出6篇机器人/智能体方向论文，精读4篇、速读2篇，重点看“未知物体协同搬运的蒸馏式CTDE”与“Real-to-Sim-to-Swarm规模化视觉编队导航”这两个方向，两者均获8.0分且聚焦多机器人协作。若只想抓核心，可优先读这两篇精读，留意其如何用蒸馏或仿真迁移解决团队规模变化与局部避障；下步建议普通读者先读精读部分的两篇总结，再按兴趣决定是否看速读论文。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">2 篇</strong>
+    <strong class="dpr-home-dashboard-count">4 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Distillation-Based CTDE for Collaborative Transportation of Unknown Objects Across Team Sizes with Local Collision Avoidance">Distillation-Based CTDE for Collaborative Transportation of Unknown Objects Across Team Sizes with Local Collision Avoidance</span></li><li><span class="dpr-home-dashboard-paper-title" title="RSSS: Real-to-Sim-to-Swarm for Scalable Vision-Only Elastic Formation Navigation">RSSS: Real-to-Sim-to-Swarm for Scalable Vision-Only Elastic Formation Navigation</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Distillation-Based CTDE for Collaborative Transportation of Unknown Objects Across Team Sizes with Local Collision Avoidance">Distillation-Based CTDE for Collaborative Transportation of Unknown Objects Across Team Sizes with Local Collision Avoidance</span></li><li><span class="dpr-home-dashboard-paper-title" title="RSSS: Real-to-Sim-to-Swarm for Scalable Vision-Only Elastic Formation Navigation">RSSS: Real-to-Sim-to-Swarm for Scalable Vision-Only Elastic Formation Navigation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Mixed-Dimensional Graph Coordination for Resource-Constrained Ground-Aerial Agricultural Teams">Mixed-Dimensional Graph Coordination for Resource-Constrained Ground-Aerial Agricultural Teams</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>2</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">1 篇</strong>
+    <strong class="dpr-home-dashboard-count">2 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Mixed-Dimensional Graph Coordination for Resource-Constrained Ground-Aerial Agricultural Teams">Mixed-Dimensional Graph Coordination for Resource-Constrained Ground-Aerial Agricultural Teams</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Distributed Proximal Parameterized Optimization with Applications to Safe Distributed Control">Distributed Proximal Parameterized Optimization with Applications to Safe Distributed Control</span></li><li><span class="dpr-home-dashboard-paper-title" title="KeyTree: Efficient RL Post-Training for Interactive Robot World Models with Adaptive Prefix Trees">KeyTree: Efficient RL Post-Training for Interactive Robot World Models with Adaptive Prefix Trees</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>2</strong></span></div>
 </section>
 </div>
 
