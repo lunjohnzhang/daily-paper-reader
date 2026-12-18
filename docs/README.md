@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-17</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-18</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 6 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 4 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
-    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>2 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>2</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-17 22:26:45 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-18 23:18:21 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日共筛出6篇机器人/智能体方向论文，精读4篇、速读2篇，重点看“未知物体协同搬运的蒸馏式CTDE”与“Real-to-Sim-to-Swarm规模化视觉编队导航”这两个方向，两者均获8.0分且聚焦多机器人协作。若只想抓核心，可优先读这两篇精读，留意其如何用蒸馏或仿真迁移解决团队规模变化与局部避障；下步建议普通读者先读精读部分的两篇总结，再按兴趣决定是否看速读论文。</p>
+<p>今日精选4篇多智能体规划论文，其中2篇由LLM驱动、评分均为9.0/10的精读论文领衔。最值得关注的是LLM如何自动适配MAPF算法并发现终身路径规划的引导图，这两项都直接关系到复杂多智能体环境的部署效率。普通读者可从“LLM辅助多机器人调度”这条主线入手，留意这类方法在仓储物流与车队调度场景中的落地进展。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">4 篇</strong>
+    <strong class="dpr-home-dashboard-count">2 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Distillation-Based CTDE for Collaborative Transportation of Unknown Objects Across Team Sizes with Local Collision Avoidance">Distillation-Based CTDE for Collaborative Transportation of Unknown Objects Across Team Sizes with Local Collision Avoidance</span></li><li><span class="dpr-home-dashboard-paper-title" title="RSSS: Real-to-Sim-to-Swarm for Scalable Vision-Only Elastic Formation Navigation">RSSS: Real-to-Sim-to-Swarm for Scalable Vision-Only Elastic Formation Navigation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Mixed-Dimensional Graph Coordination for Resource-Constrained Ground-Aerial Agricultural Teams">Mixed-Dimensional Graph Coordination for Resource-Constrained Ground-Aerial Agricultural Teams</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Refit: LLM-Driven Adaptation of MAPF Algorithms to New Agent Models">Refit: LLM-Driven Adaptation of MAPF Algorithms to New Agent Models</span></li><li><span class="dpr-home-dashboard-paper-title" title="AutoGGO: LLM-Driven Auto Discovery of Guidance Graph for Lifelong Multi-Agent Path Finding">AutoGGO: LLM-Driven Auto Discovery of Guidance Graph for Lifelong Multi-Agent Path Finding</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>2</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -94,7 +94,7 @@
     <strong class="dpr-home-dashboard-count">2 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Distributed Proximal Parameterized Optimization with Applications to Safe Distributed Control">Distributed Proximal Parameterized Optimization with Applications to Safe Distributed Control</span></li><li><span class="dpr-home-dashboard-paper-title" title="KeyTree: Efficient RL Post-Training for Interactive Robot World Models with Adaptive Prefix Trees">KeyTree: Efficient RL Post-Training for Interactive Robot World Models with Adaptive Prefix Trees</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Transport-Aware Digital-Model based Distributed Control Approach for Job Shops with Autonomous Vehicles">Transport-Aware Digital-Model based Distributed Control Approach for Job Shops with Autonomous Vehicles</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Robot Pushing with Differential Drive Dynamics in Cluttered Scenes">Multi-Robot Pushing with Differential Drive Dynamics in Cluttered Scenes</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>2</strong></span></div>
 </section>
