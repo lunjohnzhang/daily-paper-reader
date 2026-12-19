@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-18</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-19</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 4 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>2</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-18 23:18:21 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-19 22:06:32 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选4篇多智能体规划论文，其中2篇由LLM驱动、评分均为9.0/10的精读论文领衔。最值得关注的是LLM如何自动适配MAPF算法并发现终身路径规划的引导图，这两项都直接关系到复杂多智能体环境的部署效率。普通读者可从“LLM辅助多机器人调度”这条主线入手，留意这类方法在仓储物流与车队调度场景中的落地进展。</p>
+<p>今日速读3篇、精读0篇，聚焦LLM多智能体协调、机器人共享运动经验与多目标规划前沿覆盖，三篇均为6.0/10。最值得看的是“从漂移中学习协调”和“共享运动经验”两个方向，均指向多智能体/机器人协作效率。普通读者可先浏览这三篇速读摘要，重点关注协调机制与样本效率的实用启示。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">2 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Refit: LLM-Driven Adaptation of MAPF Algorithms to New Agent Models">Refit: LLM-Driven Adaptation of MAPF Algorithms to New Agent Models</span></li><li><span class="dpr-home-dashboard-paper-title" title="AutoGGO: LLM-Driven Auto Discovery of Guidance Graph for Lifelong Multi-Agent Path Finding">AutoGGO: LLM-Driven Auto Discovery of Guidance Graph for Lifelong Multi-Agent Path Finding</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>2</strong></span></div>
+
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">2 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Transport-Aware Digital-Model based Distributed Control Approach for Job Shops with Autonomous Vehicles">Transport-Aware Digital-Model based Distributed Control Approach for Job Shops with Autonomous Vehicles</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Robot Pushing with Differential Drive Dynamics in Cluttered Scenes">Multi-Robot Pushing with Differential Drive Dynamics in Cluttered Scenes</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Learning Coordination from Drift in LLM-Based Multi-Agent Systems">Learning Coordination from Drift in LLM-Based Multi-Agent Systems</span></li><li><span class="dpr-home-dashboard-paper-title" title="Collective Robot Learning through Shared Motor Experience">Collective Robot Learning through Shared Motor Experience</span></li><li><span class="dpr-home-dashboard-paper-title" title="Sample-Efficient Coverage of Pareto Fronts for Multi-Objective Robot Planning">Sample-Efficient Coverage of Pareto Fronts for Multi-Objective Robot Planning</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>2</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
 </section>
 </div>
 

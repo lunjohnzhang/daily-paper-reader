@@ -1,0 +1,257 @@
+Title: Collective Robot Learning through Shared Motor Experience
+
+URL Source: https://arxiv.org/pdf/2612.22644v1
+
+Published Time: Wed, 16 Dec 2026 18:28:10 GMT
+
+Number of Pages: 6
+
+Markdown Content:
+# Collective Robot Learning through Shared Motor Experience 
+
+Zhekai Duan 1, Kevin Ziyang Xie 1, Xiangyu Wen 1, Shikai Geng 1,Ziyue Xu 2, Ramana Rao Kompella 3, Gaowen Liu 3, Chris Xiaoxuan Lu 1
+
+> 1
+
+University College London 2NVIDIA 3Cisco Research 
+
+Abstract —Deploying generalist vision-language-action (VLA) policies across diverse environments continually generates valu-able robot data, from policy rollouts to newly collected demon-strations, yet this experience is largely wasted because multi-view camera videos capture private spaces or are costly to transmit and store centrally. Federated learning (FL) avoids centralizing raw data, but parameter averaging degrades when heterogeneous clients specialize to distinct scenes and tasks. This raises a central question: how can we enable effective federated learning across heterogeneous robot clients without sharing camera images? In a controlled modality-ablation probe, while visual observations remain essential for scene perception and object interaction, language and proprioceptive state alone capture coarse closed-loop trajectory structure. Building on this finding, we hypoth-esize that sharing image-free motor experience consisting of encoded instructions, states, and actions can supervise absent tasks and mitigate cross-client interference during aggregation. We test this hypothesis through federated co-training, where each client trains jointly on local demonstrations and shared peer data, updating only the action module on peer experience and weighting senders by trajectory consistency to preserve visual grounding. Evaluations with π0.5 and GR00T N1.7 across LIBERO, RoboCasa365, and real-world experiments support our hypothesis, consistently outperforming FedAvg and common FL drift-mitigation algorithms. 
+
+I. I NTRODUCTION 
+
+Vision-language-action (VLA) models [1, 15, 14] have substantially advanced generalist manipulation, yet improving them across diverse tasks and environments still relies on robot interaction data that remains far scarcer than web-scale vision– language data [5]. As generalist policies are deployed across distributed labs, homes, and workspaces, each site continually generates valuable data, including policy rollouts and newly collected demonstrations. In practice, this deployment experi-ence is largely wasted rather than fed back into the pretrained policy, as multi-view camera videos capture private spaces or are costly to transmit and store centrally. Federated learning (FL) [10, 3] provides a potential solution by aggregating policy updates without centralizing raw data. However, robot deployments are highly heterogeneous across clients, differing in visual scenes, instructions, and action trajectories [11, 20, 9]. When each client fits a policy solely to its local demonstrations (Fig. 1), client updates specialize locally and conflict under parameter averaging (FedAvg) [10]. This raises our research question: How can we enable effective federated learning across highly heterogeneous robot clients? 
+
+We hypothesize that sharing lightweight motor experience without bulky and sensitive images can provide supervision on client 1 p1
+
+> “turn on the sink faucet”
+
+client K pK
+
+> “place the toasted item on a plate”
+
+Centralized pooled data ✓
+
+> a
+
+FedAvg parameter averaging ✗  
+
+> a
+> target pkpolicy server
+
+θ1
+
+θK θ
+
+Fig. 1. Federated learning across heterogeneous robot clients. When clients train on distinct tasks, parameter averaging can deviate from each task’s demonstrated actions (schematic densities; scenes from RoboCasa365 [13]). 
+
+absent tasks and mitigate cross-client interference during ag-gregation. While vision remains essential for scene-level per-ception and object interaction, a controlled modality-ablation probe (Sec. IV) indicates that proprioceptive state anchors rollouts onto valid trajectories and language disambiguates task modes, enabling their combination to capture coarse task-level trajectory structure without images. Building on this insight, we propose federated co-training with shared motor experience (Sec. V), comprising three design choices: (i) exchanging lightweight motor records of frozen instruction embeddings, states, and action chunks while keeping camera images local; (ii) training the full policy locally while updating only the action module on peer motor records to preserve visual grounding; and (iii) weighting each sender by its path-signature trajectory consistency to regulate shared supervision under a lack of visual guidance. Evaluations with π0.5 [15] and GR00T N1.7 [14] on LIBERO [8], RoboCasa365 [13], and real-world and real-to-sim SO-101 manipulation [18] support our hypothesis: feder-ated co-training outperforms FedAvg and standard FL drift-mitigation baselines, approaching centralized training with images kept local, while ablations and spatial perturbations confirm the roles of action-only shared updates, sender weight-ing, and local visual refinement. arXiv:2612.22644v1 [cs.RO] 14 Dec 2026 demonstrations o, ℓ, s ℓ, s shared across clients ℓ s               
+
+> task 1: “turn on the stove” task 2: “pick up the black bowl from table center and place it on the plate” initial end-effector pose Fig. 2. End-effector rollout trajectories under different conditioning modalities. Demonstrations (left) and closed-loop π0.5rollouts (50 per task) for turning on the stove (blue) and placing the black bowl on the plate (orange) across two LIBERO scenes sharing an initial arm pose. Without images o,language ℓalone drifts off demonstrated paths and state salone splits across tasks, whereas highlighted (ℓ, s )matches both task trajectories (Table I).
+
+II. R ELATED WORK 
+
+Recent work explores federated learning for VLA mod-els primarily through specialized architectures or aggrega-tion rules. FedVLA [11] and FedMVLA [9] use custom model architectures, such as mixture-of-experts scene routing or modality-decoupled compression, paired with specialized server aggregation rather than post-training off-the-shelf gen-eralist VLA checkpoints. ForgeVLA [20] adapts a pretrained VLA, but targets missing language annotations via auxiliary instruction classifiers, contrastive losses, and adaptive aggrega-tion. Most closely related, a recent empirical study [3] bench-marks federated fine-tuning directly on off-the-shelf pretrained VLAs, showing that standard FedAvg outperforms alternative FL optimizers yet still degrades under strong task and scene heterogeneity when clients exchange model updates alone. Rather than modifying pretrained VLA architectures, re-placing FedAvg, or sharing complete demonstrations [19], we mitigate cross-client heterogeneity by sharing lightweight, image-free motor experience across clients. III. P RELIMINARIES 
+
+Conditional flow-matching policies. We consider robot demonstrations (o, ℓ, s, a ) with camera images o, language instruction ℓ, proprioceptive state s, and action chunk a over horizon H. Flow-matching policies [7, 1] model pθ (a | o, ℓ, s )
+
+via a velocity field vθ (aτ , τ | o, ℓ, s ) with parameters θ,coupling a multimodal backbone for (o, ℓ ) with an action module predicting vθ [15, 14]. Given a0 ∼ N (0 , I ) and 
+
+τ ∈ [0 , 1] with aτ = (1 − τ )a0 + τ a , training minimizes 
+
+L(θ; a | o, ℓ, s ) = Eτ,a 0 [∥vθ (aτ , τ | o, ℓ, s ) − (a − a0)∥22], (1) and inference integrates vθ (aτ , τ | o, ℓ, s ) from τ = 0 to 1.
+
+Federated robot learning. We focus on K clients that share a robot embodiment and state–action space across distinct visual scenes and tasks. Starting from a pretrained policy θ,each client holds a local dataset Dk of complete demonstra-tions (o, ℓ, s, a ). Without centralizing {D k}Kk=1 , each round initializes θk ← θ, optimizes Eq. 1 on Dk, and averages client policies via FedAvg [10], θ ← 1
+
+> K
+
+∑︁ Kk=1 θk. Under client heterogeneity, fitting θk solely to Dk specializes vθk locally while drifting on absent tasks, degrading vθ .IV. C ONDITIONING MODALITIES IN ACTION GENERATION 
+
+Ideally, a federated policy should capture an action distribu-tion comparable to centralized training on ⋃︁ Kk=1 Dk. Sharing actions provides clients with absent tasks, yet actions alone lack context for which task to execute and when each motion applies. Complete demonstrations supply this context, but camera images o are sensitive and bulky to transmit. While visual perception remains essential at deployment, we probe how much task-level trajectory structure non-visual modalities retain in closed-loop rollouts. 
+
+Controlled modality-ablation probe. We study two manip-ulation tasks in LIBERO [8] across distinct tabletop scenes that share nearly identical initial end-effector poses ( 0.3 cm apart) and reach distinct targets ( 48 cm apart): “turn on the stove” 
+
+and “pick up the black bowl from table center and place it on the plate” . Following the π0.5 fine-tuning recipe [15], we train eight centralized policies across all subsets of (o, ℓ, s )
+
+for 3,000 steps (batch size 256 , AdamW at 5 × 10 −5). To omit a modality, we mask out camera tokens for o, supply an empty string for ℓ, or replace s with its dataset mean. We run 50 closed-loop rollouts per task, replanning every 5 steps (Fig. 2). To quantify how closely closed-loop rollouts match the demonstrated trajectory distribution, we use signature max-imum mean discrepancy (SigMMD) [2], which compares sequential paths of variable length. For a trajectory X =(x0, . . . , x T ), its level-five discrete path signature with linear kernel κ(x, y ) = ⟨x, y ⟩ and tensor normalization Λ is 
+
+Φ( X) = Λ (︄ 
+
+> T
+
+∏︂ 
+
+> t=1
+
+(︁ 
+
+1 + κ(xt, ·) − κ(xt−1, ·))︁)︄ ,
+
+and SigMMD measures mean-signature distance, 
+
+Dsig =⃦⃦ Erollout [Φ( X)] − Edemo [Φ( X)] ⃦⃦ 2. (2) We report the U-statistic estimate ˆ︁ Dsig on standardized end-effector paths and action sequences (cumulative pose com-mands plus gripper) in Table I. Policies conditioned on camera images o achieve low ˆ︁ Dsig 
+
+across all subsets ( 1.8 to 6.7 on paths; Table I), because images show both which scene the robot is in and the positions of the arm and objects. Without o, unconditioned rollouts ( None , 52 .0
+
+and 41 .6) and language-only rollouts ( ℓ, 36 .1 and 45 .9) drift (a) FedAvg      
+
+> server aggregated policy θ
+> broadcast aggregate
+> clients local demonstrations
+> backbone action module L
+
+(b) Federated co-training                          
+
+> server aggregated policy θ
+> broadcast aggregate
+> clients one policy θk
+> local demonstrations
+> backbone action module L
+> backbone action module L
+> +
+> λp
+> update peer motor records from server vision language instruction ℓinstruction embedding eℓstate action trainable frozen Fig. 3. Federated co-training with shared motor experience. FedAvg trains each client only on local demonstrations. Our method adds shared image-free motor records (eℓ, s, a )weighted by λp, updating only the action module on the shared loss while preserving visually grounded local training. TABLE I ESTIMATED SIG MMD ˆ︁ Dsig BETWEEN ROLLOUTS AND DEMONSTRATIONS
+> (LOWER IS CLOSER ;BOLD MARKS BEST IMAGE -FREE SUBSET ).
+
+End-effector path Action sequence Inputs Stove Bowl Stove Bowl 
+
+o, ℓ, s 1.8 4.2 13.7 10.6 
+
+o, ℓ 3.8 3.4 12.7 11.5 
+
+o, s 3.2 2.4 13.6 11.4 
+
+o 6.7 4.8 12.5 12.0 
+
+ℓ, s 2.6 4.1 13.6 8.0 
+
+ℓ 36.1 45.9 37.0 36.0 
+
+s 30.3 25.5 28.9 22.8 None 52.0 41.6 41.2 47.6 
+
+away from the demonstrated paths without feedback on the arm’s current pose, whereas state-only rollouts ( s, 30 .3 and 
+
+25 .5) follow demonstrated paths smoothly yet split between the two tasks from the shared start pose (Fig. 2). Pairing language and state (ℓ, s ) resolves both issues: s provides closed-loop pose feedback while ℓ specifies the target task, reducing image-free path ˆ︁ Dsig to 2.6 and 4.1 (13 .6 and 8.0 on actions), close to (o, ℓ, s ) at 1.8 and 4.2. Consistent SigMMD trends hold in same-scene probes, on GR00T N1.7 [14], and on RoboCasa365 [13]. 
+
+Implications for sharing motor experience. These find-ings do not diminish the role of vision: camera images o
+
+remain essential for scene perception and object-level inter-action, which (ℓ, s ) cannot observe. Rather, (ℓ, s ) captures enough task-level trajectory structure to convey absent tasks across clients via lightweight non-visual motor records without sharing images. However, as image-free motor records lack visual grounding, unregulated co-training risks weakening sensitivity to o, motivating Sec. V. V. M ETHOD 
+
+In each federated round, our method retains FedAvg while augmenting client-side training with shared image-free motor experience (Fig. 3). Specifically, clients release and receive lightweight peer motor records (Sec. V-A), co-train only the action module on peer motor records alongside full visually grounded local training (Sec. V-B), and weight each sender’s records by trajectory consistency (Sec. V-C). At deployment, the aggregated policy θ runs standard inference under full local observations (o, ℓ, s ).
+
+A. Shared Motor Experience 
+
+From each local demonstration, client k keeps camera im-ages o local, encodes ℓ via the shared frozen text encoder into an instruction embedding eℓ rather than transmitting raw text, and pairs (eℓ, s ) with the conditioned action chunk a to form a compact image-free motor record (eℓ, s, a ). Following Sec. IV, conditioning action chunks on both eℓ and proprioceptive state 
+
+s retains task disambiguation and kinematic structure without sharing visual observations. Before federated training begins, each client uploads these motor records once to the server, which collects all releases and distributes to client k the peer set S−k = {(eℓ, s, a, p ) : p̸ = k} tagged with sender index p. Because each episode’s record occupies only tens of kilobytes rather than megabytes of multi-view video, this one-time upload adds negligible overhead compared with multi-round parameter aggregation. Upon receiving S−k, client k
+
+draws a shared mini-batch from S−k at each local training step: to prevent clients with larger datasets from dominating, each sample first selects a peer client p̸ = k uniformly at random and then draws an action-chunk start step uniformly across p’s demonstrations together with its paired (eℓ, s ).
+
+B. Federated Co-Training 
+
+Given local demonstrations Dk and peer motor records 
+
+S−k, client k initializes θk ← θ in each round and samples independent mini-batches from Dk and S−k at each step (Fig. 3) to minimize 
+
+E(o,ℓ,s,a )∼D k[︁ L(θk; a | o, ℓ, s )]︁ 
+
++ E(eℓ,s,a,p )∼S −k[︁ λp L(θk; a | ∅, e ℓ, s )]︁ , (3) where L is the conditional flow-matching loss (Eq. 1) and λp ∈
+
+[0 , 1] is the sender weight of p (Sec. V-C), which scales each shared sample’s loss without altering the uniform sampling in Sec. V-A. On the shared branch, ∅ denotes omitted camera images (masked image tokens in π0.5 and zeroed frames in GR00T), while eℓ replaces ℓ as task context. 
+
+Updating only the action module on peer motor records. 
+
+Because vision o remains crucial for scene-level object interac-tion (Sec. IV), updating the multimodal backbone on image-free inputs risks shifting visual–language representations to disregard camera signals. At each step, we therefore separate parameter updates across the two branches (Fig. 3b): the local loss on Dk updates both the backbone and the action module under full (o, ℓ, s ) conditioning, whereas the shared loss sends no gradient to the backbone and updates only the action module (Sec. III). Summing and clipping gradients from both branches lets peer motor records regularize vθk on absent tasks prior to server averaging θ ← 1
+
+> K
+
+∑︁ Kk=1 θk, while local data keeps backbone representations visually grounded. 
+
+C. Sender Weighting via Trajectory Consistency 
+
+Excluding the backbone from shared-branch updates pro-tects visual–language representations, yet the action module itself still relies on visual features to refine trajectories. Ex-cessive supervision from image-free records (∅, e ℓ, s, a ) can therefore weaken the aggregated policy’s visual grounding on 
+
+o, motivating a sender-specific weight λp ∈ [0 , 1] in Eq. 3. As observed in Sec. IV (Fig. 2, Table I), tasks with diverse demonstrations depend heavily on vision to resolve scene variations, whereas consistent trajectories are well specified by 
+
+(ℓ, s ) alone. Sharing diverse trajectories without o trains peer action modules on ambiguous vision-free targets; we therefore reuse the path-signature map Φ( X) from Eq. 2 to quantify sender p’s trajectory consistency directly from its released actions. Concretely, for demonstration i ∈ { 1, . . . , n p} of a task on sender p, we construct its standardized path Xi from cumulative delta-pose and gripper commands (or joint targets in joint-space control), matching Sec. IV, and unit-normalize its signature feature as ui = Φ( Xi)/∥Φ( Xi)∥2. We then define λp from the mean pairwise cosine similarity of distinct demonstrations: 
+
+λp = clip (︃ 1
+
+np(np − 1) ∑︂ i̸=j
+
+u⊤ 
+
+> i
+
+uj , 0, 1)︃ , (4) averaged equally across tasks when sender p holds multiple tasks. Intuitively, Eq. 4 measures concentration in the signature space underlying SigMMD: consistent demonstrations cluster 
+
+{ui} tightly ( λp → 1) to provide clean image-free supervi-sion, whereas unshared visual variations spread {ui} apart                                                     
+
+> TABLE II MEAN SUCCESS (%) ON EIGHT SIG MMD-SELECTED LIBERO TASKS AND EIGHT ROBO CASA 365 TASK –KITCHEN PAIRS AFTER 100 ROUNDS (MEAN
+> ±STD OVER THREE SEEDS ).
+> LIBERO RoboCasa365 Method π0.5GR00T π0.5GR00T Centralized 93.00 ±0.87 92.58 ±2.38 61.42 ±0.95 63.33 ±1.38
+> FedAvg 66.33 ±3.91 63.67 ±5.14 56.58 ±1.94 54.50 ±2.78
+> Ours 90.92 ±1.18 94.75 ±1.09 59.33 ±2.13 63.75 ±0.87
+
+(λp → 0), automatically downweighting vision-dependent senders once before training without tuning. VI. E XPERIMENTS 
+
+We test our hypothesis across heterogeneous robot clients by evaluating whether co-training on shared image-free motor experience mitigates cross-client interference without sharing camera images while preserving visual grounding. 
+
+A. Experimental Setup 
+
+Policies and baselines. We evaluate π0.5 [15] and GR00T N1.7 [14], following each policy’s fine-tuning recipe. We use FedAvg as our main federated baseline, as prior work [3] and our ablations (Sec. VI-E) find it outperforms alternative FL optimizers on π0.5. We also compare with centralized training on all clients’ complete demonstrations, starting from the same pretrained checkpoint. 
+
+Benchmarks. On LIBERO [8], we assign one task to each of eight clients. To test aggregation under severe client heterogeneity, we select eight of the 40 tasks with the largest minimum pairwise SigMMD between demonstration action trajectories [2]. On RoboCasa365 [13], each of eight clients performs a different task in a different kitchen scene, with 55 demonstrations per client. Object positions and distractors are randomized. Our real-world setup consists of three SO-101 clients, each collecting 50 demonstrations for both stacking orders of a distinct cube-color pair, totaling six tasks and 300 demonstrations. Across these benchmarks, clients differ in both visual observations and state–action distributions. 
+
+Training details. All clients participate in every round of 250 local steps: 100 rounds on LIBERO and RoboCasa365, and 60 rounds on SO-101 ( π0.5). Local and shared batches contain 16 and 8 samples for GR00T on LIBERO, and 32 and 16 otherwise, using λp (Eq. 4) without per-benchmark tuning. FedAvg and our method run identical local updates (with co-training adding shared batches), while Centralized matches aggregate local samples. 
+
+Evaluation. All evaluations run standard visually con-ditioned inference under (o, ℓ, s ). On LIBERO and Robo-Casa365, we evaluate round-100 policies over 50 rollouts per task (400 total; training kitchens with clutter on RoboCasa365) across three training seeds, whereas SO-101 (Sec. VI-D) and ablations (Sec. VI-E) use a single seed. (a) Site A (b) Site B (c) Site C (d) simulation Fig. 4. SO-101 environments. (a–c) Real demonstration collection sites. (d) Simulated evaluation environment. Real-robot evaluation runs at Site C. 020 40 60      
+
+> success (%)  50.0 Centralized 23.3 FedAvg 40.0 Ours 60 trials per policy
+> (a) real robot, Site C
+> 0510 15
+> success (%)
+> 0135
+> maximum displacement (cm) (b) simulation
+> FedAvg Ours Centralized
+> Fig. 5. SO-101 real-robot and real-to-sim results. (a) Real robot, all six tasks. (b) Simulated success over 258 paired layouts per displacement.
+
+B. Results on LIBERO 
+
+On the SigMMD-selected tasks, our method improves over FedAvg by 24.6 percentage points for π0.5 and 31.1 points for GR00T (Table II). By supervising each client on actions from tasks absent from its local data, shared motor experience reduces specialization to a single task before aggregation. Federated co-training also comes within 2.1 points of cen-tralized training for π0.5 and slightly surpasses it on GR00T (94 .75% vs. 92 .58% ), consistent with prior findings that averaging weights across diverse training runs can improve generalization [4, 17]. 
+
+C. Results on RoboCasa365 
+
+We use RoboCasa365 to test federated co-training under greater visual heterogeneity than LIBERO, with clients op-erating in distinct kitchen scenes with randomized object positions and distractors. Our method improves over Fe-dAvg by 2.75 percentage points for π0.5 and 9.25 points for GR00T (Table II). These gains show that peer motor records support learning across visually distinct scenes while local demonstrations supply scene-specific visual grounding. Both policies perform close to their centralized references ( 59 .33% 
+
+vs. 61 .42% for π0.5), with GR00T again slightly exceeding centralized training ( 63 .75% vs. 63 .33% ). 
+
+D. Real-Robot and Real-to-Sim Results on SO-101 
+
+We first evaluate the real-demonstration policies on a phys-ical SO-101 arm at Site C (Fig. 4c) over 10 fixed-reset layouts per task (60 paired trials per policy, up to 120 s each), counting success once the cube is stacked and the arm clears. Across all six tasks, our method reaches 40 .0% success versus 23 .3% for FedAvg and 50 .0% for Centralized (Fig. 5a), improving both Site C’s two local tasks ( 50 .0% vs. 20 .0% FedAvg) and the four cross-site tasks from Sites A and B ( 35 .0% vs. 25 .0% ). To test robustness under controlled spatial perturbations, we further evaluate the same policies zero-shot in Isaac Sim via RoboLab [18] (Fig. 4d) across 258 demonstration-derived layouts perturbed by up to 0, 1, 3, and 5 cm (1,032 paired rollouts per policy; Fig. 5b). Although unadapted rendering and contact dynamics cap final stacking below 10% despite reliable cube contact ( 86 .3% –88 .5% ), our method doubles overall stacking success over FedAvg ( 9.0% vs. 4.5% , with Centralized at 7.8% ) and raises post-contact transport above the target cube from 42 .4% to 45 .6% (Centralized 43 .7% ).      
+
+> TABLE III ABLATION ON UPDATE SCOPE AND SENDER WEIGHTING (ROUND -100
+> SUCCESS , %, SINGLE SEED ;UNWEIGHTED VARIANTS USE λp= 1 ).
+
+LIBERO RoboCasa365 Variant π0.5 GR00T π0.5 GR00T FedAvg 65.75 58.75 56.00 54.00 Whole policy ( λp = 1 ) 87.50 95.50 29.25 59.75 Action only ( λp = 1 ) 88.00 94.75 57.75 59.50 Action only + λp (Ours) 92.25 94.25 59.25 64.25 
+
+At 5 cm displacement, our method retains a 6.6-point trans-port advantage over FedAvg ( 41 .5% vs. 34 .9% ; Centralized 
+
+38 .0% ), whereas stacking narrows to 4.7% (3.5% FedAvg, 
+
+6.2% Centralized), confirming that peer motor records anchor coarse transport while displaced placement still relies on local visual refinement. 
+
+E. Ablation Study 
+
+Update scope and sender weighting. Table III ablates each component against unweighted co-training ( λp = 1 ). Updating all trainable parameters on peer motor records improves LIBERO, but collapses π0.5 on visually diverse RoboCasa365 from 56 .00% to 29 .25% (whereas GR00T’s recipe already freezes its VLM). Restricting shared updates to the action module eliminates this collapse ( 57 .75% ) while preserving LIBERO gains. Replacing uniform λp = 1 with trajectory-consistency weights λp automatically assigns higher weights on LIBERO (mean 0.69 ) than on visually diverse RoboCasa365 ( 0.24 ) and SO-101 ( 0.14 ), further improving LIBERO ( π0.5) to 92 .25% and RoboCasa365 to 59 .25% and 
+
+64 .25% without tuning. 
+
+FL baselines and sample budget. On LIBERO ( π0.5, 100 rounds), FedProx [6] ( 44 .50% ), FedAdam [16] ( 55 .75% ), and sample-matched FedAvg with local batch size 48 ( 65 .25% ,vs. 65 .75% at 32) all fall far short of our method ( 92 .25% ), showing that neither parameter-level drift control nor extra local samples can substitute for supervision on absent tasks. VII. C ONCLUSION 
+
+We showed that sharing lightweight, image-free motor experience enables effective federated learning across het-erogeneous VLA clients without centralizing sensitive, bulky camera videos. Updating only the action module on peer motor records and weighting senders by trajectory consistency transfers task-level skills while preserving visual grounding, substantially narrowing the gap between FedAvg and cen-tralized training. A remaining limitation is that clients still share frozen instruction embeddings alongside state–action trajectories, which assumes a shared text encoder and may retain recoverable task semantics [12]. More broadly, our findings suggest that exploiting how conditioning modalities structure robot behavior offers a practical path toward privacy-conscious collective robot learning. REFERENCES 
+
+[1] Kevin Black, Noah Brown, Danny Driess, Adnan Es-mail, Michael Equi, Chelsea Finn, Niccolo Fusai, Lachy Groom, Karol Hausman, Brian Ichter, Szymon Jakubczak, Tim Jones, Liyiming Ke, Sergey Levine, Adrian Li-Bell, Mohith Mothukuri, Suraj Nair, Karl Pertsch, Lucy Xiaoyang Shi, James Tanner, Quan Vuong, Anna Walling, Haohuan Wang, and Ury Zhilinsky. π0:A vision-language-action flow model for general robot control. arXiv preprint arXiv:2410.24164 , 2024. [2] Ilya Chevyrev and Harald Oberhauser. Signature mo-ments to characterize laws of stochastic processes. Jour-nal of Machine Learning Research , 23(176):1–42, 2022. [3] Zhekai Duan, Kevin Ziyang Xie, Xinyu Tan, Shikai Geng, Chengxu Zhou, Ramana Kompella, Gaowen Liu, and Chris Xiaoxuan Lu. An empirical study and open testbed for federated fine-tuning of vision-language-action models. arXiv preprint arXiv:2609.22973 , 2026. [4] Pavel Izmailov, Dmitrii Podoprikhin, Timur Garipov, Dmitry Vetrov, and Andrew Gordon Wilson. Averaging weights leads to wider optima and better generalization. In Proceedings of the Conference on Uncertainty in Artificial Intelligence , 2018. [5] Alexander Khazatsky, Karl Pertsch, Suraj Nair, et al. DROID: A large-scale in-the-wild robot manipulation dataset. In Proceedings of Robotics: Science and Sys-tems , 2024. [6] Tian Li, Anit Kumar Sahu, Manzil Zaheer, Maziar San-jabi, Ameet Talwalkar, and Virginia Smith. Federated optimization in heterogeneous networks. In Proceedings of Machine Learning and Systems , volume 2, pages 429– 450, 2020. [7] Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu, Maximilian Nickel, and Matt Le. Flow matching for generative modeling. In Proceedings of the International Conference on Learning Representations , 2023. [8] Bo Liu, Yifeng Zhu, Chongkai Gao, Yihao Feng, Qiang Liu, Yuke Zhu, and Peter Stone. LIBERO: Benchmarking knowledge transfer for lifelong robot learning. In Ad-vances in Neural Information Processing Systems , 2023. [9] Zhuodong Liu, Xiangyu Li, Chunhong Yuan, Hongyang Du, Bodong Shang, Qingqing Wu, Tony Q. S. Quek, and Mohsen Guizani. Modality-decoupled federated learning for privacy-preserving embodied intelligence in 6G. IEEE Wireless Communications , 2026. doi: 10.1109/MWC.2026.3734948. [10] H. Brendan McMahan, Eider Moore, Daniel Ram-age, Seth Hampson, and Blaise Ag¨ uera y Arcas. Communication-efficient learning of deep networks from decentralized data. In Proceedings of the International Conference on Artificial Intelligence and Statistics , 2017. [11] Cui Miao, Tao Chang, Meihan Wu, Hongbin Xu, Chun Li, Ming Li, and Xiaodong Wang. FedVLA: Federated vision-language-action learning with dual gating mixture-of-experts for robotic manipulation. In Proceedings of the IEEE/CVF International Conference on Computer Vision , pages 6904–6913, 2025. [12] John Morris, Volodymyr Kuleshov, Vitaly Shmatikov, and Alexander Rush. Text embeddings reveal (almost) as much as text. In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing ,pages 12448–12460, 2023. [13] Soroush Nasiriany, Sepehr Nasiriany, Abhiram Mad-dukuri, and Yuke Zhu. RoboCasa365: A large-scale simulation framework for training and benchmarking generalist robots. In Proceedings of the International Conference on Learning Representations , 2026. [14] NVIDIA. GR00T N1.7-3B model card. Hugging Face model release, 2026. [15] Physical Intelligence, Kevin Black, Noah Brown, James Darpinian, et al. π0.5: A vision-language-action model with open-world generalization. arXiv preprint arXiv:2504.16054 , 2025. [16] Sashank J. Reddi, Zachary Charles, Manzil Zaheer, Zachary Garrett, Keith Rush, Jakub Koneˇ cn´ y, Sanjiv Kumar, and H. Brendan McMahan. Adaptive federated optimization. In Proceedings of the International Con-ference on Learning Representations , 2021. [17] Mitchell Wortsman, Gabriel Ilharco, Samir Ya Gadre, Rebecca Roelofs, Raphael Gontijo-Lopes, Ari S. Morcos, Hongseok Namkoong, Ali Farhadi, Yair Carmon, Simon Kornblith, and Ludwig Schmidt. Model soups: Averaging weights of multiple fine-tuned models improves accuracy without increasing inference time. In Proceedings of the International Conference on Machine Learning , volume 162, pages 23965–23998, 2022. [18] Jenai Xuning Yang, Rishit Dagli, Alex Zook, Hugo Hadfield, Ankit Goyal, Stan Birchfield, Fabio Ramos, and Jonathan Tremblay. RoboLab: A high-fidelity simulation benchmark for analysis of task generalist policies. In 
+
+Proceedings of Robotics: Science and Systems , 2026. [19] Yue Zhao, Meng Li, Liangzhen Lai, Naveen Suda, Da-mon Civin, and Vikas Chandra. Federated learning with non-IID data. arXiv preprint arXiv:1806.00582 , 2018. [20] Yuhao Zhou, Yunpeng Zhu, Yang Zhou, Jindi Lyu, Jian Lan, Zhangyuan Wang, Dan Si, Thomas Seidl, Qing Ye, and Jiancheng Lyu. ForgeVLA: Federated vision-language-action learning without language annotations. 
+
+arXiv preprint arXiv:2605.07474 , 2026.
