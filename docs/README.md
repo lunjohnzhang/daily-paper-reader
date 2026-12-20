@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-19</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-20</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 7 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>1</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>6</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-19 22:06:32 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-20 22:36:31 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日速读3篇、精读0篇，聚焦LLM多智能体协调、机器人共享运动经验与多目标规划前沿覆盖，三篇均为6.0/10。最值得看的是“从漂移中学习协调”和“共享运动经验”两个方向，均指向多智能体/机器人协作效率。普通读者可先浏览这三篇速读摘要，重点关注协调机制与样本效率的实用启示。</p>
+<p>今日完成7篇论文筛选：1篇精读《MA-BPTT: Scaling Multi-Agent Reinforcement Learning with Differentiable World Models》（8.0/10），6篇速读。最值得看的是多智能体强化学习如何借助可微世界模型扩展规模，速读中《Multi-Agent Cautious Model Predictive Control via Distributed Gaussian Processes》（7.0）和《Optimal Performance of Cooperative Energy-Replenishment in Robot Swarms》（7.0）指向同一多智能体控制主线。建议普通读者先读精读摘要抓住主线，再按兴趣浏览这两篇速读了解安全约束与群体能量补给的落地思路。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">0 篇</strong>
+    <strong class="dpr-home-dashboard-count">1 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="MA-BPTT: Scaling Multi-Agent Reinforcement Learning with Differentiable World Models">MA-BPTT: Scaling Multi-Agent Reinforcement Learning with Differentiable World Models</span></li></ul>
   </div>
-
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>1</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">3 篇</strong>
+    <strong class="dpr-home-dashboard-count">6 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Learning Coordination from Drift in LLM-Based Multi-Agent Systems">Learning Coordination from Drift in LLM-Based Multi-Agent Systems</span></li><li><span class="dpr-home-dashboard-paper-title" title="Collective Robot Learning through Shared Motor Experience">Collective Robot Learning through Shared Motor Experience</span></li><li><span class="dpr-home-dashboard-paper-title" title="Sample-Efficient Coverage of Pareto Fronts for Multi-Objective Robot Planning">Sample-Efficient Coverage of Pareto Fronts for Multi-Objective Robot Planning</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Multi-Agent Cautious Model Predictive Control via Distributed Gaussian Processes">Multi-Agent Cautious Model Predictive Control via Distributed Gaussian Processes</span></li><li><span class="dpr-home-dashboard-paper-title" title="Optimal Performance of Cooperative Energy-Replenishment in Robot Swarms">Optimal Performance of Cooperative Energy-Replenishment in Robot Swarms</span></li><li><span class="dpr-home-dashboard-paper-title" title="Bri4Dge: Bridging Agent Reasoning with World Model Prediction through 4D Point Steering">Bri4Dge: Bridging Agent Reasoning with World Model Prediction through 4D Point Steering</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>6</strong></span></div>
 </section>
 </div>
 
