@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-20</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-22</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 7 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 4 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>1</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>6</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>4</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-20 22:36:31 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-22 01:24:55 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日完成7篇论文筛选：1篇精读《MA-BPTT: Scaling Multi-Agent Reinforcement Learning with Differentiable World Models》（8.0/10），6篇速读。最值得看的是多智能体强化学习如何借助可微世界模型扩展规模，速读中《Multi-Agent Cautious Model Predictive Control via Distributed Gaussian Processes》（7.0）和《Optimal Performance of Cooperative Energy-Replenishment in Robot Swarms》（7.0）指向同一多智能体控制主线。建议普通读者先读精读摘要抓住主线，再按兴趣浏览这两篇速读了解安全约束与群体能量补给的落地思路。</p>
+<p>今日共筛选4篇论文并完成4篇速读，聚焦多机器人调度、自动驾驶车队协同与机器人世界模型三个方向。最值得关注的是《Exact Multi-Robot Patrol Scheduling on Trees》提出的线性时间可行性算法，以及《Multi-Agent Tsallis Actor-Critic》面向道路图网络的车队协调方法。普通读者可先读这两篇的摘要与实验结论，再判断是否深入；机器人交互方向可留意《Solis》的流式统一世界模型思路。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">1 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="MA-BPTT: Scaling Multi-Agent Reinforcement Learning with Differentiable World Models">MA-BPTT: Scaling Multi-Agent Reinforcement Learning with Differentiable World Models</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>1</strong></span></div>
+
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">6 篇</strong>
+    <strong class="dpr-home-dashboard-count">4 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Multi-Agent Cautious Model Predictive Control via Distributed Gaussian Processes">Multi-Agent Cautious Model Predictive Control via Distributed Gaussian Processes</span></li><li><span class="dpr-home-dashboard-paper-title" title="Optimal Performance of Cooperative Energy-Replenishment in Robot Swarms">Optimal Performance of Cooperative Energy-Replenishment in Robot Swarms</span></li><li><span class="dpr-home-dashboard-paper-title" title="Bri4Dge: Bridging Agent Reasoning with World Model Prediction through 4D Point Steering">Bri4Dge: Bridging Agent Reasoning with World Model Prediction through 4D Point Steering</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Exact Multi-Robot Patrol Scheduling on Trees via a Linear-Time Feasibility Algorithm">Exact Multi-Robot Patrol Scheduling on Trees via a Linear-Time Feasibility Algorithm</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Agent Tsallis Actor-Critic for Autonomous Vehicle Fleet Coordination on Road Graph Networks">Multi-Agent Tsallis Actor-Critic for Autonomous Vehicle Fleet Coordination on Road Graph Networks</span></li><li><span class="dpr-home-dashboard-paper-title" title="Solis: Streaming Unified World Models for Robotic Interaction">Solis: Streaming Unified World Models for Robotic Interaction</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>6</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
 </section>
 </div>
 
