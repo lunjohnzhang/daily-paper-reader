@@ -51,14 +51,14 @@
       <span class="dpr-home-dashboard-kicker">2026-12-23</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 6 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
-    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>2 次</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>1</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>5</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-23 00:16:24 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-23 23:40:04 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今天没有精读，速读了三篇多智能体相关论文，主题分别是路由与调度、机器人协作交互、以及协作式多智能体强化学习的统一视角。三篇评分都是 7.0/10，其中“Multi-Agent Routing and Scheduling”和“DRIBench”最值得关注，它们分别针对组合约束和分布式机器人操作提供了框架与基准。普通读者可以先从 DRIBench 这类基准看起，了解机器人协作的评测标准，再关注路由调度方向的具体方法。</p>
+<p>今日精选 6 篇多智能体系统论文，其中精读 1 篇、速读 5 篇。</p>
+<p>最值得看的是 9.0 分的《Quiet Multi-Agent Systems via Predictive World Modeling and Selective Communications》，它围绕预测世界建模与选择性通信来降低多智能体协作的通信开销；此外，两篇 7.0 分论文分别讨论双层优化策略与路由调度中的组合复杂性，也值得速览。</p>
+<p>建议普通读者先抓住“选择性通信”这一核心思路，再快速扫一眼 DRIBench 机器人交互基准，看看自己的多智能体或机器人协作场景能否直接借鉴。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +80,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">0 篇</strong>
+    <strong class="dpr-home-dashboard-count">1 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Quiet Multi-Agent Systems via Predictive World Modeling and Selective Communications">Quiet Multi-Agent Systems via Predictive World Modeling and Selective Communications</span></li></ul>
   </div>
-
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>1</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">3 篇</strong>
+    <strong class="dpr-home-dashboard-count">5 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Multi-Agent Routing and Scheduling: Mitigating the Combinatorial Complexity of Route-Dependent and Disjunctive Constraints">Multi-Agent Routing and Scheduling: Mitigating the Combinatorial Complexity of Route-Dependent and Disjunctive Constraints</span></li><li><span class="dpr-home-dashboard-paper-title" title="DRIBench: A Benchmark for Distributed Robot Interaction in Manipulation">DRIBench: A Benchmark for Distributed Robot Interaction in Manipulation</span></li><li><span class="dpr-home-dashboard-paper-title" title="A Unified Perspective on Cooperative Multi-Agent Reinforcement Learning">A Unified Perspective on Cooperative Multi-Agent Reinforcement Learning</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Macroscopic Optimization of Multi-Agent Systems via Bilevel Strategies">Macroscopic Optimization of Multi-Agent Systems via Bilevel Strategies</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Agent Routing and Scheduling: Mitigating the Combinatorial Complexity of Route-Dependent and Disjunctive Constraints">Multi-Agent Routing and Scheduling: Mitigating the Combinatorial Complexity of Route-Dependent and Disjunctive Constraints</span></li><li><span class="dpr-home-dashboard-paper-title" title="DRIBench: A Benchmark for Distributed Robot Interaction in Manipulation">DRIBench: A Benchmark for Distributed Robot Interaction in Manipulation</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>5</strong></span></div>
 </section>
 </div>
 
