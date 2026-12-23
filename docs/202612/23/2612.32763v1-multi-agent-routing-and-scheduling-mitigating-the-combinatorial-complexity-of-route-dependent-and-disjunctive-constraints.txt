@@ -1,0 +1,1267 @@
+Title: Multi-Agent Routing and Scheduling: Mitigating the Combinatorial Complexity of Route-Dependent and Disjunctive Constraints
+
+URL Source: https://arxiv.org/pdf/2612.32763v1
+
+Published Time: Tue, 22 Dec 2026 03:22:26 GMT
+
+Number of Pages: 14
+
+Markdown Content:
+> 1
+
+# Multi-Agent Routing and Scheduling: Mitigating the Combinatorial Complexity of Route-Dependent and Disjunctive Constraints 
+
+Dhananjay Tiwari 1, Srinivasa Salapaka 2
+
+Abstract —Multi-agent transportation planning requires jointly selecting routes and schedules subject to travel-time bounds and temporal separation at shared resources. Enforcing travel-time bounds on unselected routes can create artificial infeasibility. Alternative traversal orders at shared resources give rise to disconnected feasible regions that hinder continuous optimiza-tion. To address both challenges, we extend the Parameterized Sequential Decision-Making (Para-SDM) framework based on the maximum entropy principle (MEP). We introduce stage-wise auxiliary speeds with route-independent bounds and pe-nalize discrepancies between scheduled and speed-implied travel times at each transition. When these penalties vanish along a selected route, the original travel-time bounds hold. The additive penalties enable Bellman-type recursions to aggregate costs and compute exact objective gradients under the Markov routing model without explicitly enumerating exponentially many trajectories. An annealing-dependent relaxation connects regions corresponding to alternative traversal orders during exploration and progressively restores the original separation requirements. We use MEP-derived visitation probabilities to prune pairwise separation constraints at nodes that two agents are unlikely to share. A control barrier function–control Lyapunov function (CBF–CLF) optimizer solves the resulting sequence of continuous optimization problems. Experiments show travel times com-parable to those obtained with Gurobi’s mixed-integer linear programming solver. On moderate to large instances where Gurobi returned no solution under the tested conditions, our method reduced total travel time by approximately 6% –26% 
+
+relative to sequential routing and scheduling heuristics. Within the same MEP framework, it achieved up to a 10 × speedup over SLSQP and solved larger instances where SLSQP failed. 
+
+Index Terms —Routing, Scheduling, Combinatorial Optimiza-tion, Control Barrier Functions, Entropy. 
+
+I. INTRODUCTION 
+
+A. Motivation and Research Gap 
+
+Intelligent transportation systems increasingly rely on the coordinated operation of multiple autonomous or semi-autonomous agents over shared infrastructure. Examples in-clude connected and autonomous vehicle fleets [1], [2], un-manned aerial vehicle traffic management [3], robotic delivery networks [4], [5], warehouse and port mobility systems [6], rail and airport ground operations [7], [8], and emergency-response transportation networks [9]. In these systems, efficient opera-tion requires more than determining feasible routes between origins and destinations. Agents must also coordinate their access to shared infrastructure, such as intersections, corridors, charging stations, and loading resources, while satisfying temporal and resource constraints. These requirements give rise to an integrated routing-and-scheduling problem in which  
+
+> Authors are with the Department of Mechanical Science and Engineer-ing, University of Illinois Urbana-Champaign, Urbana, IL, USA. E-mail:
+> 1dtiwari2@illinois.edu; 2salapaka@illinois.edu.
+
+route selection and scheduling decisions are tightly coupled [10]–[12]. The coupling between routing and scheduling has important implications for both solution quality and computational com-plexity. A route that is shortest in distance may be infeasible or inefficient once time-window, speed-limit, resource-capacity, or conflict-avoidance constraints are considered. Conversely, a schedule optimized over fixed routes may miss substan-tially better solutions that require changing the underlying paths. Consequently, effective multi-agent transportation plan-ning requires jointly optimizing discrete routing decisions and continuous scheduling variables while accounting for route-dependent constraints and conflicts arising from shared-resource usage. Achieving this integration at scale remains challenging because routing choices determine which con-straints apply, scheduling decisions determine when conflicts occur, and the interactions among agents further enlarge the search space. Existing approaches often manage this complexity by im-posing a hierarchy between routing and scheduling subprob-lems. Some methods first compute spatial paths and then adjust service times to resolve conflicts, as in conflict-based search variants [13], [14], waypoint-based heuristics [15], and column-generation approaches [16]. Other transportation management formulations fix candidate routes in advance and optimize only the schedules or resource assignments [17], [18]. Although computationally attractive, these approaches bias the final solution toward the initial routing or scheduling choice [19], [20]. For large-scale multi-agent transportation networks, where feasible schedules may depend strongly on the selected routes, such decoupling leads to avoidable congestion, exces-sive delay, or infeasible conflict-resolution decisions. A further challenge is that routing decisions determine which scheduling constraints must be satisfied. Travel-time and precedence requirements apply only to transitions along the selected path; requirements associated exclusively with unselected alternatives need not be satisfied. For example, two alternative routes between the same origin and destination can imply different, even disjoint, admissible arrival-time intervals. Either route may be individually feasible, while imposing both sets of requirements simultaneously can make the problem artificially infeasible. Thus, the challenge is not simply the number of constraints: their applicability must be determined jointly with the route. A direct path-indexed formulation must associate each candidate trajectory with its own temporal requirements, which becomes burdensome as the number of possible trajectories grows [21]. The issue of path-dependent constraints becomes more severe in multi-agent settings, where the feasibility of one arXiv:2612.32763v1 [eess.SY] 20 Dec 2026 2
+
+agent’s path may depend on the timing and routing choices of other agents using the same infrastructure; for instance, in rail networks two or more vehicles may require access to mul-tiple common intersections. Avoiding such conflicts typically requires disjunctive scheduling constraints, where either one agent must pass before another or the reverse ordering must hold. Such logical constraints are prominent in logistics and planning problems [17], [21]–[23]. Mixed-integer and big-M
+
+formulations can encode these alternatives [24], but they often introduce many binary variables and may suffer from weak relaxations or numerical sensitivity [25], [26]. This difficulty is compounded by the rapid growth of potential conflicts: in a network with N agents, every shared resource may generate (︁ 
+
+> N
+> 2
+
+)︁ pairwise interactions, although only a small fraction are typically active in practice [27]. Efficiently exploiting this sparsity requires mechanisms that distinguish likely conflicts from inactive ones without compromising global optimality. 
+
+B. Parametrized Sequential Decision Making 
+
+The challenges above motivate optimization frameworks that can jointly handle discrete network decisions and continuous design variables within a unified formulation. Parametrized Sequential Decision-Making (Para-SDM) pro-vides a natural foundation for this purpose by representing discrete actions, such as route selections, together with con-tinuous parameters, such as schedules and resource allocations, that must be co-optimized. Formally, let η ∈ H denote a discrete decision configuration, such as a collection of agent routes, and let Y ∈ Rd denote a vector of continuous parameters. The objective is to jointly determine 
+
+(η⋆, Y ⋆) ∈ arg min 
+
+> η∈H , Y
+
+D(η, Y ),
+
+subject to the applicable constraints. Because the discrete action space can grow exponentially with problem size, Para-SDM problems remain computationally challenging despite this unified representation. Recent work [20], [28] adopts a stage-wise viewpoint that reformulates the decision-making problem over the space of paths into a sequence of decisions over a much smaller space of nodes at each stage. It further incorporates the maximum entropy principle (MEP) [29] to relax combinatorial decisions η into probabilistic policy as-signments Π, yielding a sequence of nonlinear optimization problems solved via deterministic annealing [30], [31]. At each annealing stage parameterized by βn > 0, solving the nonlinear problem yields a locally optimal solution Y ∗ 
+
+> βn
+
+, which then serves as the initial condition for the subsequent stage 
+
+βn+1 > β n. Notably, applying MEP yields a closed-form expression for the soft path assignments Π in terms of Y ,significantly reducing the dimensionality of the optimization space. Applications to facility location and path optimization have demonstrated the promise of this framework for combi-natorial network planning [31]. 
+
+C. Our Scope and Contributions 
+
+We extend parametrized sequential decision making (Para-SDM) to multi-agent integrated routing and scheduling (MIRS) on transportation networks. The planner jointly selects routes and waypoint passage times to minimize total travel time. Route selection determines which corridor travel-time bounds apply and which agents share a waypoint. At each shared waypoint, the required separation admits distinct pas-sage orders. We develop a maximum entropy principle (MEP) framework that addresses these dependencies through four contributions. 1) Stage-wise reformulation of travel-time constraints. 
+
+We introduce one bounded speed vka for agent a at stage 
+
+k, shared across all candidate outgoing corridors. For a corridor (i, j ) of length ℓij , the stage cost uses the implied travel time ℓij /v ka and penalizes the squared discrepancy between this time and the scheduled du-ration θaj − θai . This replaces path-indexed precedence constraints with route-independent speed bounds and ad-ditive transition costs. A zero discrepancy on a selected corridor recovers its original travel-time bounds. A finite penalty permits a residual timing error. 2) Bellman recursions for route costs and schedule gradients. At each annealing stage, the Gibbs policy weights candidate routes by their penalized costs. Be-cause these costs are additive, routes that reach the same state with the same admissible continuations share a cost-to-go calculation. We use this structure to evaluate the free energy and its exact gradients with respect to schedules and speeds without enumerating complete routes. 3) Separation relaxation and visitation-based pruning. 
+
+We relax shared-waypoint separation early in annealing so that the planner can reverse a passage order, then tighten the requirement as route probabilities concen-trate. We also use the routing policy to estimate the probability that two agents visit the same waypoint. This estimate identifies pairwise constraints to prune, while individual visitation probabilities identify inactive waypoint schedule variables. For retained pairs, the scheduled passage times determine whether a conflict occurs. 4) First-order optimization across annealing stages. We extend the single-stage control barrier function–control Lyapunov function (CBF–CLF) method of [32] to multi-stage routing. The solver combines the free-energy gradient from the Bellman recursion with constraint gradients to update schedules and speeds. These updates target a Karush–Kuhn–Tucker point of each relaxed problem and avoid repeated Hessian approximations and quadratic subproblem solves. On instances solved by Gurobi, the proposed method at-tained comparable travel-time costs. Across most tested con-figurations, joint planning reduced mean total travel time by approximately 6% –26% relative to prioritized scheduling on fixed shortest paths. Within the MEP formulation, the CBF– CLF solver achieved speedups of up to 10 .0× over SLSQP and returned solutions on larger instances for which SLSQP did not converge under the tested conditions. Checks against the original travel-time and separation constraints revealed small 3                     
+
+> Fig. 1. Left: 3agents with start–goal pairs green (3 , M ), purple (1 , m 1),and orange (m2,4) . Triangles/squares mark starts/goals; solid/dotted colored arrows indicate actual/prospective paths. Purple and orange meet at node 2;require coordinated traversal of edge 2→4. Right: stage-wise route model with Kintermediate stages, between start sa∈Γ0to goal ∆a∈ΓK+1 .
+
+residual violations in some larger instances. II. M ULTI -A GENT INTEGRATED ROUTING AND 
+
+SCHEDULING 
+
+A. Problem Setting 
+
+We motivate MIRS through Advanced Air Mobility (AAM), where highly automated aircraft share urban airspace for passenger transport, cargo delivery, and emergency response [33]. Proposed networks of vertiports linked by predefined 
+
+air corridors naturally admit a graph representation, with nodes and edges capturing shared infrastructure [ ?], [34]– [37]. Coordinating operations over such networks requires jointly determining agents’ routes, traversal times, and access to shared resources. Each agent selects a route and resource-access schedule for its assigned origin-destination pair to optimize network metric such as total travel time, energy and congestion while avoiding conflicts. AAM provides a motivating application; the formulation applies more generally to transportation networks whose temporal and resource-access requirements can be represented by the constraints discussed in the following subsection. 
+
+B. Network Model and Decision Variables a) Graph-based representation: We model the trans-portation network as a directed graph with nodes V =
+
+{1, . . . , M } and adjacency matrix A ∈ { 0, 1}M ×M , where 
+
+Aij = 1 if a transition from i to j is feasible and 0 otherwise. Each feasible transition has traversal length ℓij . A set of agents 
+
+AN = {1, . . . , N } traverses the network. Each agent a enters at node sa ∈ V at time t0 
+
+> a
+
+≥ 0 and travels to destination 
+
+∆a ∈ V , subject to collision-avoidance constraints at shared nodes. We model routing decisions via the following stage-wise sequential decision-making architecture. 
+
+b) Stage-wise Representation: Following Para-SDM [20], [28], we represent each route as a sequence of node selections over a finite horizon. Each agent selects a node 
+
+γk ∈ V at each of K intermediate stages (see Fig. 1, right). The feasible paths from a start s ∈ V to a goal ∆ ∈ V are 
+
+P(s, ∆) := {γ = ( γ0, γ 1, . . . , γ K , γ K+1 ) |
+
+γ0 = s, γ K+1 = ∆ , A γk γk+1 = 1 , ∀k = 0 , . . . , K }.
+
+Note that P (s, ∆) consists of fixed-length paths with K
+
+intermediate stages. If γq = ∆ , for some q ≤ K, then γk = ∆ 
+
+for all k ≥ q, with A∆∆ = 1 . The horizon K is chosen sufficiently large so that all agents reach their destinations within K stages (e.g., K = M ). 
+
+Assumption 1. We assume P (s, ∆) consists of simple paths in which each node is visted at most once. Repeated destina-tion entries used for padding are exempt from this restriction. 
+
+For each agent a ∈ AN , the binary mapping ηa :
+
+P(sa, ∆a) → { 0, 1} indicates whether path γ is selected: 
+
+ηa(γ) = 1 if selected and 0 otherwise. The collection 
+
+η = {ηa}a∈A N represents all routing decisions. 
+
+Constraint C1. Each agent chooses only one path, ∑︁  
+
+> γ∈P (sa,∆a)
+
+ηa(γ) = 1 , ∀a ∈ A N .
+
+c) Scheduling decisions.: We define a schedule matrix 
+
+θ ∈ RN ×M as a decision variable, where each entry θaj ,
+
+1 ≤ a ≤ N , 1 ≤ j ≤ M , denotes the departure time of agent a from node j. The actual schedule along a trajectory is obtained by selecting entries of θ associated with nodes in the realized path γa, as determined by ηa(γa) = 1 . The matrix 
+
+θ enables simultaneous consideration of all candidate routes and schedules before route selection, supporting efficient ex-ploration and progressive restriction of the feasible set. To maintain tractability, we later introduce a pruning mechanism that removes variables associated with unrealized paths and nodes. 
+
+C. MIRS Problem Formulation 
+
+The objective of MIRS is to jointly determine routing decisions η and schedules θ that optimize a network-level performance metric while ensuring temporal feasibility and conflict-free operation. Let daθ (γ) denote the cost incurred by agent a ∈ A N when traversing path γ ∈ P (sa, ∆a) under schedule matrix θ. The aggregate network cost is defined as 
+
+D(η, θ ) := ∑︂ 
+
+> a∈A N
+
+ρa∑︂ 
+
+> γ∈P (sa,∆a)
+
+ηa(γ) daθ (γ), (1) where ρa ≥ 0 is a known weighting coefficient associated with agent a. A natural choice for the path cost is the total travel time, daθ (γ) = θa∆a − t0
+
+> a
+
+, which corresponds to the elapsed time between entering and exiting the network. 
+
+Problem P1. The resulting MIRS problem is formulated as: 
+
+min η,θ D(η, θ ), subject to constraints: (C1) , (C2) , (C3) , (C4) ,where (C2) , (C3) and (C4) are as follows. 
+
+Constraint C2. Temporal feasibility requires consecutive ar-rival times along each selected path to satisfy the agent’s speed bounds, ∀a ∈ A N , γ ∈ P (sa, ∆a), k = 0 , . . . , K. ηa(γ) ℓγk γk+1 
+
+vmax 
+
+> a
+
+≤ ηa(γ)(︁ θaγ k+1 − θaγ k)︁ ≤ ηa(γ) ℓγk γk+1 
+
+vmin 
+
+> a
+
+,
+
+(2) 
+
+Here, 0 < v min  
+
+> a
+
+≤ vmax  
+
+> a
+
+are the admissible speed bounds, and 
+
+ηa(γ) activates these constraints only for the selected path. 
+
+Constraint C3. Each agent must also satisfy its release-time constraint θas a ≥ t0
+
+> a
+
+, ∀a ∈ A N .4                                                    
+
+> Fig. 2. Illustration of path-dependent precedence and disjunctive collision-avoidance constraints. (a) Agent a1travels from n1to n4through either n2or n3, with edge lengths ℓ1, . . . , ℓ 4. For speeds ∈[u, v ], each selected edge requires
+> ℓk/v ≤taink+1 −taink≤ℓk/u . With ℓ1=ℓ2,ℓ3=ℓ4= 6 ℓ1,u= 0 .2,v= 1 , and departure time zero, the two routes yield arrival intervals [2 ℓ1,10 ℓ1]and [12 ℓ1,60 ℓ1], respectively. Agent a2introduces a potential conflict at n2,motivating consideration of the alternative route; imposing both routes’ precedence constraints simultaneously would be infeasible. (b) Agents sharing node nmust satisfy |t1−t2| ≥ ϵ, producing disconnected feasible regions T1and
+> T2, corresponding to a2passing first and a1passing first, respectively. Fixing either order restricts the search, while explicitly encoding the disjunction typically introduces binary variables.
+
+Constraint C4. Collision avoidance requires |θa1j − θa2j | ≥ 
+
+ϵj for all distinct agents a1, a 2 ∈ A N visiting a shared node 
+
+j ∈ V , where ϵj > 0 is the minimum temporal separation. 
+
+Remark 1. Constraint (C4) applies only when both agents visit node j, as determined by the routing decisions η. Restrict-ing its enforcement to selected routes creates path-dependent constraints whose explicit enumeration is intractable. We therefore initially impose it for all agent pairs at every node, then prune constraints associated with interactions having negligible conflict probability, as described in later sections. 
+
+Problem (P1) presents several challenges that make it highly nonlinear, nonconvex, and NP-hard, with widely varying costs across feasible route–schedule configurations, making high-quality solutions difficult to obtain within practical com-putation times. First, the cost function D couples binary route-selection variables η with continuous scheduling vari-ables θ, yielding a mixed-integer optimization problem over a large search space. Each fixed route assignment η may admit infinitely many feasible schedules θ, while the num-ber of candidate joint route assignments can grow combi-natorially. Specifically, if each agent selects a simple path of at most M edges, this number is bounded above by ∏︁ 
+
+> a∈A N
+
+(︂∑︁ min( M, |V|− 1)  
+
+> k=1
+
+(Ak)sa∆a)︂ , where A is the graph’s binary adjacency matrix. Precedence and collision-avoidance constraints further couple routing and scheduling decisions, restricting feasible combinations. Constraints (C2) constitute a fundamental requirement in in-tegrated routing and scheduling problems. Unlike conventional optimization problems with fixed constraints, the active prece-dence constraints depend explicitly on the routing decisions 
+
+η. Consequently, the constraint set itself becomes a decision variable: before determining the routes, it is not known which precedence constraints must be enforced. As the number of feasible routes grows, the number of possible precedence relations increases combinatorially, rendering even the enu-meration of route-dependent constraints computationally chal-lenging. Furthermore, simultaneously enforcing precedence constraints corresponding to multiple candidate routes may lead to artificial infeasibility as constraints associated with dif-ferent routes can be mutually incompatible (see Fig. 2a). Thus, identifying an appropriate subset of precedence constraints is itself a combinatorial optimization problem, substantially increasing the complexity of the MIRS formulation. Furthermore, Constraint (C4) induce disjoint feasible re-gions in the θ-plane (see Fig. 2b). Handling such disjunctive constraints typically requires the introduction of auxiliary discrete variables - as in big-M formulations used in mixed-integer programming [17], [21], [23] - which often leads to numerical instability and weak relaxations, thereby further increasing the computational burden of the problem. Another challenge lies in identifying which agent–node pairs are likely to generate conflicts. Efficiently determining these interacting pairs is essential: failing to do so may unnecessarily enlarge the feasible set or, conversely, over constrain the problem, both of which hinder convergence to high-quality schedules. Figure 3 illustrates how even small MIRS instances can be challenging for direct mixed-integer optimization. Within the allotted computation time, Gurobi finds feasible but inefficient route–schedule configurations, while the proposed method identifies alternatives with substantially shorter completion times. The difficulty lies in coordinating route choices with their schedules: satisfying the constraints alone does not ensure efficient network operation. This observation motivates the proposed MEP–CBF frame-work, which explores alternative routes while progressively enforcing precedence and conflict-avoidance requirements. III. P ROBLEM REFORMULATIONS & MEP A PPROACH 
+
+A. Reformulation of Path-Dependent Precedence Constraints 
+
+The precedence constraints in (C2) impose travel-time bounds on each transition of the selected route. Their path-indexed representation requires constraint generation across potentially many routing alternatives. To avoid this explicit enumeration, we introduce an auxiliary average-speed variable 
+
+vka for each agent a ∈ A N and stage k = 0 , . . . , K , subject to fixed bounds, 
+
+Constraint C5. vmin  
+
+> a
+
+≤ vka ≤ vmax  
+
+> a
+
+, ∀a, ∀k. 
+
+For each candidate transition, we penalize the discrepancy between the scheduled time difference and the traversal time implied by its length and auxiliary speed. When this discrep-ancy is zero on every selected physical transition, the speed bounds recover the original travel-time requirements. At finite penalty weights, the formulation provides a soft treatment of schedule consistency. For a physical transition from node i to node j at stage k
+
+the auxiliary speed vka determines the traversal time ℓij /v ka .We define the schedule-consistency residual as 
+
+rka (i, j ; Y ) := (︃ θaj − θai − ℓij 
+
+vka)︃ 
+
+> 2
+
+, Y = {θ, V } , (3) where V = {vka }. The quadratic penalty rka (i, j ; Y ) encourages agreement between the schedule and the implied traversal time. For terminal padding, we set (ℓ∆a∆a = 0) ; the repeated 5                                                               
+
+> Fig. 3. Comparison of Gurobi and MEP-CBF for two MIRS instances, each with 4agents and 7waypoints. Schedule tables list waypoint indices and arrival times (seconds) at successive transition steps; colors identify agents, arrows indicate travel directions, and pale edges show network connectivity. Left: replacing a1’s route 0→6→4→2with 0→1→2
+> reduces makespan from 515 s to 157 s. Right: replacing a3’s route 6→2→1→3→4→0with 6→3→4→0and
+> a0’s route 3→6→2with 3→1→2reduces makespan from 220 s to 132 s. Computation takes approximately 3–4
+> minutes for Gurobi and under 10 s for MEP-CBF.
+
+destination entries then yield zero residual and contribute no traversal cost. 
+
+Remark 2. The constraint (C5) act as a global surrogate for the path-dependent precedence constraint (C2) . When 
+
+rka (i, j ; Y ) is zero, these bounds are equivalent to travel-time feasibility constraints. Unlike (2) , they are independent of the realized path and remain fixed throughout optimization, thereby eliminating explicit constraint enumeration. 
+
+Problem P2. Define Y := {θ, V } , where V ={︁ vka}︁ ∈
+
+RN ×(K+1) . The resulting reformulated problem is 
+
+min 
+
+> η,Y
+
+˜D(η, Y ) := ∑︂ 
+
+> a∈A N
+
+ρa∑︂ 
+
+> γ∈P (sa,∆a)
+
+ηa(γ) ˜daY (γ)
+
+subject to constraints: (C1) , (C3) , (C4) , (C5) and the path cost 
+
+˜daY (γ) , ∀γ ∈ P (sa, ∆a) is given by adding stage-wise costs 
+
+˜daY,k (γk, γ k+1 ) , k = 0 , 1, . . . , K, for αi > 0, i = 1 , 2, 3, as 
+
+˜daY (γ) = 
+
+> K
+
+∑︂ 
+
+> k=0
+
+˜diY,k (γk, γ k+1 ) := 
+
+> K
+
+∑︂ 
+
+> k=0
+
+α11{k=0 }(θaγ k − t0
+
+> a
+
+)2
+
++ α2ℓγk γk+1 
+
+vka
+
++ α3rka (γk, γ k+1 , Y ). (4) The first term in the stage-wise path cost penalizes devia-tions from the desired departure time at the start node. The second term captures traversal time and encourages minimum-time solutions by driving vka toward vmax  
+
+> a
+
+. The third term penalizes inconsistencies between the assigned schedule and traversal time, thereby enabling temporal adjustments to avoid conflicts. In particular, when simultaneous agent arrivals occur, this term reduces the speed for one of the agents, introduc-ing the necessary time separation while maintaining feasibil-ity. This formulation replaces combinatorial path enumera-tion with structured stage-wise optimization while retaining the mixed-integer coupling between routing, scheduling, and speed design. 
+
+Remark 3. Despite a specific cost model in Eq. (4) ,our approach is general to any continuously differentiable 
+
+˜diY,k (γk, γ k+1 ) with respect to Y. 
+
+B. Maximum-Entropy Principle based Regularization 
+
+To obtain a tractable continuous relaxation of Problem (P2), we replace the binary routing variables η with probabilistic path associations. Specifically, for each agent a ∈ A N , let 
+
+πa : P(sa, ∆a) → [0 , 1] with ∑︂ 
+
+> γ∈P (sa,∆a)
+
+πa(γ) = 1 (5) denote a probability distribution over feasible paths. Let Π = 
+
+{πa}a∈A N the collection of all path distributions. 
+
+Assumption 2. For fixed network parameters Y , the path distributions of distinct agents are conditionally independent, i.e., Π( γ1, . . . , γ N ) = ∏︁ a∈A N πa(γa).
+
+This assumption is reasonable, as will be shown later in the section – all constraints can be expressed independently of the associations Π, and the interdependence among agents’ route choices is captured by a closed-form Gibbs distribution 
+
+Πβ defined in terms of network parameters Y , along with constraints (C4) also expressed in terms of these parameters. We introduce an entropy-regularized free-energy functional based on the maximum entropy principle (MEP) [29], [30]: 
+
+Fβ (Π , Y ) := ˜D(Π , Y ) − 1
+
+β H(Π) , (6) where ˜D(Π , Y ) is the expected network cost given by, 
+
+˜D(Π , Y ) := ∑︁ a∈A N ρaEγ∼πa[︂ ˜daY (γ)]︂ and H(Π) is the entropy functional over the space of distributions Π given by, 
+
+H(Π) := −∑︁ a∈A N ρaEγ∼πa [log πa(γ)] . H (Π) quantifies uncertainty in the path associations. Fβ (Π , Y ) is an approxi-mation of the network cost in Problem P2 at varying degrees of uncertainty determined by the tradeoff parameter β > 0.1
+
+The annealing parameter β > 0 controls the balance between cost minimization and route exploration. For small values of β, the entropy term dominates and Fβ (Π , Y ) is minimized when path associations become nearly uniform: 
+
+πa(γ) ≈ 1/|P (sa, ∆a)|, ∀γ ∈ P(sa, ∆a), ∀a ∈ AN .
+
+Conversely, as β → ∞ , the expected cost dominates, yielding increasingly concentrated, near-deterministic path selections that recover the original routing problem. This motivates an annealing procedure in which a sequence 0 < β 1 < β 2 <
+
+· · · < β n → ∞ , is employed to gradually transition from global exploration to local exploitation. For fixed continuous variables Y , minimizing Fβ with respect to Π yields the Gibbs distribution 
+
+πaβ (γ; Y ) = e−β ˜daY (γ)/∑︂ 
+
+> γ′∈P (sa,∆a)
+
+e−β ˜daY (γ′), (7)        
+
+> 1The functional Fβis analogous to free energy in statistical physics, where
+> ˜Dcorresponds to internal energy, Hto entropy, and 1/β to temperature. 6
+
+which eliminates the path distributions Π in Eq. (6) and yields the reduced free-energy functional 
+
+˜Fβ (Y ) = − 1
+
+β∑︂ a∈A N
+
+ρa log 
+
+⎛⎝∑︂ 
+
+> γ∈P (sa,∆a)
+
+e−β ˜daY (γ)
+
+⎞⎠ . (8) Eq. (8) provides a smooth approximation of the minimum path cost over exponentially many feasible paths. Small values of β assign comparable importance to multiple paths, while larger values increasingly emphasize low-cost paths, thereby implicitly encoding route selection through the continuous variables Y . Consequently, we sequentially minimize ˜Fβn (Y )
+
+using the solution at βn−1 to initialize the optimization at βn.Eliminating the discrete routing variables yields (8), but disjunctive collision avoidance and exponential path enumer-ation remain challenging. We address these through an MEP reformulation of Constraint (C4) and dynamic programming for efficient free-energy and gradient evaluation. 
+
+C. Annealing-Based Relaxation of Shared-Node Separation 
+
+A key contribution of this work is an MEP-compatible homotopy reformulation of Constraint (C4). Constraint (C4) induces disconnected feasible regions in the schedule space, making it difficult to handle using gradient-based optimization. For two agents a1, a 2 ∈ A N sharing a node j ∈ V , define the collision-free schedule set 
+
+Sja1,a 2 := {︁ (θa1j , θ a2j ) ∈ R2+ : |θa1j − θa2j | ≥ ϵj}︁ .
+
+This set comprises two disconnected regions corresponding to the two possible traversal orders, separated by the forbidden band |θa1j − θa2j | < ϵ j , as illustrated in Fig. 2b. Selecting among these regions across agent pairs and shared nodes introduces a combinatorial scheduling problem, commonly addressed using auxiliary binary variables and big-M for-mulations [17], [21], [23]. However, these formulations often suffer from weak relaxations, numerical instability, and poor scalability. We introduce a family of relaxed feasible sets, Sja1,a 2 (β) ⊇Sja1,a 2 , β > 0, with the following properties: 1) Sja1,a 2 (β) is path connected for every finite β > 0.2) lim β→0 Sja1,a 2 (β) = R2+, lim β→∞ Sja1,a 2 (β) = Sja1,a 2 .
+
+3) β1 ≤ β2 =⇒ S ja1,a 2 (β1) ⊇ S ja1,a 2 (β2).
+
+As β → 0, the relaxation admits all nonnegative schedule pairs, enabling unrestricted exploration. Increasing β contracts the feasible set while preserving continuous paths between the two traversal orders for every finite β. As β → ∞ , the set converges to the original disconnected collision-free region, recovering the required temporal separation. For the results presented in this paper, we adopt the fol-lowing realization of Sja1,a 2 (β) := {︂ (θa1j , θ a2j ) ∈ R2+ :
+
+ψwj (β),h j (β)(θa1j , θ a2j ) ≥ 0}︂ , where, for some smoothing parameter γ > 0,ψw,h (x, y ) := 1
+
+γ log( eγ(︃ (x−y+ϵj )22 −w2)︃ 
+
++ eγ(︃ (x−y−ϵj )22 −h2)︃ 
+
+).
+
+The zero level set ψw,h (x, y ) = 0 defines a smooth closed curve in R2. As γ → ∞ , this curve converges to a rectangle centered at the origin whose sides are aligned with the direc-tions x − y and x + y. Finite values of γ therefore provide a smooth approximation of the rectangular boundary while preserving differentiability. For each node j, the functions wj (β) and hj (β) are chosen to be non-decreasing in β, satisfying hj (β) ∈
+
+(0 , ϵ j ) , lim β→∞ hj (β) = ϵj , lim β→∞ wj (β) = ∞. Con-sequently, as β increases, the relaxed region progressively excludes schedules satisfying |θa1j − θa2j | < ϵ j , thereby driv-ing the solution toward conflict-free schedules. Importantly, this homotopy of feasible sets mirrors the entropy anneal-ing process: low values of β permit exploratory scheduling decisions, while large values recover the original collision-avoidance constraints. 
+
+Constraint C6( β). The schedule matrix θ must satisfy, θ ∈S (β) := ∏︁ (a1,a 2,j )∈A N ×A N ×V Sa1,a 2,j (β).
+
+D. Parametrized Bellman-type Recursive Equations 
+
+We introduce the following structure on the set of path distributions πa over the space P(sa, ∆a).
+
+Assumption 3. We assume a Markovian structure on the probability distribution πa for fixed Y . If πak (γk+1 |
+
+γ0, γ 1, . . . , γ k) represents the probability of transiting to node 
+
+γk+1 given the path history (γ0, γ 1, . . . , γ k), then πak (γk+1 |
+
+γ0, γ 1, . . . , γ k) = πak (γk+1 | γk).
+
+Assumption 3 yields the factorization πa(γ) =∏︁  
+
+> Kk=0
+
+πak (γk+1 |γk), γ 0 = sa, γ K+1 = ∆a. Then the free energy in Eq. (6) becomes, ¯Fβ (Π , Y ) = ∑︂ 
+
+> a∈A N
+
+ρa∑︂ 
+
+> γ1,...,γ K
+> K
+
+∏︂ 
+
+> k=0
+
+πak (γk+1 | γk) (9) 
+
+×[︄ 
+
+> K
+
+∑︂ 
+
+> k=0
+
+˜daY,k (γk, γ k+1 ) + 1
+
+β
+
+> K
+
+∑︂ 
+
+> k=0
+
+log πak (γk+1 | γk)]︄ .
+
+We define the parametrized state-value function as 
+
+Definition 1. Given network parameters Y , an agent a ∈ A N ,and a node γk ∈ Γk for all k = 0 , 1, . . . , K + 1 , with γ0 =
+
+sa and γK+1 = ∆ a, we define the parameterized state-value function Jak (γk) for k = 0 , . . . , K as 
+
+Jak (γk) := ∑︂ 
+
+> γk+1 ,...,γ K
+> K
+
+∏︂ 
+
+> t=k
+
+πat (γt+1 | γt) (10) 
+
+×[︄ 
+
+> K
+
+∑︂ 
+
+> t=k
+
+˜daY,t (γt, γ t+1 ) + 1
+
+β
+
+> K
+
+∑︂ 
+
+> t=k
+
+log πat (γt+1 | γt)]︄ .
+
+The parameterized value function quantifies the total free energy stored across all the paths starting from node γk at stage k and terminating at ∆a. Its dependence on the network parameters arises through the network cost functions ˜daY,k .For notational simplicity, we omit the explicit dependence of Jak on the parameters Y unless otherwise stated. We now state the following proposition, which establishes an iterative formulation for computing the free energy and its higher-order derivatives with respect to parameters Y. 7
+
+Proposition 1. The function Jak satisfies the Bellman recursion 
+
+Jak (γk) = ∑︁ γk+1 πak (γk+1 |γk)[︂ ¯dak(γk, γ k+1 ) + Jak+1 (γk+1 )]︂ ,
+
+where ¯dak(γk, γ k+1 ) = ˜daY,k (γk, γ k+1 ) + 1 
+
+> β
+
+log πak (γk+1 | γk),
+
+and JaK+1 ≡ 0.
+
+Since the principle of optimality holds under assumption 2 for each agent and each Y , the optimal Ja, ∗ 
+
+> k
+
+satisfies    
+
+> ∂J a, ∗
+> k(γk)
+> ∂π ak
+
+(γ′ 
+
+> k+1 |γk
+
+) = 0 , ∀γ′ 
+
+> k+1
+
+∈ Γk+1 , ∀a, ∀k. This results into the following reduced Gibbs distribution form as an optimal set of probability associations Π∗ 
+
+> β
+
+,πa, ∗ 
+
+> k
+
+(γk+1 |γk) = e−βQ ak (γk ,γ k+1 )/∑︂ 
+
+> γ′
+> k+1
+
+e−βQ ak (γk ,γ ′
+
+> k+1 )
+
+, (11) where parameterized State-action function is given by 
+
+Qak(γk, γ k+1 ) = ˜daY,k (γk, γ k+1 ) + Jak+1 (γk+1 ). (12) Substituting Eqs. (11)–(12) into Eq. (10), we obtain the following iterative relation for the optimal state-value function 
+
+Ja, ∗ 
+
+> k
+
+(γk) = − 1
+
+β log ∑︂ 
+
+> γk+1
+
+exp ( −βQ ak(γk, γ k+1 )) . (13) Further differentiating the Eq (13) with respect to Y and using the Gibbs distribution from Eq (11) we obtain the following iterative equation for the gradients of value function, 
+
+∇Y Ja, ∗ 
+
+> k
+
+(γk) = ∑︂ 
+
+> γk+1
+
+πa, ∗ 
+
+> k
+
+(γk+1 | γk) (14) 
+
+×[︂ ∇Y ˜daY,k (γk, γ k+1 ) + ∇Y Ja, ∗
+
+> k+1
+
+(γk+1 )]︂ .
+
+Consequently, the optimal free energy of the network ¯F ∗ 
+
+> β
+
+(Y )
+
+and its gradient with respect to network parameters are given by 
+
+¯F ∗ 
+
+> β
+
+(Y ) = ∑︂ 
+
+> a∈A N
+
+ρaJa, ∗ 
+
+> 0
+
+(sa), (15) 
+
+∇Y ¯F ∗ 
+
+> β
+
+(Y ) = ∑︂ 
+
+> a∈A N
+
+ρa∇Y Ja, ∗ 
+
+> 0
+
+(sa). (16) Similarly, higher-order derivatives of the free energy with re-spect to Y can be obtained through iterative relations involving the Hessians of the value function. This facilitates the use of gradient- and Hessian-based nonlinear programming methods to solve for optimal Y via minimization of ¯F ∗ 
+
+> β
+
+(Y ) and the corresponding optimal Π is recovered via Eq. (11)–(12). We recollect the MEP based setup in this section and formalize the reduced optimization problem as (P3( β)) below: 
+
+Problem P3( β). We summarize the reduced problem as: 
+
+min Y ={θ,V } ¯F ∗ 
+
+> β
+
+(Y ), subject to (C3) , (C5) , (C6( β)) Algorithm 1 solves the MEP-relaxed problem using de-terministic annealing [30], which progressively increases the inverse-temperature parameter β to transition from entropy-driven exploration to concentrated route selection. Starting from Y0 and β0 = βmin , each stage solves Problem P3( β) at βk
+
+using the CBF-based solver with convergence tolerance ϵ and iteration limit imax . The resulting solution initializes the next stage, with βk+1 = ρβ k for ρ > 1, while scheduling and speed variables are jointly updated. The procedure terminates when 
+
+βk > β max and returns the solution from the last completed stage. 
+
+Algorithm 1 MEP-CBF 
+
+Require: Y0, 0 < β min ≤ βmax , ρ > 1, tolerance ϵ, iteration limit imax  
+
+> 1:
+
+n ← 0, β0 ← βmin , Y (0)  
+
+> β0
+
+← Y0 
+
+> 2:
+
+while βn ≤ βmax do  
+
+> 3:
+
+Y ∗ 
+
+> βn
+
+← Solve (︂ P3( β), β n, Y (0)  
+
+> βn
+
+, ϵ, i max )︂  
+
+> 4:
+
+Compute Π∗ 
+
+> βn
+
+using (11), (12) at Y = Y ∗ 
+
+> βn
+> 5:
+
+If βn = βmax return Y ∗ 
+
+> βn
+
+, Π∗ 
+
+> βn
+
+. 
+
+> 6:
+
+βn+1 ← ρβ n, Y (0)  
+
+> βn+1
+
+← Y ∗ 
+
+> βn
+
+, n ← n + 1 . 
+
+> 7:
+
+end while 
+
+E. Absolute Agent-Node Probability Associations 
+
+Constraint (C6( β)) imposes up to (︁ N
+
+> 2
+
+)︁ pairwise separation requirements at each node j ∈ V . However, if only a frac-tion αvisit  
+
+> j
+
+(Y ) of the agents visit node j, only (︁ αvisit   
+
+> j(Y)N
+> 2
+
+)︁ 
+
+constraints are needed. This motivates pruning interactions between agents unlikely to visit the same node. Let χaj ∈ { 0, 1} indicate whether agent a visits node j.Within the MEP framework, we extend this notation to the visiting probability χΠ 
+
+> aj
+
+∈ [0 , 1] induced by path associations 
+
+Π. These probabilities can be evaluated without enumerating paths, using the following backward recursion. 
+
+Lemma 1. Given path associations Π defined by (5) and satisfying Assumptions 2 and 3, the visiting probability is 
+
+χΠ 
+
+> aj
+
+= 1 − H0 
+
+> aj
+
+(sa),
+
+where, for k = K − 1, . . . , 0,
+
+Hkaj (γk) = ∑︂  
+
+> γk+1 ̸=j
+
+πak (γk+1 | γk)Hk+1  
+
+> aj
+
+(γk+1 ),HKaj (γK ) = 1{γK̸ = j}.
+
+The proof is provided in Appendix VI-0a. Under agent independence, χΠ 
+
+> a1j
+
+χΠ 
+
+> a2j
+
+is the probability that both agents visit node j. We use this quantity to retain relevant interactions. 
+
+Constraint C7( β, Π∗). Given pruning path associations Π∗
+
+and threshold δ > 0, the reduced collision-avoidance set is ˜︁ 
+
+Sδ (β, Π∗) = ∏︂   
+
+> j∈V , a 1<a 2
+> χΠ∗
+> a1jχΠ∗
+> a2j>δ
+
+Sa1,a 2,j (β).
+
+Interactions with joint visiting probabilities at or below δ
+
+are omitted, yielding the following problem. 
+
+Problem P4( β, Π∗). min Y ={θ,V } ¯Fβ (Y ) subject to 
+
+(C3) , (C5) , (C7( β, Π∗)) .
+
+Based on Problem P4( β, Π∗), we propose Algorithm 2, a modified version of Algorithm 1 that uses the optimal path associations Π∗ 
+
+> βk
+
+obtained at each annealing stage to prune interactions in the subsequent stage. The initial pruning policy 
+
+Πprune  
+
+> β0
+
+is computed at Y0 using (11) and (12). At each βk,Lemma 1 provides the node-visiting probabilities used to 8
+
+Algorithm 2 MEP-CBF-P 
+
+Require: Y0, 0 < β min ≤ βmax , ρ > 1, pruning threshold 
+
+δ > 0, tolerance ϵ, iteration limit imax  
+
+> 1:
+
+k ← 0, β0 ← βmin , Y (0)  
+
+> β0
+
+← Y0 
+
+> 2:
+
+Compute Πprune  
+
+> β0
+
+using (11), (12) at Y = Y0 
+
+> 3:
+
+while βk < β max do  
+
+> 4:
+
+Compute χΠprune  
+
+> βk
+> aj
+
+(Lemma 1), form ˜︁ Sδ (βk, Πprune  
+
+> βk
+
+) 
+
+> 5:
+
+Y ∗ 
+
+> βk
+
+← Solve (︂ P4( β, Π∗), β k, Πprune βk , Y (0)  
+
+> βk
+
+, ϵ, i max )︂  
+
+> 6:
+
+Compute Π∗ 
+
+> βk
+
+using (11), (12) at Y = Y ∗ 
+
+> βk
+> 7:
+
+If βk = βmax return Y ∗ 
+
+> βk
+
+, Π∗ 
+
+> βk
+
+. 
+
+> 8:
+
+βk+1 ← ρβ k 
+
+> 9:
+
+Y (0)  
+
+> βk+1
+
+← Y ∗ 
+
+> βk
+
+, Πprune  
+
+> βk+1
+
+← Π∗ 
+
+> βk
+
+, k ← k + 1  
+
+> 10:
+
+end while 
+
+construct ˜︁ Sδ (βk, Πprune  
+
+> βk
+
+), retaining only agent pairs whose joint visiting probability exceeds δ. We then solve the reduced problem with this pruning policy held fixed and recover the updated path associations Π∗ 
+
+> βk
+
+. The solution Y ∗ 
+
+> βk
+
+initializes the next annealing stage, while Π∗ 
+
+> βk
+
+determines its retained inter-actions. Thus, the algorithm preserves the original annealing procedure while reducing the collision-avoidance constraints according to the evolving routing policies. In the next section, we discuss how we solve Prob-lems P4( β, Π∗) using a Control Barrier Functions-Control Lyapunov Functions based approach. IV. C ONTROL BARRIER FUNCTION BASED OPTIMIZATION 
+
+The control-theoretic framework of [32] solves constrained nonlinear optimization problems by treating the decision vari-ables as the state of a dynamical system. Starting from a feasible point, a quadratic program (QP) computes a control input that balances a relaxed control Lyapunov function (CLF) condition promoting objective descent with control barrier function (CBF) conditions preserving feasibility. Under the assumptions of [32, Theorem 1], the resulting trajectories converge asymptotically to a KKT point. We instantiate this framework for Problem (P4( β, Π∗)) below, ensuring objective non-negativity and either coercivity or boundedness of the feasible domain. 
+
+Non-negativity of the Objective: To ensure nonnegativity used in the control Lyapunov condition, we define 
+
+Gβ (Y ) := ¯F ∗ 
+
+> β
+
+(Y ) + 1
+
+β
+
+> N
+
+∑︂ 
+
+> a=1
+
+ρa log Ga ≥ 0, (17) where Ga := |P (sa, ∆a)| is computed by backward path counting from the terminal stage K to stage 0, recursively summing feasible paths from each γk ∈ Γk to ∆a. Note, since 
+
+log Ga grows linearly, Gβ (Y ) remains numerically stable. 
+
+1) Control Barrier Functions: The control barrier functions for our setting are defined by collecting the constraints (C3), (C5) and (C7( β, Π∗)). Define the functions Ψi (Y ) , i =1, 2, 3,
+
+Ψ1 (Y ) := [︁ θa,s a − t0
+
+> a
+
+]︁ a∈A N
+
+,
+
+Ψ2 (Y ) := [︁(︁ vka − va
+
+> 1
+
+)︁(︁ vk 
+
+> 2
+
+− vka)︁]︁ (a,k )∈A N ×{ 0,1,...,K } ,
+
+Ψβ, Π∗ 
+
+> 3
+
+(Y ) := [︁ ψwj (β),h j (β) (θa1j , θ a2j )]︁ j∈V , a 1<a 2  
+
+> χΠ∗
+> a1jχΠ∗
+> a2j>δ
+
+.
+
+Then, the feasible set for Y is given by Sβ, Π∗ 
+
+> 1
+
+:= {︂ 
+
+Y | Ψi (Y ) ≥ 0, i = 1 , 2, Ψβ 
+
+> 3
+
+(Y ) ≥ 0.}︂ . The above set in the CBF-CLF literature is also referred to as a safe set .The above safe-set construction applies to Problem P4( β, Π∗), retaining collision-avoidance constraints only for agent pairs satisfying χΠ∗ 
+
+> a1j
+
+χΠ∗ 
+
+> a2j
+
+> δ. Retaining all pairs at every node, irrespective of their joint visiting probabilities, recovers the safe set for Problem P3( β). 
+
+Problem P5( β, Π∗). We then tweak the Problem (P4( β, Π∗)) 
+
+equivalently as: min Y ∈S β, Π∗
+
+> 1
+
+Gβ (Y ) .
+
+CBF-CLF Instantiation:: We solve the Prob-lem (P5( β, Π∗)) at each β by instantiating it as the dynamical system 
+
+˙Y = U ∈ RN ×M × RN ×K , Y (0) =(︂ θ(0)  
+
+> β
+
+,(0) 
+
+> β
+
+)︂ (18) where the objective of the control action U steers the system state from an initial state Y (0)  
+
+> β
+
+=(︂ θ(0)  
+
+> β
+
+, C (0) 
+
+> β
+
+)︂ to a final state 
+
+Y ∗ 
+
+> β
+
+=(︂ θ∗ 
+
+> β
+
+, V ∗
+
+> β
+
+)︂ . We know that such a control can be obtained by using the feedback law given by the following QP: 
+
+(Uβ (Y ) , δ ) = arg min 
+
+> (U,δ )
+
+12 ∥U ∥2 + pδ 2, p > 0 (19a) s.t. ∇Y Gβ · U ≤ − λ0Gβ (Y ) + δ (19b) 
+
+∇Y Ψi (Y ) · U ≥ − λiΨi (Y ) , i = 1 , 2. (19c) 
+
+∇Y Ψβ, Π∗ 
+
+> 3
+
+(Y ) · U ≥ − λ3Ψβ, Π∗ 
+
+> 3
+
+(Y ) (19d) where λi ≥ 0, ∀i and the gradients ∇Y Gβ = ∇Y Fβ are easily obtained by the set of iterative equations presented in the previous section. 
+
+Coercivity or Boundedness: To establish convergence to a KKT point of Problem (P5( β, Π∗)) along trajectories (18) under control law (19), we require either coercivity of ¯Gβ , i.e., 
+
+¯Gβ (Y ) → ∞ as ∥Y ∥ → ∞ , or boundedness of the feasible set 
+
+S1(β) [32]. The transition cost model ˜daY (γ) in Problem (P2) yields a coercive free energy. For numerical implementation, we additionally impose uniform upper bounds on scheduling and speed variables, which, together with their existing lower bounds, ensure a bounded feasible set. 
+
+Constraint Regularity: The CBF–CLF framework requires linear independence of all equality and active inequality constraint gradients in (19) with respect to Y [32]. In our setting, these gradients are independent except when two distinct agents share a start node sa1 = sa2 = j and satisfy 
+
+|t0 
+
+> a1
+
+−t0 
+
+> a2
+
+| = ϵj . The active collision-avoidance constraint then has a gradient linearly dependent on those of the prescribed start-time constraints. We exclude this degeneracy by assuming 
+
+|t0 
+
+> a1
+
+− t0 
+
+> a2
+
+| > ϵ j , ∀ a1̸ = a2 with sa1 = sa2 = j. 9
+
+Asymptotic Stability of the Safe Set: As βn increases, the safe set S1(βn) contracts, so Y (0)  
+
+> βn
+
+= Y ∗ 
+
+> βn−1
+
+may lie outside it. Since ∇Ψi(Y ) is nonzero on the boundary, [38, Theorem 2] establishes forward invariance and asymptotic stability, provided the remaining CBF hypotheses hold and the admissible controller is Lipschitz continuous. Under these conditions, trajectories of (18) governed by (19) approach 
+
+S1(βn) from initializations within its domain of attraction, restoring feasibility asymptotically at each annealing step. V. EXPERIMENTAL RESULTS AND DISCUSSION This section evaluates the effect of joint route and schedule optimization on fleet travel time, computational cost, and constraint satisfaction across a range of fleet and network sizes. We compare the proposed MIRS framework with prioritized scheduling on fixed shortest paths to quantify the benefit of jointly selecting routes and passage orders at shared waypoints. To assess solver performance, we compare CBF–CLF and SLSQP under the same maximum-entropy formulation, using the stage-wise speed reformulation and Bellman-type recur-sions in both methods. Additional experiments examine the evolution of route probabilities during deterministic annealing, the effect of conflict relaxation constraints on passage order, and the computational savings from visitation-based pruning. For each scenario, we evaluate the original corridor travel-time bounds and shared-waypoint separation constraints, including interactions omitted during pruning. 
+
+A. Experimental Setup a) Networks and agents.: We evaluated 15 configurations ranging from 2 UAVs on 3 waypoints to 22 UAVs on 40 
+
+waypoints. For each configuration (N, M ), we generated ten random instances and evaluated all four methods on the same instances, giving 150 instances and 600 solver runs. We sampled the M waypoints uniformly in a planar domain, connected neighboring waypoints, linked disconnected compo-nents, and added local corridors to provide alternative routes. Each corridor was bidirectional, with length equal to the Euclidean distance between its endpoints. For each UAV, we sampled distinct origin and destination waypoints and a pair of speed bounds. All instances required a minimum separation of ϵj = 5 s between UAVs visiting the same waypoint. UAVs sharing an origin were released at 5 s intervals. We report problem size as P = N M ¯mN,M , where ¯mN,M is the mean edge count across the ten instances. 
+
+b) Annealing and pruning.: The MEP methods increased the inverse temperature β geometrically from 10 −6 to 1, using the solution at each stage to initialize the next. At each pruning step, MEP-CBF-P used the preceding stage’s routing policy to estimate the probability χaj that UAV a would visit waypoint 
+
+j. It retained the separation constraint for UAVs a1 and a2 at 
+
+j when χa1j χa2j > δ . We used the same pruning threshold, 
+
+δ = 10 −4, for all 150 instances. 
+
+c) Computing resources and evaluation.: We ran the sim-ulations on the IllinoisComputes partition using Slurm. Each array task requested four CPUs and 16 GiB of memory on one node, with a wall-time limit of 30 h 15 min. For each returned solution, we recorded solver runtime and total UAV travel time from release to destination. We evaluated the original 5 s separation requirement for every UAV pair visiting the same waypoint, including pairs omitted during pruning, and checked the traversal-time bounds on every selected corridor. Configuration means include only instances for which the corresponding method returned a solution. 
+
+B. End-to-end comparison 
+
+We compare MEP-CBF (Algorithm 1), its pruning-enabled variant MEP-CBF-P (Algorithm 2), Sequential Least Squares Programming within the MEP framework (MEP-SLSQP), and sequential shortest-path planning and scheduling (SEQ-SPS). The results are shown in Figure 4. MEP-SLSQP replaces the CBF-based solver in Algorithm 1 with SciPy’s SLSQP opti-mizer, which uses local quadratic subproblems with linearized constraints [39] to solve Problem P3( β) at each β. SEQ-SPS combines prioritized planning [40] with fixed-path temporal coordination [41], [42]: agents follow physical shortest paths and are scheduled in priority order, with subsequent schedules adjusted to avoid conflicts. Comparing MEP-CBF with MEP-SLSQP isolates the effect of the optimization method, while comparison with MEP-CBF-P assesses the benefit of pruning. SEQ-SPS provides a baseline for evaluating the cost perfor-mance of joint routing and scheduling against fixed paths and priorities based planning, which can cause cascading delays. MEP-CBF and MEP-CBF-P achieve comparable costs across most problem sizes, indicating that pruning largely preserves solution quality. Relative to SEQ-SPS, both methods generally reduce total travel time by approximately 6% –26% .These results demonstrate the benefit of exploring joint routing and scheduling decisions instead of fixing paths and priorities. MEP-SLSQP produces similar or higher costs in smaller and intermediate problems, but its lower reported costs in several larger instances coincide with nonzero constraint violations and must therefore be interpreted alongside feasibility. The runtime advantage of the CBF-based methods over MEP-SLSQP becomes more pronounced as problem size increases. MEP-SLSQP is faster on the smallest problems but requires up to approximately 10 × the MEP-CBF-P runtime and returns no results for the two largest configurations. MEP-CBF-P generally reduces runtime relative to MEP-CBF while maintaining comparable costs. SEQ-SPS remains the fastest method owing to its restricted decision space. The additional computation in the CBF-based methods enables broader explo-ration and generally lower-cost solutions, while their runtime relative to SEQ-SPS remains approximately stable across the evaluated problem sizes. SEQ-SPS exhibits zero conflict deficit and time-precendence constraint violation throughout. Both CBF-based methods maintain zero or near-zero residuals, with small deviations in larger instances. In contrast, MEP-SLSQP exhibits increasing residuals in its largest reported problems, with mean conflict deficits of approximately 0.05 –0.06 and time-precedence vi-olations approaching 0.01 . The small residuals in the CBF-based methods motivate further treatment of numerical dis-cretization and schedule consistency, together with validation 10            
+
+> Fig. 4. Performance across problem sizes Pon a logarithmic scale. From top to bottom, the panels show total fleet travel time and solver runtime relative to MEP-CBF-P (reference values 100 and 1, respectively), mean waypoint separation deficit, and mean corridor travel-time violation. The separation deficit is max {0,1−∆t/ϵ j}for a pair of UAVs arriving ∆tapart at waypoint
+> j. For each selected route, we sum the distance of each corridor traversal time from its admissible interval, normalized by the interval width. The bottom panel reports the mean of the largest such route sum in each instance. Missing MEP-SLSQP points indicate that the solver returned no solution.
+
+of interactions omitted by pruning. Overall, MEP-CBF-P of-fers computational savings while largely retaining the cost and feasibility of MEP-CBF. 
+
+C. Efficient and Flexible Solutions 
+
+Figure 5 illustrates the benefits of jointly optimizing spatial and temporal decisions on a specific scenario involving 12 
+
+agents on 15 waypoints. Although SEQ-SPS assigns individ-ually shortest paths, coordination with previously scheduled agents can substantially delay completion. For example, agent 
+
+a0 follows 5 → 14 → 6 → 9 and finishes at 614 s under SEQ-SPS. Both MEP-CBF and MEP-CBF-P instead select 
+
+5 → 11 → 6 → 9 and finish at 192 s, while MEP-SLSQP selects 5 → 14 → 0 → 2 → 13 → 6 → 9 and finishes at 
+
+197 s. Thus, physically shorter paths need not yield shorter travel times under scheduling constraints. Joint optimization improves collective performance without necessarily making every agent faster. Agent a5 finishes earlier under SEQ-SPS ( 127 s) than under the MEP-based methods (211 –212 s), but agents a10 and a11 incur much greater delays under SEQ-SPS, finishing at 502 s and 418 s, respectively. MEP-CBF reduces these times to 170 s and 187 s, while MEP-CBF-P further reduces them to 140 s and 174 s. For a11 ,pruning also produces a different route: 2 → 13 → 8 → 3
+
+instead of 2 → 10 → 12 → 1 → 3. This illustrates that pruning can alter the resulting route–schedule configuration while retaining comparable overall performance. All three MEP-based methods reduce the sum of agents’ scheduled completion times from 3279 s under SEQ-SPS to 
+
+1726 s, 1678 s, and 1684 s under MEP-CBF, MEP-CBF-P, and MEP-SLSQP, respectively, corresponding to reductions of approximately 47% –49% . Their comparable costs illustrate the benefit of the shared joint routing and scheduling formulation, while the preceding runtime comparisons establish the compu-tational advantages of CBF-based optimization and pruning. 
+
+D. Effect of Consistency Residual on Temporal Constraints 
+
+We examine how the consistency residual weight α3 affects compliance with the travel-time bounds along a selected route. A larger weight penalizes discrepancies between the scheduled duration of each corridor traversal and the duration implied by the corridor length and the agent’s stage speed. Figure 6 shows that increasing α3 from 10 −5 to 10 reduces the mean relative temporal violation by more than an order of magnitude. The mean is approximately 0.033 at α3 = 10 −5
+
+and is indistinguishable from zero at the scale of the figure at 
+
+α3 = 10 .The schedules in Fig. 7 illustrate the physical significance of this trend for agent a6 at two intermediate weights, α3 = 10 −3
+
+and α3 = 1 . The schedule for agent a6 in Agent a6 has a minimum speed of 0.4777 m /s and a maximum speed of 
+
+68 .5730 m /s. Its route begins with the 3233 .52 m corridor from waypoint 8 to waypoint 4, followed by the 4465 .39 m 
+
+corridor from waypoint 4 to waypoint 3. Even at its maximum speed, the agent requires 47 .15 s for the first corridor and 
+
+65 .12 s for the second. At α3 = 10 −3, the schedule allows only 40 and 60 s , respectively. Meeting these times would require average speeds of 80 .84 and 74 .42 m /s, both above the agent’s maximum. At α3 = 1 , agent a6 follows the same route, but the scheduled traversal times increase to 48 and 66 s . The corresponding average speeds of 67 .37 and 67 .66 m /s both lie within the agent’s speed limits. This example illustrates how our reformulation enforces route-dependent temporal constraints. The stage speed vka is bounded independently of the route, while the length ℓij 
+
+of the selected corridor determines the travel time implied by that speed. Increasing α3 drives the consistency residual toward zero. When it vanishes, the scheduled duration satisfies 
+
+θaj − θai = ℓij /v ka , and the speed bounds therefore imply the original travel-time requirement on that corridor, 
+
+ℓij 
+
+vmax 
+
+> a
+
+≤ θaj − θai ≤ ℓij 
+
+vmin 
+
+> a
+
+.
+
+E. Effect of Conflict Relaxation Constraints 
+
+Figure 8 illustrates how a β-dependent relaxation of way-point separation improves joint routing and scheduling. At each annealing stage, both methods hold β fixed, solve a continuous optimization problem over waypoint schedules and stage speeds, and use the resulting solution to initialize the next stage. CBF-static enforces the original separation requirement at every stage. Consequently, while two agents continue to share a waypoint, a continuous schedule update cannot move between the two feasible passage orders without violating the constraint. CBF relaxes separation at low β and progressively tightens it as β increases. Early stages can therefore revise the passage order while alternative routes still carry appreciable probability. At waypoint 1, CBF schedules a7 ahead of a0,reversing their order under CBF-static. Both agents retain their 11 
+
+Fig. 5. Routing and scheduling solutions for 12 agents on a network of 15 waypoints using, from left to right, MEP-CBF, MEP-CBF-P, MEP-SLSQP, and SEQ-SPS. Top: selected routes, with numbered circles denoting waypoints, pale edges showing network connectivity, and colored arrows indicating agent routes and travel directions. Bottom: corresponding schedules, where rows identify agents, columns indicate successive route positions, and each entry gives a (waypoint, arrival time in seconds) pair. Agent colors are consistent across all panels. Arrival times describe the resulting schedules, not solver runtimes. 
+
+Fig. 6. Mean relative violation of corridor travel-time bounds as a function of the consistency residual weight α3. The shaded region indicates one standard deviation about the mean. 
+
+Fig. 7. Routes and waypoint schedules for the same eight agents at 
+
+α3 = 10 −3 (left) and α3 = 1 (right). Each entry gives the waypoint and its scheduled visit time in seconds. 
+
+routes, yet a7’s completion time falls from 243 to 39 s , while 
+
+a0 finishes only 1 s later. Agent a6 benefits from a change in both route and schedule. It departs 115 s earlier and follows 
+
+8 → 4 → 3 → 7, bypassing waypoint 9. Its time from departure to destination also decreases by 37 s , bringing its completion time from 363 to 211 s . Together, the gains for 
+
+a7 and a6 account for 356 s of the 514 s reduction in total completion time, from 1146 to 632 s (44 .9% ). 
+
+Fig. 8. Routes and schedules for eight agents on a ten-waypoint network using CBF-static (top) and CBF (bottom). Left: numbered circles denote waypoints, pale edges indicate network connectivity, and colored arrows show agent routes and travel directions. Right: rows identify agents and columns indicate successive route positions; each entry lists the waypoint index and scheduled visit time in seconds. Agent colors are consistent across all panels. 
+
+F. Computational benefit of pruning 
+
+We evaluate pruning by comparing the per-stage runtimes of MEP-CBF-P and MEP-CBF across annealing parameters and problem sizes (see Figure 9). At β = 10 −6 and 4.64 × 10 −6,their runtimes are broadly comparable, with pruning occa-sionally increasing runtime. Its advantage becomes clearer at intermediate stages, particularly for larger problems. At 
+
+β = 10 −4, pruning achieves a speedup of approximately 1.7
+
+near problem size P = 1 .6 × 10 4. The maximum speedup reaches approximately 3.2 at β = 4 .64 × 10 −4 near P =3 × 10 4. At β = 10 −2, pruning improves runtime across most evaluated sizes, with speedups reaching approximately 2.4. At 
+
+β = 4 .64 × 10 −2, smaller problems show little improvement, 12  
+
+> Fig. 9. Runtime at seven fixed annealing parameters for MEP-CBF (blue circles) and MEP-CBF-P (orange squares). The horizontal axis shows problem size on a logarithmic scale. Each runtime is normalized by the corresponding MEP-CBF-P runtime, placing its curve at unity. Blue values above unity indicate a speedup from pruning, while values below unity indicate that the unpruned method is faster. Vertical-axis scales differ across panels.
+
+whereas instances near P = 3 ×10 4–6×10 4 achieve speedups exceeding 2. At β = 1 , the advantage diminishes, and neither method consistently outperforms the other. These observations indicate that pruning is most useful for larger problems during intermediate annealing stages. At these stages, routing probabilities have differentiated sufficiently to identify unlikely agent interactions, while multiple routing alternatives remain active. Removing these interactions re-duces the cost of processing collision-avoidance constraints, particularly when the number of potential agent pairs is large. At small β, broadly distributed routing probabilities leave few interactions below the pruning threshold, limiting these sav-ings. For smaller problems, the overhead of computing visiting probabilities and constructing the reduced constraint set can outweigh the reduction in optimization effort. At large β,routing probabilities are already concentrated in both methods, making explicit pruning less advantageous. Pruning therefore provides its greatest benefit when many interactions remain computationally relevant but only a subset has appreciable visiting probability. 
+
+G. Effect of Annealing Process (Figure 10) 
+
+The path-probability heatmaps illustrate how MEP and de-terministic annealing balance exploration and route selection. At low β, entropy spreads probability across alternative paths, though not necessarily uniformly. As β increases, its influence diminishes, concentrating probability on routes favored by the jointly optimized costs and constraints. Agents 2, 4, and 5 have overlapping candidate routes; notably, node 7 is the shared starting node of Agents 2 and 5 and lies on a candidate route for Agent 4. Agent 4 retains two competing routes, 
+
+11 –10 –6 and 11 –7–6, with probabilities approximately 0.5 at intermediate annealing stages. By β ≈ 0.22 , it selects the former with probability 1.00 , avoiding node 7. Agents 2 and 5          
+
+> Fig. 10. Evolution of path-selection probabilities during annealing. Top left: network and selected routes for eight agents and 14 waypoints. Top right: corresponding schedules, with matching agent colors and waypoint labels positioned at arrival times. Bottom: path-probability heatmaps for Agents 2, 4, and 5 (top to bottom), each showing six candidate waypoint sequences as βincreases from 10 −6to 1. Cell values and blue shading indicate probabilities. Annealing progressively concentrates probability on a single route while retaining competing alternatives and allowing preference reversals at intermediate stages. By β≈0.22 , each agent selects its first displayed path. Since only six paths per agent are shown, column probabilities need not sum to one.
+
+also exhibit changes in route preference. At β = 0 .01 , Agent 2 assigns probabilities 0.22 and 0.19 to routes 7–9–5–4 and 7–3–
+
+5–4, exceeding the 0.18 assigned to its eventual selection, 7–
+
+3–1–4. Similarly, Agent 5 favors 7–9–5 with probability 0.47 
+
+over its eventual selection, 7–3–5, at 0.38 . Both final selections reach probability 1.00 by β ≈ 0.22 . These transitions show how annealing preserves alternatives and permits preference reversals, enabling flexible coordination among agents with overlapping routes. The experiments indicate that joint route–schedule optimiza-tion reduces delays associated with fixed paths and priorities, while the CBF solver and policy-based pruning improve computational performance on larger instances. The illustrative examples show how alternative traversal orders and changing route preferences contribute to these improvements. These gains must be assessed together with final-schedule feasibility: finite consistency penalties, numerical integration, and omitted interactions can leave residual violations that require explicit validation. VI. C ONCLUSION 
+
+This paper presented a unified MEP-CBF framework for joint routing and scheduling in multi-agent networks. Auxil-iary variables and connected collision-avoidance relaxations enable exploration of routes and traversal orders without 13 
+
+explicit path-dependent constraint enumeration or additional binary variables. Annealing progressively recovers collision-free regions, while Bellman-type recursions support efficient optimization. Experiments demonstrate high-quality solutions compared with Gurobi, travel-time reductions of 6% –26% 
+
+over sequential heuristics, and up to 10 .0× speedup over MEP-SLSQP, including successful solutions to larger sce-narios where these solvers fail. Future work will address discretization-induced separation violations and extend the framework to network disruptions and uncertain travel times. APPENDIX 
+
+a) Proof of Lemma (1) : Since χaj is the probability that agent a visits node j in at least one path γ ∈ P (sa, ∆a),
+
+χaj = 1 − P(j / ∈ γ, ∀γ ∈ P (sa, ∆a)) . Let H0 
+
+> aj
+
+(sa) denote this avoidance probability, so that χsaj = 1 − H0 
+
+> aj
+
+(sa).Under the Markovian assumption on πa (γ), H0 
+
+> aj
+
+(sa) =∑︁    
+
+> (γ1,...,γ K)∈P (sa,∆a)
+> γk̸=j, ∀k=1 ,...,K
+
+∏︁  
+
+> K−1
+> k=0
+
+πak (γk+1 | γk). To avoid explicit path enumeration, let Hkaj (γk) denote the probability of avoiding j in any continuation from γk at stage Γk. Then 
+
+Hkaj (γk) = ∑︁ γk+1 ̸ =j πak (γk+1 | γk)Hk+1  
+
+> aj
+
+(γk+1 )=∑︁ γk+1 πak (γk+1 | γk)Hk+1  
+
+> aj
+
+(γk+1 ) − πak (j | γk)Hk+1  
+
+> aj
+
+(j).
+
+The terminal condition is HKaj (Γ K ) = 1 (γK̸ = j), since visiting j at the final stage violates avoidance. ACKNOWLEDGMENT We acknowledge the support of National Aeronautics and Space Administration under Grant NASA 80NSSC22M0070 for this work. REFERENCES [1] Z. Wang, K. An, G. Correia, and W. Ma, “Real-time scheduling and routing of shared autonomous vehicles considering platooning in inter-mittent segregated lanes and priority at intersections in urban corridors,” 
+
+Transportation research part E: logistics and transportation review ,vol. 186, p. 103546, 2024. [2] F. Poinsignon, L. Chen, S. Jiang, K. Gao, H. Badia, and E. Jenelius, “Autonomous vehicle fleets for public transport: Scenarios and com-parisons,” Green Energy and Intelligent Transportation , vol. 1, no. 3, p. 100019, 2022. [3] L. Stuive and F. Gzara, “Airspace network design for urban uav traffic management with congestion,” Transportation Research Part C: Emerging Technologies , vol. 169, p. 104882, 2024. [4] Z. Chen, S. Hou, Z. Wang, Y. Chen, M. Hu, and R. M. A. Ikram, “De-livery route scheduling of heterogeneous robotic system with customers satisfaction by using multi-objective artificial bee colony algorithm,” 
+
+Drones , vol. 8, no. 10, p. 519, 2024. [5] M. Ostermeier and T. Huf, “The truck-and-robot routing problem with pickups and deliveries,” European Journal of Operational Research ,2025. [6] Y. Liu, X. Shi, J. Liu, P. Qin, and C. Tang, “Warehouse-distribution integration routing problem under real-world transport conditions with multiple time windows and variable loading efficiency,” Transporta-tion Research Part E: Logistics and Transportation Review , vol. 203, p. 104343, 2025. [7] M. Dahanayaka, D. Prak, and M. Mes, “From gate to runway: A systematic review of airport ground operations optimization,” Journal of Air Transport Management , vol. 135, p. 103013, 2026. [8] L. Beke, L. Uribe, A. Lara, C. A. C. Coello, M. Weiszer, E. K. Burke, and J. Chen, “Routing and scheduling in multigraphs with time constraints—a memetic approach for airport ground movement,” IEEE Transactions on Evolutionary Computation , vol. 28, no. 2, pp. 474–488, 2023. [9] B. Bodaghi, S. Shahparvari, M. Fadaki, K. H. Lau, P. Ekambaram, and P. Chhetri, “Multi-resource scheduling and routing for emergency recovery operations,” International journal of disaster risk reduction ,vol. 50, p. 101780, 2020. [10] L. Berghman, Y. Kergosien, and J.-C. Billaut, “A review on integrated scheduling and outbound vehicle routing problems,” European Journal of Operational Research , vol. 311, no. 1, pp. 1–23, 2023. [11] E. Dasdemir, E. Jose, and R. Batta, “Scheduling and routing with degradation-triggered job arrivals: An application to forest firefighting with an unmanned aerial vehicle fleet,” European Journal of Operational Research , 2025. [12] J. Sun, Z. Xu, Z. Yan, L. Liu, and Y. Zhang, “An approach to inte-grated scheduling of flexible job-shop considering conflict-free routing problems,” Sensors , vol. 23, no. 9, p. 4526, 2023. [13] G. Sharon, R. Stern, A. Felner, and N. R. Sturtevant, “Conflict-based search for optimal multi-agent pathfinding,” Artificial intelligence ,vol. 219, pp. 40–66, 2015. [14] F. Ho, A. Salta, R. Geraldes, A. Goncalves, M. Cavazza, and H. Prendinger, “Multi-agent path finding for uav traffic management,” in 
+
+Proceedings of the 18th International Conference on Autonomous Agents and MultiAgent Systems , AAMAS ’19, (Richland, SC), p. 131–139, In-ternational Foundation for Autonomous Agents and Multiagent Systems, 2019. [15] J. Nguyen and M. Abdulrahim, “A multi-agent uas path-finding algo-rithm for unmannedtraffic management operations,” in AIAA SciTech 2023 Forum , p. 0012, 2023. [16] E. Lam, P. Le Bodic, D. Harabor, and P. J. Stuckey, “Branch-and-cut-and-price for multi-agent path finding,” Computers & Operations Research , vol. 144, p. 105809, 2022. [17] A. Jaitly, J. Cline, and S. Farzan, “A milp-based solution to multi-agent motion planning and collision avoidance in constrained environments,” 
+
+arXiv preprint arXiv:2506.21982 , 2025. [18] G. Sun, R. Qi, Y. Liu, and F. Xu, “A dynamic traffic signal scheduling system based on improved greedy algorithm,” PLoS one , vol. 19, no. 3, p. e0298417, 2024. [19] M. Baranwal, P. M. Parekh, L. Marla, S. M. Salapaka, and C. L. Beck, “Vehicle routing problem with time windows: A deterministic annealing approach,” in 2016 American control conference (ACC) , pp. 790–795, IEEE, 2016. [20] A. Srivastava and S. M. Salapaka, “Simultaneous facility location and path optimization in static and dynamic networks,” IEEE Transactions on Control of Network Systems , vol. 7, no. 4, pp. 1700–1711, 2020. [21] J. Montoya, Z. Wood, S. Rathinam, and W. Malik, “A mixed integer linear program for solving a multiple route taxi scheduling problem,” in 
+
+AIAA Guidance, Navigation, and Control Conference , p. 7692, 2010. [22] L. Lamorgese and C. Mannino, “A noncompact formulation for job-shop scheduling problems in traffic management,” Operations Research ,vol. 67, no. 6, pp. 1586–1609, 2019. [23] Z. Ren, A. G. Philip, S. Zhao, S. Rathinam, and H. Choset, “Cp-milp: Mixed integer linear programming for multi-agent motion planning with linear dynamics,” IEEE Robotics and Automation Letters , vol. 10, no. 12, pp. 12573–12579, 2025. [24] D. Bienstock, “Computational study of a family of mixed-integer quadratic programming problems,” Mathematical programming , vol. 74, no. 2, pp. 121–140, 1996. [25] D. Bertsimas, R. Cory-Wright, and J. Pauphilet, “A unified approach to mixed-integer optimization problems with logical constraints,” SIAM Journal on Optimization , vol. 31, no. 3, pp. 2340–2367, 2021. [26] J. Kronqvist, R. Misener, and C. Tsay, “P-split formulations: a class of intermediate formulations between big-m and convex hull for disjunctive constraints: J. kronqvist et al.,” Mathematical Programming , pp. 1–38, 2025. [27] F. Ho, A. Goncalves, A. Salta, M. Cavazza, R. Geraldes, and H. Prendinger, “Multi-agent path finding for uav traffic management: Robotics track,” 2019. [28] A. Srivastava and S. M. Salapaka, “Parameterized mdps and reinforce-ment learning problems—a maximum entropy principle-based frame-work,” IEEE Transactions on Cybernetics , vol. 52, no. 9, pp. 9339–9351, 2022. [29] E. T. Jaynes, Probability theory: The logic of science . Cambridge university press, 2003. [30] K. Rose, “Deterministic annealing for clustering, compression, classifi-cation, regression, and related optimization problems,” Proceedings of the IEEE , vol. 86, no. 11, pp. 2210–2239, 2002. [31] M. Baranwal, L. Marla, C. Beck, and S. M. Salapaka, “A unified maximum entropy principle approach for a large class of routing 14 
+
+problems,” Computers & Industrial Engineering , vol. 171, p. 108383, 2022. [32] A. Bayati, D. Tiwari, and S. Salapaka, “A control barrier function approach to constrained resource allocation problems in a maximum entropy principle framework,” in 2025 IEEE 64th Conference on Deci-sion and Control (CDC) , pp. 2481–2486, IEEE, 2025. [33] J. Guo, L. Chen, L. Li, X. Na, L. Vlacic, and F.-Y. Wang, “Advanced air mobility: An innovation for future diversified transportation and society,” 
+
+IEEE Transactions on Intelligent Vehicles , 2024. [34] V. V. Aubuchon, K. E. Hashemi, R. J. Shively, and J. M. Wishart, “Multi-vehicle (m: N) operations in the nas-nasa’s research plans,” in AIAA Aviation 2022 Forum , p. 3758, 2022. [35] T. J. Lieb and T. F. Sievers, “A comparative analysis of the european u-space framework and the us-american uas traffic management (utm) system,” in 2024 AIAA DATC/IEEE 43rd Digital Avionics Systems Conference (DASC) , pp. 1–9, IEEE, 2024. [36] B. Lascara, A. Lacher, M. DeGarmo, D. Maroney, R. Niles, and L. Vempati, “Urban air mobility airspace integration concepts,” The Mitre Corportation , 2019. [37] S. I. Muna, S. Mukherjee, K. Namuduri, M. Compere, M. I. Akbas, P. Moln´ ar, and R. Subramanian, “Air corridors: Concept, design, sim-ulation, and rules of engagement,” Sensors , vol. 21, no. 22, p. 7536, 2021. [38] A. D. Ames, S. Coogan, M. Egerstedt, G. Notomista, K. Sreenath, and P. Tabuada, “Control barrier functions: Theory and applications,” in 2019 18th European Control Conference (ECC) , pp. 3420–3431, 2019. [39] P. T. Boggs and J. W. Tolle, “Sequential quadratic programming,” Acta numerica , vol. 4, pp. 1–51, 1995. [40] M. ˇ C´ ap, P. Nov´ ak, A. Kleiner, and M. Seleck´ y, “Prioritized planning algorithms for trajectory coordination of multiple mobile robots,” IEEE Transactions on Automation Science and Engineering , vol. 12, no. 3, pp. 835–849, 2015. [41] J. Sch¨ afer, F. Keppler, S. Wagner, and K. Janschek, “Rmtruck: Deadlock-free execution of multi-robot plans under delaying disturbances,” in 
+
+2023 IEEE 26th International Conference on Intelligent Transportation Systems (ITSC) , pp. 1122–1127, 2023. [42] F. Keppler and S. Wagner, “Prioritized multi-robot velocity planning for trajectory coordination of arbitrarily complex vehicle structures,” in 
+
+2020 IEEE/SICE International Symposium on System Integration (SII) ,pp. 1075–1080, 2020.

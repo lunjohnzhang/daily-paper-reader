@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-22</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-23</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 4 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-22 01:24:55 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-23 00:16:24 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日共筛选4篇论文并完成4篇速读，聚焦多机器人调度、自动驾驶车队协同与机器人世界模型三个方向。最值得关注的是《Exact Multi-Robot Patrol Scheduling on Trees》提出的线性时间可行性算法，以及《Multi-Agent Tsallis Actor-Critic》面向道路图网络的车队协调方法。普通读者可先读这两篇的摘要与实验结论，再判断是否深入；机器人交互方向可留意《Solis》的流式统一世界模型思路。</p>
+<p>今天没有精读，速读了三篇多智能体相关论文，主题分别是路由与调度、机器人协作交互、以及协作式多智能体强化学习的统一视角。三篇评分都是 7.0/10，其中“Multi-Agent Routing and Scheduling”和“DRIBench”最值得关注，它们分别针对组合约束和分布式机器人操作提供了框架与基准。普通读者可以先从 DRIBench 这类基准看起，了解机器人协作的评测标准，再关注路由调度方向的具体方法。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">4 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Exact Multi-Robot Patrol Scheduling on Trees via a Linear-Time Feasibility Algorithm">Exact Multi-Robot Patrol Scheduling on Trees via a Linear-Time Feasibility Algorithm</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Agent Tsallis Actor-Critic for Autonomous Vehicle Fleet Coordination on Road Graph Networks">Multi-Agent Tsallis Actor-Critic for Autonomous Vehicle Fleet Coordination on Road Graph Networks</span></li><li><span class="dpr-home-dashboard-paper-title" title="Solis: Streaming Unified World Models for Robotic Interaction">Solis: Streaming Unified World Models for Robotic Interaction</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Multi-Agent Routing and Scheduling: Mitigating the Combinatorial Complexity of Route-Dependent and Disjunctive Constraints">Multi-Agent Routing and Scheduling: Mitigating the Combinatorial Complexity of Route-Dependent and Disjunctive Constraints</span></li><li><span class="dpr-home-dashboard-paper-title" title="DRIBench: A Benchmark for Distributed Robot Interaction in Manipulation">DRIBench: A Benchmark for Distributed Robot Interaction in Manipulation</span></li><li><span class="dpr-home-dashboard-paper-title" title="A Unified Perspective on Cooperative Multi-Agent Reinforcement Learning">A Unified Perspective on Cooperative Multi-Agent Reinforcement Learning</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
 </section>
 </div>
 
