@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-23</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-24</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 6 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
-    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>2 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>1</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>5</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-23 23:40:04 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-24 23:49:27 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选 6 篇多智能体系统论文，其中精读 1 篇、速读 5 篇。</p>
-<p>最值得看的是 9.0 分的《Quiet Multi-Agent Systems via Predictive World Modeling and Selective Communications》，它围绕预测世界建模与选择性通信来降低多智能体协作的通信开销；此外，两篇 7.0 分论文分别讨论双层优化策略与路由调度中的组合复杂性，也值得速览。</p>
-<p>建议普通读者先抓住“选择性通信”这一核心思路，再快速扫一眼 DRIBench 机器人交互基准，看看自己的多智能体或机器人协作场景能否直接借鉴。</p>
+<p>今日速读 3 篇、精读 0 篇，三篇均为 7.0 分，主题聚焦多智能体与多机器人系统的执行、协同与任务分配。最值得看的是 maPO-Exec 用执行本体论提升多智能体计划执行与故障诊断效率，以及 Align to Cooperate 探讨 AI-RAN 支撑下多机器人空间对齐的协同机制。普通读者可优先挑一篇精读，重点看它如何把“本体/对齐”这类结构化方法落到实际任务分配与容错场景中。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -80,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">1 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Quiet Multi-Agent Systems via Predictive World Modeling and Selective Communications">Quiet Multi-Agent Systems via Predictive World Modeling and Selective Communications</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>1</strong></span></div>
+
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -93,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">5 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Macroscopic Optimization of Multi-Agent Systems via Bilevel Strategies">Macroscopic Optimization of Multi-Agent Systems via Bilevel Strategies</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Agent Routing and Scheduling: Mitigating the Combinatorial Complexity of Route-Dependent and Disjunctive Constraints">Multi-Agent Routing and Scheduling: Mitigating the Combinatorial Complexity of Route-Dependent and Disjunctive Constraints</span></li><li><span class="dpr-home-dashboard-paper-title" title="DRIBench: A Benchmark for Distributed Robot Interaction in Manipulation">DRIBench: A Benchmark for Distributed Robot Interaction in Manipulation</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="maPO-Exec: An Execution Ontology for Efficient Multi-Agent Plan Execution and Fault Diagnosis">maPO-Exec: An Execution Ontology for Efficient Multi-Agent Plan Execution and Fault Diagnosis</span></li><li><span class="dpr-home-dashboard-paper-title" title="Align to Cooperate: AI-RAN Coordination for Multi-Robot Spatial Alignment">Align to Cooperate: AI-RAN Coordination for Multi-Robot Spatial Alignment</span></li><li><span class="dpr-home-dashboard-paper-title" title="Gaussian Belief Propagation-based Task Allocation (GBPTA)">Gaussian Belief Propagation-based Task Allocation (GBPTA)</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>5</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
 </section>
 </div>
 

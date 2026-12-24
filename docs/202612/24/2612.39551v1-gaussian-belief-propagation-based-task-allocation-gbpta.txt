@@ -1,0 +1,1556 @@
+Title: Gaussian Belief Propagation-based Task Allocation (GBPTA)
+
+URL Source: https://arxiv.org/pdf/2612.39551v1
+
+Published Time: Thu, 24 Dec 2026 04:12:48 GMT
+
+Number of Pages: 10
+
+Markdown Content:
+> 1
+
+# Gaussian Belief Propagation-based Task Allocation ( GBPTA )
+
+Messiah Abolfazli Esfahani 1, Ays ¸e Bas ¸ar 2, and Sajad Saeedi 3
+
+Abstract —Multi-robot systems rely on efficient task allocation to operate in dynamic applications such as autonomous trans-portation and delivery. However, coordinating multiple robots in real-world environments is challenging when ground-truth state information is unavailable. Such environments require fully distributed methods capable of reasoning probabilistically under noisy observations and uncertainty. In this paper, we propose GBPTA, a fully distributed frame-work for multi-robot task allocation (TA) using Gaussian Belief Propagation (GBP). It solves the one-to-one assignment prob-lem through an end-to-end factor graph where all stages are represented as differentiable factors. The proposed framework is applied to two scenarios: multi-robot pursuit-evasion and package pickup and delivery. GBPTA can operate in different environments and under varying communication radii. Moreover, GBPTA handles task allocation with multiple criteria (e.g., distance, payload capacity, and energy). Across simulations and hardware experiments, GBPTA achieves near-optimal task assignments, reducing total travel distance by 23.95% over the distributed Hungarian method and makespan by 63.5% over DANCeRS. 
+
+I. I NTRODUCTION 
+
+Multi-robot systems (MRS) are vital for applications such as search and rescue [1] and package delivery [2], requiring efficient collaboration to solve complex and coordinated tasks. Unlike single-agent systems, MRS must manage coordinated decision-making, communication constraints, and inter-robot dependencies in dynamic and uncertain environments [3]. While centralized and decentralized coordination methods exist, fully distributed approaches offer scalability and re-silience to single-point failures [4]. However, current dis-tributed task allocation methods often struggle with uncer-tainty. Further, in evolving environments, robots must jointly estimate task dynamics and plan feasible trajectories, motivat-ing a unified framework that integrates these components into the allocation process. This paper introduces GBPTA, a fully distributed multi-robot task allocation framework based on Gaussian Belief Propagation (GBP) for solving one-to-one task assignment. While GBP provides a scalable and uncertainty-aware mech-anism for distributed inference [5], existing GBP-based meth-ods either address spatial exploration and consensus without strict one-to-one guarantees or rely on external structures and occupancy heuristics [6], [7]. In contrast, GBPTA formulates the complete assignment problem as an end-to-end differen-tiable factor graph, incorporating nonlinear soft-assignment factors for task utility, regret, and mutual exclusion alongside state estimation and motion planning.    
+
+> 1Toronto Metropolitan University, mabolfazli@torontomu.ca
+> 2Kadir Has University, ayse.basar@khas.edu.tr
+> 3University College London s.saeedi@ucl.ac.uk
+
+Our key contributions include: 1) Formulating one-to-one task assignment within a continuous and end-to-end differ-entiable GBP factor graph without external discrete solvers or spatial partitioning heuristics. 2) Coupling task allocation with state estimation and collision-free trajectory planning inside a unified factor graph framework. 3) Demonstrating gen-eralizability across diverse multi-robot domains, specifically pursuit–evasion (PE) and Multi-Robot Pickup and Delivery (MRPD) problems. 4) Validating scalability, noise resilience, and reduced travel distance and makespan over distributed baselines in both large-scale simulations and physical robot experiments. The paper is organized as follows: Sec. II reviews related work, Sec. III defines the problem, Sec. IV and V detail the framework and its applications, and Sec. VI and VII present results and conclusions. II. R ELATED WORKS 
+
+Effective coordination is essential when deploying MRS in complex environments. Multi-robot coordination typically re-lies on centralized, decentralized, or distributed architec-tures to manage task allocation and communication [8]. Centralized methods, such as the Hungarian algorithm [9], PDAGA [10], Hybrid SUSD [11], MRMTA [12], and Sequen-tial Greedy [13], often face scalability bottlenecks and single-point-of-failure vulnerabilities. In contrast, distributed ap-proaches partition computation across robots to improve scal-ability and fault tolerance. Notable distributed methods are: Distributed Hungarian algorithms, which parallelize assign-ment logic [14]; Consensus-Based Bundle Algorithm (CBBA), which employs market-based task selection paired with con-sensus protocols for conflict resolution [15]; and ADMM-based optimization, which decomposes global objectives into parallel subproblems coordinated via shared variables [16]. MRPD and PE are core application domains for MRS, requiring efficient allocation alongside collision-free naviga-tion. Recent MRPD works address these challenges through shelf-rearrangement planning (DD-MAPD) [17], distributed resource allocation for routing [18], and marginal-cost auction algorithms (MAA) [19]. Further, graph-based and adaptive strategies have been explored [11], while learning-based ap-proaches such as GATAR [20] utilize distributed graph neural networks for decentralized coordination. Similarly, PE coordi-nation has been extensively studied across classical geometric, game-theoretic, and distributed control formulations [21] GBP offers a principled framework for distributed proba-bilistic inference over bipartite factor graphs representing un-known variables and constraints [5]. Through iterative message passing, GBP updates variable beliefs where each Gaussian arXiv:2612.39551v1 [cs.RO] 23 Dec 2026 2
+
+factor takes the form: 
+
+f (x; z) ∝ exp (︃ − 12 (z − h(x)) ⊤Ωs(z − h(x)) )︃ , (1) where z is the observation, h(x) is the measurement func-tion, and Ωs = Σ−1 is the information matrix weighting residuals by measurement uncertainty Σ. While foundational belief propagation methods solve discrete bipartite matching via max-product or sum-product message passing [22], [23], they operate on discrete graphs without continuous motion or sensor noise modeling. In contrast, recent GBP methods ad-dress continuous variables in localization [24], exploration [7], and path planning [25]. DANCeRS [6] performs distributed task allocation via swarm consensus, occupancy weighting, and external spatial search structures, but does not enforce strict one-to-one task assignment. GBPTA bridges this gap by encoding exact one-to-one assignment constraints directly into a continuous end-to-end differentiable GBP factor graph coupled with state estimation and trajectory planning. III. P ROBLEM STATEMENT 
+
+In this section, the problem statement for multi-robot task allocation (MRTA) is presented. We consider a MRTA problem consisting of a set of Np
+
+robots and a set of Nq tasks, where Np̸ = Nq represents an unbalanced assignment scenario. An example for 2 robots and 3 tasks: Set of Robots ( Np = 2 )R1 R2 Set of Tasks ( Nq = 3 )T1 T2 T3 The state of each task is represented by a vector of horizontally concatenated scalar values comprising relevant attributes; for example, the distance between each robot and the task, the package weight in MRPD scenarios, or the robots’ remaining energy. These values form the cost vector cit shown in Eq. (2). 
+
+cit = [ ci1 
+
+> t
+
+, . . . , c iN q 
+
+> t
+
+]⊤, cit ∈ RNq ×1, i ∈ N, i ≥ 1, (2) where scalar cij t denotes the state of task j with respect to robot i at time t.Example: Cost Vectors for Robots i = 1 and i = 2 (Nq = 3 
+
+tasks) In this scenario, each robot evaluates its specific relationship to the three tasks (e.g., distance). Robot 1 ( i = 1 ):  
+
+> •
+
+c11  
+
+> t
+
+(Task 1): 5.2 m  
+
+> •
+
+c12  
+
+> t
+
+(Task 2): 12.0 m  
+
+> •
+
+c13  
+
+> t
+
+(Task 3): 3.5 m 
+
+c1 
+
+> t
+
+=
+
+⎡⎢⎣
+
+5.212 .03.5
+
+⎤⎥⎦
+
+Robot 2 ( i = 2 ):  
+
+> •
+
+c21  
+
+> t
+
+(Task 1): 8.4 m  
+
+> •
+
+c22  
+
+> t
+
+(Task 2): 2.1 m  
+
+> •
+
+c23  
+
+> t
+
+(Task 3): 10.9 m 
+
+c2 
+
+> t
+
+=
+
+⎡⎢⎣
+
+8.42.110 .9
+
+⎤⎥⎦
+
+Each vector cit ∈ R3×1 captures the unique costs from that robot’s perspective. Assume, sij t ∈ { 0, 1} is a binary variable indicating whether the jth task is selected by ith robot at time t, and sit is a vector of such binary variables representing the task selection status of robot i across all tasks, at time t:
+
+sit = [ si1 
+
+> t
+
+, . . . , s iN q 
+
+> t
+
+]⊤, sit ∈ RNq ×1, i ∈ N, i ≥ 1. (3) Example: Selection Vectors for Robots i = 1 and i = 2 (Nq =3 tasks) Suppose at time t, Robot 1 is assigned to Task 3, and Robot 2 is assigned to Task 2. Robot 1 ( i = 1 ):  
+
+> •
+
+s11  
+
+> t
+
+= 0  
+
+> •
+
+s12  
+
+> t
+
+= 0  
+
+> •
+
+s13  
+
+> t
+
+= 1 
+
+s1 
+
+> t
+
+=
+
+⎡⎢⎣
+
+001
+
+⎤⎥⎦
+
+Robot 2 ( i = 2 ):  
+
+> •
+
+s21  
+
+> t
+
+= 0  
+
+> •
+
+s22  
+
+> t
+
+= 1  
+
+> •
+
+s23  
+
+> t
+
+= 0 
+
+s2 
+
+> t
+
+=
+
+⎡⎢⎣
+
+010
+
+⎤⎥⎦
+
+Here, each sit is a one-hot vector if a robot can only select one task at a time. While the final assignment is discrete, we define a continuous assignment belief vector ait ∈ [0 , 1] Nq ×1 for each robot i. Each element aik t represents the current estimated probability or preference of robot i being assigned to task k. The relationship between this continuous belief and the discrete assignment sij t
+
+is governed by a selection threshold τ :
+
+sij t = 1 if aij t > τ. (4) Example: Mapping Belief a1 
+
+> t
+
+to Selection s1 
+
+> t
+
+with τ = 0 .5
+
+Belief Vector a1 
+
+> t
+
+: 
+
+> •
+
+a11  
+
+> t
+
+= 0 .12  
+
+> •
+
+a12  
+
+> t
+
+= 0 .38  
+
+> •
+
+a13  
+
+> t
+
+= 0 .89 
+
+a1 
+
+> t
+
+=
+
+⎡⎢⎣
+
+0.12 0.38 0.89 
+
+⎤⎥⎦
+
+Resulting Selection s1 
+
+> t
+
+: 
+
+> •
+
+s11  
+
+> t
+
+= 0  
+
+> •
+
+s12  
+
+> t
+
+= 0  
+
+> •
+
+s13  
+
+> t
+
+= 1 
+
+s1 
+
+> t
+
+=
+
+⎡⎢⎣
+
+001
+
+⎤⎥⎦
+
+This ensures that the continuous optimization for Task 3 has reached a high enough confidence to trigger a discrete assignment. This formulation solves the assignment problem via optimiza-tion while ensuring multi-robot coordination. The objective is 3      
+
+> a1
+> ta2
+> t
+> c1
+> tc2
+> t
+> r1
+> tr2
+> t
+> v12
+> t
+> Robot 1 Robot 2
+> Task 1 Task 2 Convergence State Convergence Factor Assignment Factor Task Evaluation Factor Regret Evaluation Factor Task Collision Avoidance Factor Assignment Preference State Task State Regret State
+> Fig. 1. Overview of the distributed GBPTA factor graph, where variable nodes (circles) and factors (squares) enforce one-to-one assignment.
+
+to allocate tasks to robots such that the total execution cost is minimized, formulated as an optimization problem: 
+
+min 
+
+> sit
+> Np
+
+∑︂ 
+
+> i=1
+
+(cit)⊤sit
+
+s.t. 
+
+> Nq
+
+∑︂ 
+
+> j=1
+
+sij t ≤ 1, ∀i ∈ { 1, . . . , N p}
+
+> Np
+
+∑︂ 
+
+> i=1
+
+sij t ≤ 1, ∀j ∈ { 1, . . . , N q }
+
+sij t ∈ { 0, 1}
+
+(5) The inequalities in Eq. (5) account for unbalanced scenar-ios where the number of robots Np and tasks Nq differ, thereby accommodating idle robots or unassigned tasks. These constraints enforce a partial matching between the two sets, ensuring that each task is allocated to at most one robot and each robot is assigned no more than a single task at time t.Example: Objective and Constraints for Np = 2 and Nq = 3 
+
+Using the costs and selections from previous examples: Robot 1 ( i = 1 ): 
+
+c1 
+
+> t
+
+=
+
+⎡⎣ 5.212 .03.5
+
+⎤⎦ , s1 
+
+> t
+
+=
+
+⎡⎣001
+
+⎤⎦
+
+Cost contribution: 3.5
+
+Robot 2 ( i = 2 ): 
+
+c2 
+
+> t
+
+=
+
+⎡⎣ 8.42.110 .9
+
+⎤⎦ , s2 
+
+> t
+
+=
+
+⎡⎣010
+
+⎤⎦
+
+Cost contribution: 2.1
+
+1. Total Cost Calculation: Total Cost = ( c1 
+
+> t
+
+)⊤s1 
+
+> t
+
++ ( c2 
+
+> t
+
+)⊤s2 
+
+> t
+
+= 3 .5 + 2 .1 = 5 .6
+
+2. Constraint Check:  
+
+> •
+
+Robot 1: ∑︁ s1j = 1 ≤ 1 (Assigned to Task3) ✓ 
+
+> •
+
+Robot 2: ∑︁ s2j = 1 ≤ 1 (Assigned to Task2) ✓ 
+
+> •
+
+Tasks: Task1 is unassigned ( ∑︁ si1 = 0 ≤ 1), Task2/Task3 each have one robot. ✓
+
+IV. P ROPOSED METHOD 
+
+In this section, the task allocation problem is formulated as a factor graph and solved using GBP. As illustrated in Fig. 1, the formulation introduces five factors that model (1) task evaluation, (2) regret evaluation, (3) task collision avoidance, (4) assignment, and (5) convergence. The following subsections describe each factor in detail. 
+
+A. Task Evaluation Factor 
+
+The task evaluation factor, denoted by f ci 
+
+> t
+
+(cit), assesses the state of the tasks, cit, for robot i at time t. It represents the robot’s belief of the cost associated with each potential task assignment. The observation model for this factor is: 
+
+hc(cit) = cit. (6) For this factor, measurement zci 
+
+> t
+
+represents the observed state of tasks for robot i. The likelihood of the state given the observation is then modeled by the Gaussian distribution in Eq. (1), where the residual zci 
+
+> t
+
+− hc(cit) is weighted by the information matrix Ωs to account for observation uncertainty. Example: Observed vs. Predicted Task Costs ( i = 1 )Continuing with Robot 1 and Nq = 3 tasks, we compare the internal state c1 
+
+> t
+
+with an observation zc1 
+
+> t
+
+affected by sensor noise. Internal State hc(c1 
+
+> t
+
+):
+
+c1 
+
+> t
+
+=
+
+⎡⎣ 5.212 .03.5
+
+⎤⎦
+
+(The robot’s current belief) Observation zc1 
+
+> t
+
+:
+
+zc1 
+
+> t
+
+=
+
+⎡⎣ 5.311 .83.6
+
+⎤⎦
+
+(Noisy sensor measurement) Residual ( zc1 
+
+> t
+
+− hc(c1 
+
+> t
+
+)): Residual =
+
+⎡⎣ 5.3 − 5.211 .8 − 12 .03.6 − 3.5
+
+⎤⎦ =
+
+⎡⎣ 0.1
+
+−0.20.1
+
+⎤⎦
+
+The information matrix Ωs will weight this residual to deter-mine how much the robot should trust this new observation versus its prior belief. 
+
+B. Regret Evaluation Factor 
+
+The regret factor, f ri 
+
+> t
+
+(rit), measures the relative disadvantage, i.e., the opportunity cost, of assigning specific tasks to a robot. It evaluates the benefit of a particular task by considering alternative selections and quantifying the corresponding regret. The observation model for this factor is defined as follows: 
+
+hr (rit) = rit, (7) where rit is the regret vector for robot i at time t. Each element of the vector represents the associated regret of performing a specific task. The measurement zri 
+
+> t
+
+defines the regret. Each element zrij  
+
+> t
+
+of the vector zri 
+
+> t
+
+represents the regret associated with robot i selecting task j, computed as: 
+
+zrij  
+
+> t
+
+= −∑︂  
+
+> k̸=j
+
+cik t , (8) where cik t represents the cost of alternative tasks. The beleif and residual is subsequently computed using Eq. (1). 4
+
+Example: Calculating Regret zr1 
+
+> t
+
+for Robot 1 ( Nq = 3 )Recall Robot 1’s costs: c11  
+
+> t
+
+= 5 .2, c12  
+
+> t
+
+= 12 .0, c13  
+
+> t
+
+= 3 .5. The regret for each task is the negative sum of the other available task costs:  
+
+> •
+
+Regret for Task 1 ( j = 1 ): 
+
+zr11  
+
+> t
+
+= −(c12  
+
+> t
+
++ c13  
+
+> t
+
+) = −(12 .0 + 3 .5) = −15 .5 
+
+> •
+
+Regret for Task 2 ( j = 2 ): 
+
+zr12  
+
+> t
+
+= −(c11  
+
+> t
+
++ c13  
+
+> t
+
+) = −(5 .2 + 3 .5) = −8.7 
+
+> •
+
+Regret for Task 3 ( j = 3 ): 
+
+zr13  
+
+> t
+
+= −(c11  
+
+> t
+
++ c12  
+
+> t
+
+) = −(5 .2 + 12 .0) = −17 .2
+
+The resulting measurement vector is: 
+
+zr1 
+
+> t
+
+=
+
+⎡⎣
+
+−15 .5
+
+−8.7
+
+−17 .2
+
+⎤⎦
+
+Selecting Task 3 (the lowest cost task) results in the highest absolute regret (−17 .2), reflecting the significant loss of opportunity if the other, more expensive tasks were chosen instead. 
+
+C. Task Collision Avoidance Factor 
+
+To prevent multiple robots from selecting the same task, a task collision avoidance factor is introduced. This pairwise factor, denoted by f ct ij  
+
+> t
+
+(cit, cjt , rit, rjt ), considers the task states and associated regrets for both robot i and robot j. Let uℓt = cℓt +rℓt
+
+denote the combined utility vector, i.e., the sum of the state and regret of tasks, for robot ℓ ∈ { i, j }, representing the total weighted cost of each task at time t.The task collision avoidance factor works by penalizing configurations where two robots, i and j, have a high prob-ability of being assigned to the same task. By applying the softmin function [26] to the combined utility uℓt , the factor generates a probability distribution over all possible tasks. If both robots express a high preference for the same task k,the factor increases the local cost, pushing one of the robots toward its second-best alternative. Softmin allows the model to maintain differentiability and enables probabilistic task assignment, which is needed for gradient-based optimization and robust decision-making under uncertainty. Given a vector x = [ x1, x 2, . . . , x n]⊤, the softmin function SM( x) : Rn → Rn is defined as [26]: 
+
+SM( x)i = e−xi∑︁  
+
+> nj=1
+
+e−xj . (9) The softmin function transforms the utility vector uℓt into a probability distribution πℓt , where each element πℓk t represents the probability of robot ℓ selecting task k.The softmin function assigns higher probability to tasks with lower combined state and regret, resulting in task selection probabilities πit and πjt for robots i and j, respectively. 
+
+πℓt = SM( uℓt ), ℓ ∈ { i, j }. (10) To check how likely two robots will select the same task, the cosine similarity of their utility distributions is calculated: 
+
+κij t = ( πit)⊤πjt . (11) The match score κij t acts as a scalar activation level for the collision factor; it remains near zero if the robots prefer different tasks and approaches one if their preferences conflict. To softly allocate penalty between the two robots, we define element-wise softmin weights as: 
+
+wlt = κij t · eβult
+
+eβuit + eβujt
+
+, ℓ ∈ { i, j }, (12) where β controls the smoothness of the approximation. As 
+
+β → ∞ , the function approximates a hard decision. Finally, the task collision avoidance factor is implemented via the observation function hct ij  
+
+> t
+
+(·), which relates the current task costs and regrets to a penalty-based correction: 
+
+hct ij  
+
+> t
+
+(cit, cjt , rit, rjt ) = p ·[︃ wit
+
+wjt]︃ −[︃ cit
+
+cjt]︃ , (13) where p is a scaling constant that determines the strength of the collision penalty. The measurement vector zct ij  
+
+> t
+
+is defined as a zero vector, representing a target state with zero assignment conflict. By minimizing the difference between this zero-target and the observation function in (13), the framework forces the robots to negotiate and diverge from shared task preferences. Example: Utility uℓt , Softmin πℓt , and Match Score κ12 
+
+> t
+
+Using previous values for i = 1 and j = 2 with Nq = 3 tasks. Suppose the combined utility (Cost + Regret) results in: Robot 1 ( i = 1 ): 
+
+u1 
+
+> t
+
+=
+
+⎡⎣
+
+−10 .3
+
+−3.5
+
+−13 .7
+
+⎤⎦ SM 
+
+−−→ π1 
+
+> t
+
+≈
+
+⎡⎣
+
+0.03 0.00 
+
+0.97 
+
+⎤⎦
+
+(Strongly prefers Task 3) Robot 2 ( j = 2 ): 
+
+u2 
+
+> t
+
+=
+
+⎡⎣
+
+−1.2
+
+−12 .4
+
+−3.5
+
+⎤⎦ SM 
+
+−−→ π2 
+
+> t
+
+≈
+
+⎡⎣
+
+0.00 
+
+0.99 
+
+0.01 
+
+⎤⎦
+
+(Strongly prefers Task 2) 1. Match Score (Conflict Check): 
+
+κ12  
+
+> t
+
+= ( π1 
+
+> t
+
+)⊤π2
+
+> t
+
+κ12  
+
+> t
+
+≈ (0 .03)(0 .0) + (0 .0)(0 .99) + (0 .97)(0 .01) = 0 .0097 
+
+The resulting score is near 0. Both robots prefer different tasks (T3 vs T2), so the collision penalty is negligible. 2. Conflict Scenario: If π2 
+
+> t
+
+also had 0.97 for Task 3, then 
+
+κ12  
+
+> t
+
+≈ 0.94 . The factor would then apply the penalty weight 
+
+wℓt to push one robot toward its second-best choice. 
+
+D. Assignment Factor 
+
+The assignment factor, f ai 
+
+> t
+
+(cit, ait), is responsible for selecting the task with the minimum state, where the state is the cost vector cit (as defined in Eq. (2)). Since the discrete selection process is non-differentiable, we utilize a softmin-based observation model to provide a smooth approximation: 
+
+ha(cit, ait) = ψ(cit) − ait, (14) where ait is the assignment belief vector for robot i. Initially, the assignment belief vector ai 
+
+> 0
+
+is set to a uniform distribution, 5
+
+where aik  
+
+> 0
+
+= 1 /N q , ∀k ∈ { 1, . . . , N q }, indicating an unde-cided state where all tasks are equally likely to be assigned. The term ψ(cit) is the softmin transformation defined as: 
+
+ψk = e−βc ik t∑︁  
+
+> Nq
+> j=1
+
+e−βc ij t
+
+, (15) where ψk denotes the k-th component of the vector ψ, rep-resenting the probability that task k is the optimal choice for robot i. The measurement vector zat is defined as a zero vector. This ensures that the residual is minimized when the robot’s assignment belief ait aligns perfectly with the differentiable task selection ψ(cit).To extract a discrete assignment from this probabilistic framework, a threshold τ is applied to the assignment belief. If the preference for a specific task j exceeds this threshold (i.e., 
+
+aij t > τ ), the task is considered selected, and we set sij t = 1 .Example: Evolution from Initial a10 to Assignment s1
+
+> t
+
+Using Robot 1’s costs: c1 
+
+> t
+
+= [5 .2, 12 .0, 3.5] ⊤ and β = 1 .0.1. Initial State (Undecided): At t = 0 , the belief is uniform across Nq = 3 tasks: 
+
+a10 =
+
+⎡⎣1/31/31/3
+
+⎤⎦ ≈
+
+⎡⎣0.33 0.33 0.33 
+
+⎤⎦
+
+2. Softmin Target ψ(c1 
+
+> t
+
+): The factor calculates the probability of each task being optimal based on low cost: 
+
+ψ(c1 
+
+> t
+
+) ≈
+
+⎡⎣0.15 0.00 0.85 
+
+⎤⎦ (Task 3 has highest probability) 3. Convergence and Selection ( τ = 0 .5): As the optimization minimizes the residual ha, the belief a1 
+
+> t
+
+moves toward ψ.Once a13  
+
+> t
+
+> 0.5:
+
+s1 
+
+> t
+
+=
+
+⎡⎣
+
+001
+
+⎤⎦
+
+E. Convergence Factor 
+
+The convergence factor, f vij  
+
+> t
+
+(ait, ajt ), monitors whether the global assignment constraints defined in Eq. (5) are satisfied across the entire swarm. It provides a differentiable measure of the total overlap between the assignment belief vectors of all robot pairs. The measurement function for this factor is: 
+
+hvij (ait, ajt ) = −vij t + ( ait)⊤ajt , (16) where vij t is a scalar variable representing the conflict between robots i and j and each of them keeps a copy of that. The (ait)⊤ajt represents the actual conflict. In a collision-free assignment, it should be less than a threshold, indicating orthogonality. Optimization pushes vij t to accurately reflect the sum of the overlap between robot i and robot j. The observation for this factor, zvij  
+
+> t
+
+, is set to zero to drive the swarm toward a state of mutual orthogonality. The optimiza-tion pushes the assignment vectors a to become orthogonal (zero overlap) so they can satisfy the zvij  
+
+> t
+
+goal. If the convergence measure satisfies vij t ≤ ϵ for a predefined tolerance ϵ > 0, the task assignment preference vectors are considered approximately orthogonal between robots i and 
+
+j. If all convergence status variables are less than or equal to ϵ (vij t ≤ ϵ, ∀i, j ∈ Np), the method is considered to have converged. This state implies minimal pairwise overlap, ensuring that robots have reached a consensus on distinct task selections and that the constraints in Eq. (5) are satisfied. Example: Global Conflict vt and Orthogonality Check Consider our two robots with their belief vectors a1 
+
+> t
+
+and a2 
+
+> t
+
+.1. High Conflict State (Both prefer Task 3): 
+
+a1 
+
+> t
+
+=
+
+⎡⎣
+
+0.10.1
+
+0.8
+
+⎤⎦ , a2 
+
+> t
+
+=
+
+⎡⎣
+
+0.00.20.8
+
+⎤⎦
+
+Actual Conflict = (a1 
+
+> t
+
+)⊤a2 
+
+> t
+
+= (0 .1)(0) + (0 .1)(0 .2) + (0 .8)(0 .8) = 0 .66 
+
+Status: v12  
+
+> t
+
+≈ 0.66 > ε . Constraints are violated; robots are fighting for Task 3. 2. Converged State (Orthogonal/Distinct): 
+
+a1 
+
+> t
+
+=
+
+⎡⎣
+
+0.10.1
+
+0.8
+
+⎤⎦ , a2 
+
+> t
+
+=
+
+⎡⎣
+
+0.1
+
+0.8
+
+0.1
+
+⎤⎦
+
+Actual Conflict = (0 .1)(0 .1)+(0 .1)(0 .8)+(0 .8)(0 .1) = 0.17 
+
+Status: As v12  
+
+> t
+
+→ 0, the vectors become orthogonal. Once 
+
+v12  
+
+> t
+
+≤ ε, the swarm has reached a consensus on distinct tasks. 
+
+F. Distributed GBP Solver 
+
+Given the factor graph formulation described above, the opti-mal task assignment is obtained by minimizing the total energy of the system via GBP. Unlike centralized approaches, this framework allows each robot to locally compute its assignment belief ait and iteratively negotiate with neighbors to resolve conflicts. The distributed solver proceeds as follows: 
+
+Step 1: At time step t, each robot i observes the environment to compute the cost vector cit and regret vector rit. The assignment belief vector is initialized to a uniform distribution, 
+
+ait ← [1 /N q , . . . , 1/N q ]⊤, representing maximum uncertainty. 
+
+Step 2: The solver executes an iterative loop where robots exchange information and update beliefs. In each iteration k:1) Factor Linearization: Each robot linearizes the measure-ment functions of its connected factors,e.g., the collision avoidance factor hct ij (13) and assignment factor ha (14), linearized around the current belief ait.2) Message Computation: Robots compute outgoing mes-sages to their neighbors. For the collision avoidance factor, robot i sends its current projected preference πit to robot 
+
+j. This allows robot j to evaluate the match score κij t (11) and determine the collision penalty. 3) Belief Update: Robots aggregate incoming messages from all factors (unary: cost, regret; pairwise: collision avoid-ance). The belief ait is updated by minimizing the linearized squared error between the measurement functions and the zero-target observations ( z = 0). This pulls the belief toward a state that balances low individual cost with low inter-robot conflict. 6
+
+Step 3: At the end of each iteration, the global convergence factor hv is evaluated via a consensus check. The algorithm terminates when the conflict measure satisfies vt ≤ ε. Upon convergence, the discrete task assignment is extracted by applying the selection threshold τ .V. A PPLIED PROBLEMS : PE AND MRPD S CENARIOS 
+
+In this section, we utilize the factor graph detailed in Sec. IV to solve the task allocation problem in two well-known problems: PE and MRPD. In both problems, robots aim to navigate to the task while avoiding collisions with each other and obstacles. At each iteration, robots update their state estimates, perform task allocation based on the current estimates, and subsequently generate motion plans toward the assigned tasks. 
+
+A. Pursuit-Evasion 
+
+In this scenario, we consider a team of Np pursuers and a team of Nq evaders operating in R2. If pursuers outnumber evaders (Np > N q ), some pursuers will remain unassigned. The pursuers aim to intercept the evaders to prevent them from reaching a predefined goal. An evader j is considered captured if the Euclidean distance between any pursuer i and the evader is less than a capture threshold dc:
+
+∃i ∈ { 1, ..N p}, ∃j ∈ { 1, ..N q } : ∥xpi 
+
+> t
+
+− xqj 
+
+> t
+
+∥ ≤ dc, (17) where xpi 
+
+> t
+
+and xqj 
+
+> t
+
+denote the poses of the ith pursuer and jth 
+
+evader at time t, respectively, see Sec. IV. The PE problem is solved by integrating the factor graph shown in Fig. 2 to estimate evader poses and plan collision-free pursuer trajectories. A dedicated task allocation factor graph ensures a one-to-one assignment between pursuers and evaders. Beyond the coordination variables, we incorporate kinematic factors representing the motion of both pursuers and evaders, denoted by f dp i 
+
+> t
+
+and f dq i 
+
+> t
+
+, respectively. Specifically, 
+
+f dp i 
+
+> t
+
+characterizes the motion model of the ith pursuer between time t − 1 and t, while f dq i 
+
+> t
+
+characterizes the ith evader’s motion over the same interval, as detailed in Sec. V-C. 
+
+B. Package Pickup and Delivery 
+
+In the MRPD scenario, a set of Np robots is tasked with transporting Nq packages from pickup locations to designated destinations. Each robot i is characterized by a carrying capacity Li, while each package j has a specific weight 
+
+W j . A feasible assignment is strictly defined by the capacity constraint Li ≥ W j .Estimation and planning are performed using the factor graph framework shown in Fig. 2. Since the packages are static targets, the factor graph excludes kinematic task factors, distinguishing this from the PE problem. To enforce the fea-sibility of assignments, the task evaluation factor incorporates a capacity-aware regularization term. This term accounts for both the Euclidean distance to the task and the hard constraint 
+
+Li ≥ W j , ensuring that robots are only assigned to packages within their physical capabilities. 
+
+C. Factor Formulations 
+
+To implement GBPTA for the PE and MRPD scenarios, seven additional factor types are used. These are organized into four groups: kinematic, measurement, avoidance, and planning, mostly inherited from Robot Web [24] and GBPPlanner [25].                   
+
+> xq11xq10xq20xq21
+> xp11xp10xp20xp21
+> f dp 21f dp 11
+> f dq 11f dq 21
+> f mo 11 1f mo 11 0f mo 21 1f mo 21 0
+> f mp 11f mp 21
+> f cp 12
+> t
+> Fig. 2. The factor graph representation for the PE problem or any problem that involves moving tasks. Green nodes represent the variables associated with the poses of the pursuers. Red nodes are poses of evaders. Squares represent the constraints between the variables, including motion models (e.g. fdp 1
+> 1), measurements of the robots (e.g. fmp 1
+> 1) or landmarks (e.g. fmo 11
+> 1), and robot collision avoidance factor (e.g. fcp 12
+> t).
+
+1) Kinematic Factors 
+
+The kinematic factors model the relative displacement be-tween consecutive poses of the robots and dynamic tasks [27]. The robot kinematic factor is denoted by f dp t (xpi 
+
+> t
+
+, xpi
+
+> t−1
+
+), while the factor for moving tasks is represented by f dq t (xqj 
+
+> t
+
+, xqj
+
+> t−1
+
+).These factors are implemented as Gaussian likelihoods where the cost is derived from the motion residual. The observation functions for the task and robot kinematics are: 
+
+hdq j 
+
+> t
+
+(xqj 
+
+> t
+
+, xqj
+
+> t−1
+
+) = ∥xqj 
+
+> t
+
+⊟ xqj
+
+> t−1
+
+∥2Ωqt
+
+, (18) 
+
+hdp i 
+
+> t
+
+(xpi 
+
+> t
+
+, xpi
+
+> t−1
+
+) = ∥xpi 
+
+> t
+
+⊟ xpi
+
+> t−1
+
+∥2Ωpt
+
+, (19) where ∥ · ∥ Ω is the Mahalanobis distance weighted by the information matrix Ω. The ⊟ operator computes the pose difference on the SE (2) manifold [28]. 
+
+2) Measurement Factors 
+
+Measurement factors model the relative constraints between robots, tasks, and fixed landmarks [27]. The measurement factor between robot i and task j is denoted by f mp ij  
+
+> t
+
+, while the factor between robot i and landmark j is represented by 
+
+f mo ij  
+
+> t
+
+. The associated observation functions are defined as: 
+
+hmp ij  
+
+> t
+
+(xqj 
+
+> t
+
+, xpi 
+
+> t
+
+) = ∥zqj 
+
+> t
+
+⊟ g(xqj 
+
+> t
+
+, xpi 
+
+> t
+
+)∥2Ωpq t
+
+, (20) 
+
+hmo ij  
+
+> t
+
+(xoj , xpi 
+
+> t
+
+) = ∥zoj 
+
+> t
+
+⊟ g(xoj , xpi 
+
+> t
+
+)∥2Ωpo t
+
+, (21) where g(·) denotes the sensor observation model, z represents the received measurement, and x denotes the estimated poses. The cost hmp ij  
+
+> t
+
+penalizes the discrepancy between the expected relative pose of the jth task and its actual observation by the ith 
+
+robot, while hmo ij  
+
+> t
+
+enforces consistency with static landmarks 
+
+xoj to bound global estimation error. 
+
+3) Planning Factor 
+
+The planning factor, denoted by f movp j 
+
+> t
+
+(xqj 
+
+> t
+
+, xpi 
+
+> t
+
+), generates a path for the robots toward their assigned task locations. Each robot i attempts to minimize the distance to the estimated pose of task j, denoted by xqj 
+
+> t
+
+. The cost associated with this planning factor is [25]: 
+
+hmovp j 
+
+> t
+
+(xqj 
+
+> t
+
+, xpi 
+
+> t
+
+) = ∥xqj 
+
+> t
+
+⊟ xpi 
+
+> t
+
+∥2Ωpq t
+
+, (22) where the residual is the relative pose difference on the manifold. 
+
+4) Avoidance Factors 
+
+The avoidance factors are designed to prevent collisions with other robots and environmental obstacles. To maintain a safety margin of radius ds between robots, the robot collision 7     
+
+> 600 800 1,000 1 ,200 1 ,400 200 400 600 800 1,000
+> X Position Y Position
+> 600 800 1,000 1 ,200 1 ,400 200 400 600 800 1,000
+> X Position
+> Evader Traj. Pursuer Traj. Predicted Traj. Evader Start Pursuer Start
+> Fig. 3. Comparison of trajectories in two PE scenarios. In both experiments, there are 30 robots and 30 tasks.
+
+avoidance factor f cp ij  
+
+> t
+
+(xpi 
+
+> t
+
+, xpj 
+
+> t
+
+) is defined. The associated cost function, hcp ij  
+
+> t
+
+is [25]: 
+
+hcp ij  
+
+> t
+
+(xpi 
+
+> t
+
+, xpj 
+
+> t
+
+) = 
+
+⎧⎨⎩⃦⃦⃦ 
+
+1 − dp
+
+> c1
+
+⃦⃦⃦ 
+
+> 2Ωpt
+
+if dp < d s
+
+0 if dp ≥ ds
+
+, (23) where dp = ∥xpi 
+
+> t
+
+⊟ xpj 
+
+> t
+
+∥ represents the inter-robot distance. Similarly, an obstacle avoidance factor f op ik  
+
+> t
+
+(xpi 
+
+> t
+
+, xok ) is defined to maintain a safety bubble of radius dso around obstacles. The corresponding cost function, hop ik  
+
+> t
+
+, is given by: 
+
+hop ik  
+
+> t
+
+(xpi 
+
+> t
+
+) = 
+
+⎧⎨⎩⃦⃦⃦ 
+
+1 − do
+
+> c2
+
+⃦⃦⃦ 
+
+> 2Ωot
+
+if do < d so 
+
+0 if do ≥ dso 
+
+, (24) where do is the distance between the ith robot and the kth 
+
+obstacle, and c1, c 2 are scaling constants used to tune the penalty gradient. VI. E XPERIMENTS 
+
+This section evaluates GBPTA via simulation and real-world trials, comparing it against baselines across various conditions. Simulations were developed in Python using Pygame [29]. Hardware tests utilized an Intel i7-11700K CPU (8 cores, 16 threads). An interactive demo for PE and MRPD scenarios is available at: https://gbpta.github.io/demo. All simulation experiments are conducted over 100 simulated runs. GBPTA was evaluated across diverse scenarios, including PE with dynamic trajectories (Fig. 3). In a PE case with 30 pursuers (green circles) and 30 evaders (red circles), robots traveled an average of 182 m. 
+
+A. Comparison with State-of-the-Art Methods 
+
+GBPTA was benchmarked against distributed and centralized methods over 100 simulations with four robots and four tasks in a 1920 × 1080 pixel environment. Performance was measured via the average total robot–task distance: 
+
+Davg = 1
+
+N
+
+> N
+
+∑︂ 
+
+> k=1
+> Np
+
+∑︂ 
+
+> i=1
+
+∥xpi − xqa i ∥, (25) where N is 100 runs, and xqa i is the task assigned to robot i.For fairness, it is assumed that the poses of the robots and the positions of the tasks are known. DANCeRS does not provide a one-to-one assignment and is therefore excluded from the comparison in this experiment. As shown in Table I, GBPTA achieves the lowest distance among non-centralized                                                            
+
+> TABLE I MEAN AND STANDARD DEVIATION OF TOTAL DISTANCE AND COMPUTE TIME ACROSS APPROACHES . B LUE MARKS THE BEST DISTRIBUTED RESULT ;GREEN MARKS THE OVERALL BEST ,INCLUDING CENTRALIZED .
+> Type Method Avg Distance (m) ↓Computation Time (ms) ↓
+> Distributed GBPTA (ours) 1458 ±423 2.33 ±1.04
+> Dist. Hungarian [14] 1917 ±568 2.42 ±0.05 ADMM [30] 2119 ±532 2.34 ±0.15 CBBA [15] 1506 ±442 5.95 ±1.22 Centralized PDAGA [10] 1420 ±420 61.5 ±0.87 Hungarian [9] 1419 ±420 0.9 ±7.7
+> MRMTA [12] 2265 ±482 0.2 ±0.02 Market-based [31] 1531 ±448 31 ±4.6 Hybrid SUS [11] 1467 ±498 836 ±123
+
+approaches (blue highlights), that is 23.95% improvement over distributed Hungarian and 3.18% over CBBA. It is important to highlight that while CBBA requires every agent to maintain a complete copy of the Winning Bids List for all tasks in the system, making it a decentralized method. This global data requirement can be seen as a limitation in truly large-scale distributed environments. In contrast, GBPTA is a fully distributed method that achieves coordination through local message passing, avoiding the need for each agent to store the global assignment state. GBPTA also remains within 3% of the centralized Hungarian [9] and PDAGA [10] methods (green highlights). While the Hungarian algorithm is faster, it is centralized and assumes perfect information. Task execution efficiency was evaluated utilizing makespan [32]. Makespan is the total time required to complete a set of tasks, measured from the start of the first task to the completion of the last task. Over 100 simulation runs with different numbers of robots and packages, we compare GBPTA with the centralized Hungarian algorithm, a distributed version of Sequential Greedy task allocation [13], and DANCeRS [6]. Robots and packages are randomly placed in a 150 m × 150 m scene. As shown in Fig. 4, GBPTA outperforms Sequential Greedy and DANCeRS. On average, it reduces the makespan, shown by solid bars, by 8.9% and 19.3% compared with Sequential Greedy for 4 and 8 robots, respectively. It also reduces the makespan by about 52% and 63.5% compared with DANCeRS for 4 and 8 robots, respectively. GBPTA also reduces the total distance traveled by the robots compared with DANCeRS and Sequential Greedy, as shown by the dashed bars. GBPTA achieves comparable results against Hungarian that is a centralized method. To evaluate the performance of GBPTA in large-scale sce-narios, we compare it with CBBA and DANCeRS. Robots are allowed to communicate only with neighboring robots within their communication range. The communication radius is set to 100 m ( cr = 100 ). For a fair comparison, all methods use GBPTA’s robot pose and task position estimates for task allocation. For this experiment pursuers and evaders are randomly placed in a 150 m × 150 m scene. As shown in Fig. 5, GBPTA consistently achieves the lowest total travel distance across all team sizes, reducing it by 0.9%, and 8.06% relative to CBBA, and DANCeRS, respectively, with 64 robots 8
+
+4/4 8/8050 100   
+
+> Number of Robots /Number of Tasks Makespan (s) ↓
+> Hungarian (Cent.) GBPTA (ours) Seq. Greedy DANCeRS
+
+050 100 
+
+> Total Distance ( ×10 m) ↓
+
+Fig. 4. Comparison of makespan (solid bars) and total distance (dashed bars) for different numbers of robots and tasks in the MRPD scenario. GBPTA achieves lower makespan and total distance compared to distributed baselines. Robots and packages are randomly placed in a 150 m × 150 m scene. 
+
+4/4 8/8 16 /16 32 /32 020 40 60 80 
+
+> Number of Robots /Number of Tasks Total Distance ( ×10 1m) ↓
+> GBPTA (ours) CBBA DANCeRS
+
+Fig. 5. Comparison of the total distance traveled by all robots for different numbers of pursuers and evaders using GBPTA, CBBA and DANCeRS. Pursuers and evaders are randomly placed in a 150 m × 150 m scene. Overall, GBPTA achieves the lowest total travel distance across all team sizes. 4 8
+
+0500 1,000 1,500 2,000 
+
+> Number of Robots Utilized Energy Not Considering Energy Considering Energy
+
+Fig. 6. Utilized energy across team sizes in MRPD (package weights and robot capacities: 25–50 kg), showing lower energy consumption when remaining battery energy is included as an allocation criterion. 
+
+and tasks. The total travel distance increases with team size for all methods. 
+
+B. Attribute Scalability and Energy Efficiency 
+
+GBPTA scales effectively as additional task attributes, such as robot capacity, energy levels, and package weights, are integrated into the factor graph. We evaluated this by com-paring distance-only allocation against a multi-feature model (remaining energy, weight of packages, capacity of robots). As shown in Fig. 6, incorporating these constraints significantly reduces total energy consumption. As shown in Fig. 6, over 100 trials, the energy usage decreases when robot energy, package weight, and robot capacity are considered in task allocation, with reductions of 6.4% and 20% observed for 4 and 8 robots, respectively, in 100 simulated experiments. 
+
+C. Performance Under Realistic Communication Degradation 
+
+In this section, the impact of packet loss, asynchronous mes-sage passing, and message delays on GBPTA performance is presented. For packet loss, makespan is evaluated for four robots and four packages under varying message loss rates. Results are averaged over 100 simulation runs, with each run 
+
+0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.90200 400 600 800 1,000 
+
+> Fraction of Dropped Messages Makespan (s) ↓
+
+Fig. 7. Effect of the message drop fraction on the makespan. Box plots summarize 100 runs (four robots, four packages). GBPTA remains robust even when up to 30% of messages are dropped. No Delay 5 10 15 Asynchronous 
+
+1,500 2,000 
+
+> Time Delay (s) Total Distance (m)
+
+Fig. 8. Effect of message delays on the average utility when there are four pursuers and four evaders in the scene. The “No Delay” case represents the baseline without any delays, while the dashed bar represents asynchronous message passing. GBPTA is able to maintain a similar assignment utility when robots send messages with delays or when message passing is asynchronous, with only a slight increase in utility compared with the synchronous case. 
+
+consisting of 20 iterations per timestep. As shown in Fig. 7, GBPTA remains robust even when up to 30% of messages are dropped, exhibiting only a modest increase in makespan. Over 100 simulation runs, the effects of asynchronous mes-sage passing and delayed messages with four pursuers and four evaders are shown in Fig. 8. The “No Delay” case represents the scenario in which message passing is synchronized, while asynchronous message passing is represented by the dashed bar. The total distance between robots and their assigned tasks increases by 7% under asynchronous message passing. The total distance between robots and their assigned tasks increases by 1.6%, 3.8%, and 6.5% when one robot sends its messages after 5, 10, and 15 seconds, respectively. 
+
+D. Time Complexity, Convergence, and Parameters 
+
+Despite lacking general loopy convergence guarantees, GBP is supported theoretically in sparse graphs [33] and empirically in robotics [24], [25]. In GBPTA, each robot has time complexity 
+
+O(NpKN q ), where Np is the number of robots, K is the itera-tion count, and Nq is the number of tasks, since evaluating the task-conflict factor takes O(Nq ) operations. Experimentally, 
+
+K ≤ Np − 1 iterations sufficed (Fig. 9), when Np = Nq = N ,the resulting O(N 3) complexity matches CBBA [15] and the centralized Hungarian method [9], [34]. The results in Fig. 10 show that GBPTA assigns and completes eight tasks with eight robots, even within a confined 
+
+250 m × 250 m workspace with dense obstacles. Each config-uration is evaluated over 100 simulation runs. The makespan increases from 0.20 s with 10 obstacles to 0.99 s with 50 obstacles for the 250 m × 250 m workspace, indicating that GBPTA remains effective as the obstacle density increases. To evaluate the convergence of the proposed solution in high-density environments, where multiple robots operate 9
+
+TABLE II ABLATION OF THE FACTORS WITH 8 ROBOTS AND 8 TASKS . ✓/✗ INDICATE IF A FACTOR IS ACTIVE OR REMOVED ; FOR CONVERGENCE FACTOR ,
+
+✓ MARKS THE ϵ USED . T HE GREEN ROW IS THE BEST COMBINATION .
+
+Factors Metrics 
+
+Task Eval. Regret Eval. Task Collision Convergence Make-span (s) Total Dist.(m) Repeated Assignment ϵ=1 .0 ϵ=0 .9
+
+✓ ✓ ✓ ✓ - 91.57 3691.27 38.87% 
+
+✓ ✓ ✓ - ✓ 75.34 3232.47 0
+
+✓ ✗ ✓ ✓ - 88.80 3676 38.125% 
+
+✓ ✗ ✓ - ✓ 81.83 3327.5 3.75% 
+
+✗ ✓ ✓ ✓ - 275.43 7746.35 57.35% 
+
+✗ ✓ ✓ - ✓ 339.49 7564.23 59.62% 
+
+✓ ✓ ✗ ✓ - 120.83 3854 68.75% 
+
+✓ ✓ ✗ - ✓ 165.21 3854.11 69% 
+
+within a limited space and are located close to one another with close utility estimates, four robots and four packages are randomly placed in maps of different dimensions with 10 obstacles. As shown in Fig. 11, the sum of the convergence values exhibits similar behavior across all scene dimensions. Different hyperparameters and factors affect the performance of the proposed solution. As shown in Table II, for 8 robots and 8 tasks, removing the task evaluation factor results in a 134.01% increase in the total distance traveled by robots compared to the optimal configuration (highlighted in green). Removing the task collision avoidance factor ( f ct ij  
+
+> t
+
+) or setting 
+
+ϵ = 1 in f vij  
+
+> t
+
+results in repeated assignment rates of 69% and 38.87%, respectively. The assignment factor is omitted from this table because removing it violates the one-to-one constraint required for task assignment. To study the effects of p and β, we measure two metrics averaged over 20 random maps. The first is the time required to reach a conflict-free assignment. The second is the optimality gap relative to the centralized Hungarian algorithm, where so-lution quality is measured by the total distance between robots and their assigned tasks. We sweep p ∈ { 10 2, 10 2.5, . . . , 10 10 }
+
+and β ∈ { 10 −2, 10 −1.5, . . . , 10 8}. Of the resulting 357 param-eter combinations, only 61 achieve a conflict-free assignment on all 20 maps. Fig. 12 shows most combinations (those within axis limits), with marker shape indicating p and marker color indicating β. The Pareto front consists of five settings and reveals a trade-off between assignment time and optimality gap. The Pareto-optimal setting with p = 10 8 reaches an assignment fastest but has a higher optimality gap, whereas the one with p = 10 5.5 has a lower gap but takes longer. All Pareto-optimal settings have β ∈ [10 1.5, 10 3].
+
+E. Real-World Experiments 
+
+To validate GBPTA’s real-world applicability and compare it with DANCeRS, we implemented an 8-vs.-8 scenario in which the robots navigate using noisy odometry data, assuming that only their initial positions are known, in the presence of obstacles represented by brown squares. GBPTA yields a near-optimal assignment. Although the tasks are positioned such that multiple robots may prefer the same task, GBPTA is able to achieve a one-to-one assignment. As shown in Fig. 13, starting from their initial positions (black circles), the robots successfully coordinate their trajectories to intercept their assigned tasks, shown by blue diamonds, without colliding 
+
+2 4 8 16 
+
+0510  
+
+> Number of Robots ( N)Iterations
+
+Fig. 9. Average iterations to convergence over 100 simulation runs.                
+
+> 0.99 1.53 4.37 6.37 0.59 1.26 3.55 4.95 0.58 1.26 3.53 4.33 0.32 0.57 1.46 3.43 0.2 0.44 1.06 2.42
+
+250 × 250 250 × 500 500 × 500 1000 × 1000 
+
+50 40 30 20 10   
+
+> Spatial Dimension ( m×m)Obstacle Count
+
+10 8642
+
+> Makespan (s)
+
+Fig. 10. Makespan comparison under different numbers of obstacles and scene dimensions, which may result in dense, loopy factor graphs. There are eight robots and eight packages in the scene. Dimensions are given in meters. Overall, the results show that GBPTA maintains consistent makespan performance as the number of obstacles and the scene dimension increase, although the makespan also increases. 
+
+5 10 15 20 25 30 0510 15 20                 
+
+> Iteration Convergence
+> 1000 m ×1000 m 500 m ×500 m 250 m ×250 m 125 m ×125 m 50 m ×50 m 25 m ×25 m
+
+Fig. 11. Convergence behavior of GBPTA across different scene dimensions with four randomly placed robots, four packages, and 10 obstacles. Even in limited spaces, where robots are close to each other and may have overlapping estimated utilities, GBPTA is able to converge.     
+
+> 0.75 11.25 1.51.75 12 14 16 18 20 22
+
+Time to reach a conflict-free assignment (s) Optimality gap (%)    
+
+> 10 4–5.510 6–7.510 8–10 Pareto front
+> 10 0
+> 10 2
+> 10 4
+> 10 6
+> 10 8
+
+β
+
+Fig. 12. Time to reach a conflict-free assignment vs. optimality gap for each (p, β ) setting, averaged over 20 runs. Swept: p ∈ { 10 2, . . . , 10 10 },
+
+β ∈ { 10 −2, . . . , 10 8} in half-decade steps; only settings that are conflict-free on all maps are shown. Marker shape indicates the p group and marker color indicates β. Pareto-optimal settings are connected by red lines. 
+
+with obstacles. This demonstrates the framework’s robust-ness to sensor noise and asynchronous communication. The robots reach their assigned tasks within 63 seconds; however, DANCeRS is unable to achieve a one-to-one assignment, with only four tasks completed within the same time period. Using DANCeRS, Robot 3 moves to its closest task, forcing Robot 2 to travel a longer distance to reach another task. However, 10 
+
+this task has already been completed by Robot 5. 
+
+> GBPTA DANCeRS Start Obst. Task
+
+0 2 4 6024 
+
+> 12758436
+> X Position (m) Y Position (m)
+
+Fig. 13. Real-world performance of GBPTA. Left: physical environment. Right: resulting trajectories (solid: GBPTA, dashed: DANCeRS), with black circles marking initial poses. Tasks are shown as pink/blue squares in the scene and diamonds in the plot, while brown squares indicate obstacles. GBPTA achieves distributed one-to-one task assignment and collision-free navigation. While GBPTA achieves one-to-one task assignment and completes all tasks, DANCeRS fails to do so. Video: https://gbpta.github.io/demo/#experiments 
+
+VII. C ONCLUSION 
+
+This paper presented GBPTA, a Gaussian Belief Propagation framework for distributed one-to-one multi-robot task alloca-tion. Formulated as an end-to-end differentiable factor graph, GBPTA handles measurement uncertainty and scales effec-tively across varying robot-task densities. We demonstrated the convergence of the algorithm through various experiments. Evaluations in PE and MRPD scenarios, through both simu-lations and ROS2-based hardware trials, show that GBPTA outperforms existing distributed baselines and achieves near-optimal performance within 3% of centralized methods. Future work will explore integrating graph neural networks with GBP. REFERENCES [1] H. Yang, P. Ge, J. Cao, Y. Yang, and Y. Liu, “Large scale pursuit-evasion under collision avoidance using deep reinforcement learning,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) , 2023, pp. 2232–2239. [2] J. Hooks, M. S. Ahn, J. Yu, X. Zhang, T. Zhu, H. Chae, and D. Hong, “ALPHRED: A multi-modal operations quadruped robot for package delivery applications,” IEEE Robot. Autom. Lett. , vol. 5, no. 4, pp. 5409– 5416, 2020. [3] S. Choudhury, J. K. Gupta, M. J. Kochenderfer, D. Sadigh, and J. Bohg, “Dynamic multi-robot task allocation under uncertainty and temporal constraints,” Auton. Robot. , vol. 46, no. 1, pp. 231–247, 2022. [4] Y. Chen, J. Arkin, Y. Zhang, N. Roy, and C. Fan, “Scalable multi-robot collaboration with large language models: Centralized or decentralized systems?” in Proc. IEEE Int. Conf. Robot. Autom. (ICRA) , 2024, pp. 4311–4317. [5] A. J. Davison and J. Ortiz, “FutureMapping 2: Gaussian Belief Propa-gation for Spatial AI,” 2022. [6] A. Patwardhan and A. J. Davison, “DANCeRS: A distributed algorithm for negotiating consensus in robot swarms,” in IEEE Int. Conf. Robot. Autom. , 2026. [7] ——, “A distributed multi-robot framework for exploration, information acquisition and consensus,” in IEEE Int. Conf. Robot. Autom. , 2024, pp. 12 062–12 068. [8] Z. Feng, G. Hu, Y. Sun, and J. Soon, “An overview of collabora-tive robotic manipulation in multi-robot systems,” Annu. Rev. Control ,vol. 49, pp. 113–127, 2020. [9] H. W. Kuhn, “The Hungarian method for the assignment problem,” Nav. Res. Logist. Q. , vol. 2, no. 1–2, pp. 83–97, 1955. [10] W. Lu, W. Gao, B. Liu, W. Niu, X. Peng, Z. Yang, and Y. Song, “Parallel dual adaptive genetic algorithm: A method for satellite constellation task assignment in time-sensitive target tracking,” Adv. Space Res. , vol. 74, no. 10, pp. 5192–5213, 2024. [11] S. Chen, T. X. Lin, S. Al-Abri, R. C. Arkin, and F. Zhang, “Hybrid SUSD-based task allocation for heterogeneous multi-robot teams,” in 
+
+Proc. IEEE Int. Conf. Robot. Autom. (ICRA) , 2023, pp. 1400–1406. [12] H. Osooli, P. Robinette, K. Jerath, and S. R. Ahmadzadeh, “A multi-robot task assignment framework for search and rescue with heterogeneous teams,” arXiv:2309.12589 [cs.RO] , 2023. [13] K. Suresh, A. Rauniyar, M. Corah, and S. Scherer, “Greedy perspectives: Multi-drone view planning for collaborative perception in cluttered environments,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. , 2024, pp. 10 990–10 997. [14] S. Chopra, G. Notarstefano, M. Rice, and M. Egerstedt, “A distributed version of the Hungarian method for multi-robot assignment,” IEEE Trans. Robot. , vol. 33, no. 4, pp. 932–947, 2017. [15] H.-L. Choi, L. Brunet, and J. P. How, “Consensus-based decentralized auctions for robust task allocation,” IEEE Trans. Robot. , vol. 25, no. 4, pp. 912–926, 2009. [16] S. Boyd, N. Parikh, E. Chu, B. Peleato, and J. Eckstein, “Distributed optimization and statistical learning via the alternating direction method of multipliers,” Found. Trends Mach. Learn. , vol. 3, no. 1, pp. 1–122, 2011. [17] B. Li and H. Ma, “Double-deck multi-agent pickup and delivery: Multi-robot rearrangement in large-scale warehouses,” IEEE Robot. Autom. Lett. , vol. 8, no. 6, pp. 3701–3708, 2023. [18] A. Camisa, A. Testa, and G. Notarstefano, “Multi-robot pickup and delivery via distributed resource allocation,” IEEE Trans. Robot. , vol. 39, no. 2, pp. 1106–1118, 2022. [19] X. Bai, A. Fielbaum, M. Kronm¨ uller, L. Knoedler, and J. Alonso-Mora, “Group-based distributed auction algorithms for multi-robot task assignment,” IEEE Trans. Autom. Sci. Eng. , vol. 20, no. 2, pp. 1292– 1303, 2022. [20] J. Peng, H. Viswanath, and A. Bera, “Graph-based decentralized task allocation for multi-robot target localization,” IEEE Robot. Autom. Lett. ,vol. 9, no. 11, pp. 10 676–10 683, 2024. [21] T. H. Chung, G. A. Hollinger, and V. Isler, “Search and pursuit-evasion in mobile robotics: A survey,” Auton. Robots , vol. 31, no. 4, pp. 299– 316, 2011. [22] M. Bayati, D. Shah, and M. Sharma, “Max-product for maximum weight matching: Convergence, correctness, and LP duality,” IEEE Trans. Inf. Theory , vol. 54, no. 3, pp. 1241–1251, 2008. [23] B. Huang and T. Jebara, “Loopy belief propagation for bipartite maximum weight b-matching,” in Proc. Int. Conf. Artif. Intell. Stat. (AISTATS) , 2007, pp. 195–202. [24] R. Murai, J. Ortiz, S. Saeedi, P. H. J. Kelly, and A. J. Davison, “A robot web for distributed many-device localization,” IEEE Trans. Robot. ,vol. 40, pp. 121–138, 2023. [25] A. Patwardhan, R. Murai, and A. J. Davison, “Distributing collaborative multi-robot planning with Gaussian belief propagation,” IEEE Robot. Autom. Lett. , vol. 8, no. 2, pp. 552–559, 2022. [26] C. M. Bishop, Pattern Recognition and Machine Learning . Springer, 2006. [27] F. Dellaert and M. Kaess, Factor Graphs for Robot Perception . Now Publishers Inc., 2017, vol. 6, no. 1-2. [28] R. Smith, M. Self, and P. Cheeseman, “Estimating uncertain spatial relationships in robotics,” in Autonomous Robot Vehicles , I. J. Cox and G. T. Wilfong, Eds. Springer, 1990, pp. 167–193. [29] Pygame Developers, “Pygame,” [Online]. Available: https://www. pygame.org, accessed: Nov. 23, 2025. [30] N. Parikh, E. Chu, B. Peleato, and J. Eckstein, “Distributed optimization and statistical learning via the alternating direction method of multipli-ers,” Found. Trends Mach. Learn. , vol. 3, no. 1, pp. 1–122, 2011. [31] M. Otte, M. Kuhlman, and D. Sofge, “Multi-robot task allocation with auctions in harsh communication environments,” in Proc. IEEE Int. Symp. Multi-Robot Multi-Agent Syst. (MRS) , 2017, pp. 32–39. [32] M. Pinedo and K. Hadavi, “Scheduling: Theory, algorithms and systems development,” in Proc. Oper. Res. 1991 . Springer, 1992, pp. 35–42. [33] T. Yates, Y. Cheng, I. Alzugaray, D. Akarca, P. A. M. Mediano, and A. J. Davison, “Belief propagation converges to Gaussian distributions in sparsely-connected factor graphs,” in Proc. Int. Conf. Mach. Learn. (ICML) , 2026. [34] D. P. Bertsekas, “A new algorithm for the assignment problem,” Math-ematical programming , vol. 21, no. 1, pp. 152–171, 1981.

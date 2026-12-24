@@ -1,0 +1,1334 @@
+Title: maPO-Exec: An Execution Ontology for Efficient Multi-Agent Plan Execution and Fault Diagnosis
+
+URL Source: https://arxiv.org/pdf/2612.38064v1
+
+Published Time: Thu, 24 Dec 2026 01:32:17 GMT
+
+Number of Pages: 33
+
+Markdown Content:
+# maPO-Exec: An Execution Ontology for Efficient Multi-Agent Plan Execution and Fault Diagnosis 
+
+## Bharath Muppasani, Biplav Srivastava, Vignesh Narayanan 
+
+University of South Carolina, USA bharath@email.sc.edu, biplav.s@sc.edu, vignar@sc.edu 
+
+Abstract 
+
+Plans for multi-robot systems are computed using idealized models of both the robot and the environment, but they are executed by physical robots that turn and drive at different speeds in dynamic environments, and sometimes fail. The team must find out what went wrong when a robot fails and repair its plan online when new, unaccounted obstacles appear. Both tasks depend on a record of how execution departed from the plan, and on whether each departure was observed, derived by a rule, or inferred under a model, which we call its epistemic status. Execution logs typically do not make this distinction, and existing ontologies describe plans or single robots, not how a team executes a joint plan. To address this gap, we introduce maPO-Exec, an execution ontology for multi-robot systems whose agents advance in common time steps. For each run, source readers map the logs to maPO-Exec terms, and inference rules derive new facts from them. The mapped and derived facts together form the run’s execution graph, a knowledge graph that instantiates maPO-Exec. Every fact in the graph, from the timing of a step execution to the cause of a robot’s stop, is annotated with its epistemic status. We evaluate maPO-Exec on multi-robot path finding, on 59 hardware runs and in the Gazebo simulator, through two uses of the same execution graph. (i) In online repair, the graph supplies the controller’s synchronization policy and the cost of turning, and across 40 cases in which a box blocks a planned path, the repair removes 68% of the delay that a blocking obstacle adds under a local repair policy. (ii) In fault diagnosis, rules over the graph identify the faulty robot and the type of 56 of 60 injected faults without an alarm on any fault-free run. These results show that a structured record of execution not only documents a run for review but also closes the feedback loop, allowing a team to repair its plans efficiently and to diagnose its faults effectively. 
+
+## 1 Introduction 
+
+Multi-robot systems increasingly execute coordinated plans in the physical world, from warehouse floors (Wurman, D’Andrea, and Mountz 2008) and airport surfaces (Mor-ris et al. 2016) to intersections (Dresner and Stone 2008). Multi-agent path finding (MAPF) is a well-studied problem of computing coordinated plans for robots that navigate a shared space: it gives every robot a collision-free path on a graph of locations (Stern et al. 2019). A MAPF plan, a 
+
+joint plan for the whole team, gives each robot one action per discrete time step, such as a move to a neighboring cell or a wait, which we call a plan step . During execution, how-ever, robots rotate and drive at different speeds (Hönig et al. 2016), odometry drifts (Borenstein and Feng 1996), batteries deplete (Mei et al. 2005), messages are lost, and components fail (Pettersson 2005; Micalizio and Torasso 2014). Under 
+
+lock-step execution , in which the robots wait for one another after every rotation and every move, so that no robot starts its next plan step until every robot has finished the current one, the slowest or faulty robot sets the pace of the whole team, and a delay in one robot spreads to the others (Ma, Kumar, and Koenig 2017; Atzmon et al. 2020). The environment can also change during execution, as when a new, unaccounted obstacle appears or an old obstacle no longer exists on a planned path. These departures from the plan create two tasks. The first is 
+
+online repair , which must change the plan when an obstacle blocks a path during execution. The cost of a detour then depends on the synchronization policy , the rule that decides when a robot waits for others, and on how long each robot takes to rotate. Yet online MAPF repair methods count cost in plan steps of identical robots (Hönig et al. 2019; Semiz and Polat 2021; Malka, Shani, and Stern 2024), and planners that model rotations or continuous time take each robot’s timing as given (Yakovlev, Andreychuk, and Vorobyev 2019; Andreychuk et al. 2022). The second task is fault diagnosis ,which must detect the faulty robot, isolate the type of its fault, and find the time step at which the fault began. In one of our hardware runs, a robot started 7.6 s after the first one while 268 of its odometry messages were missing from the packet capture (Figure 4). Message loss looks suspicious, but the robot was most likely waiting for the other robots to finish their first rotations, as lock-step execution requires. The raw logs record the missing messages but not the wait, and they do not say whether a cause was observed, derived, or inferred, so a plausible but wrong cause can go unchallenged. Both tasks need a record of execution that links what each robot did to its plan steps, states how each fact was ob-tained, and keeps what each run , one execution of a joint plan by the team, revealed about each robot. Existing plan-ning ontologies describe plans and the search that produced them (Muppasani et al. 2024, 2025, 2026c), and robot on-tologies describe the activity of individual robots or their collaboration with people (Beetz et al. 2018; Schlenoff et al. 2012; Olivares-Alarcos et al. 2022). None of them describes arXiv:2612.38064v1 [cs.RO] 22 Dec 2026 Multi-agent execution maPO-Exec execution graph Uses of the execution graph                    
+
+> planned executed
+> steps disruptions waits resources sensing
+> logs from Gazebo or hardware
+> Plan Observed Derived Inferred Ground truth
+> for evaluation only; read by no rule
+> ma:Agent
+> kept across runs
+> rules models never stronger than its inputs
+> plan plan
+> readers readers
+> Knowledge-guided repair
+> reads writes
+> Fault diagnosis
+> reads writes new workflow: one reader, one rule
+> knowledge knowledge
+> decision decision
+> signals signals
+> diagnoses diagnoses
+> repaired sub-plans for the affected agents; the decision is recorded in the graph repaired sub-plans for the affected agents; the decision is recorded in the graph
+> new box stall waits wheel slip dropout
+> AgentPlanStep AgentExecution WaitEpisode CauseHypothesis SynchronisationPolicy AgentPropertyValue ReplanDecision AgentStepExecution DiagnosticRecord
+> ✓supported ✗rejected
+
+Figure 1: Source readers map the logs of a run to maPO-Exec terms, rules derive new facts, and each fact is stored in the layer of its epistemic status. Repair reads knowledge from the graphs of earlier runs and writes its decisions back; diagnosis records its evidence and the causes it rejected. which plan step each robot carried out and when, or which robot waited for which other ones. To address this gap, we introduce maPO-Exec, an ontology for how a team of robots executes a joint plan over discrete time steps (Figure 1). maPO-Exec extends the Multi-Agent Planning Ontology (maPO) from plans to their execution. For each run, source readers map the run’s logs to maPO-Exec terms, and inference rules derive new facts from them. The result is the run’s execution graph , a knowledge graph that links each step execution, the time interval in which a robot carries out a plan step, to that plan step and records every fact in a layer by its epistemic status : observed in a source, derived by a rule, or inferred under a model. Every node is an instance of a maPO-Exec class, and every derived or inferred node names the rule and the inputs that produced it. Each robot is one node that all runs share, so what earlier runs revealed about a robot is available when a later run is repaired. We evaluate maPO-Exec on MAPF through two uses: on-line repair and fault diagnosis. Our contributions are (1) the maPO-Exec ontology, specified by competency ques-tions and validated by SHACL shapes; (2) knowledge-guided repair (KGR), an online MAPF repair that reads the synchro-nization policy and each robot’s rotation and move times from the graphs of earlier runs, and records in the graph the knowledge that each repair used; and (3) fault diagnosis by rules over the graph, whose diagnoses record their epistemic status, their evidence, and the alternative causes that the rules rejected. The rest of the paper is organized as follows. Section 2 reviews related work, Section 3 presents the ontology, and Section 4 describes the experimental setup. Sections 5 and 6 present the two use cases, Section 7 discusses extensions and limitations, and Section 8 concludes. 
+
+## 2 Background and Related Work 
+
+We review work on executing MAPF plans, on diagnosing and repairing them, and on ontologies. 
+
+MAPF and its execution. A MAPF plan assigns each agent a path on a graph so that no two agents occupy the same vertex or swap along an edge at the same time step (Stern et al. 2019). Most solvers plan on grids in which every move takes one time step (Sharon et al. 2015; Silver 2005), and some plan in continuous time or with rotations (Andreychuk et al. 2022; Yakovlev, Andreychuk, and Vorobyev 2019). To execute a MAPF plan on robots, MAPF-POST builds a temporal net-work that respects velocity limits (Hönig et al. 2016), action dependency graphs let each robot proceed once the actions it depends on are done (Hönig et al. 2019; Berndt et al. 2024), and robust plans tolerate delays (Atzmon et al. 2020; Ma, Kumar, and Koenig 2017; Okumura, Tamura, and Défago 2021). How a delay spreads through the team depends on the synchronization policy of the controller, the software that commands the robots. Lock-step execution keeps the team collision-free under any delay, but every robot waits for the slowest one at every time step (Muppasani et al. 2026a). Un-der schedule tracking, each robot follows its own timed path, with a per-robot tracking controller (Shaan, Narayanan, and Sahoo 2026), and the robots synchronize only at the start. These methods and frameworks such as ROSPlan, which dispatches plans to robots (Cashmore et al. 2015), decide when each robot may act, but they do not record why a robot waited or how long its actions took. 
+
+Monitoring, diagnosis, and repair. Execution monitoring detects deviations from expected behavior (Pettersson 2005), as do fault detection and diagnosis methods for robots (Kha-lastchi and Kalech 2018, 2019). Model-based diagnosis iden-tifies the agents and actions responsible for a failure, includ-ing failures of coordination (Roos and Witteveen 2009; Mi-calizio and Torasso 2014; Kalech and Kaminka 2007), and separates a failed action from its underlying cause (de Jonge, Roos, and Witteveen 2009). Plan repair changes a plan while keeping it close to what the agents already follow (van der Krogt and de Weerdt 2005; Fox et al. 2006). In MAPF, on-line and lifelong methods replan when agents or tasks ap-pear (Švancara et al. 2019; Ma et al. 2017; Li et al. 2021). Observed Derived Inferred Finding DerivationRule AttributionModel 
+
+plan: PlanningProblem 
+
+ma: JointPlan ma: AgentSubPlan AgentPlanStep InfluenceEpisode ExecutionAttempt AgentExecution AgentStepExecution WaitEpisode SynchronisationPolicy time: Interval ClockReference AgentPropertyValue EvidenceItem CauseHypothesis DiagnosticRecord ReplanDecision ma: ResolvedSubPlan CausalClaim AgentProperty 
+
+ma: Agent 
+
+Plan Execution Findings                       
+
+> hasEpistemicStatus hasEpistemicStatus derivedByRule derivedByRule
+> underModel underModel
+> derivedFrom derivedFrom
+> plan:hasPlan plan:hasPlan
+> ma:composedOfSubPlans ma:composedOfSubPlans ma:planData ma:planData
+> executesJointPlan executesJointPlan executesSubPlan executesSubPlan realizesPlanStep realizesPlanStep
+> hasAgentExecution hasAgentExecution hasStepExecution hasStepExecution duringStepExecution duringStepExecution
+> hasInfluenceTarget hasInfluenceTarget hasInfluenceSource hasInfluenceSource
+> usesSynchronisationPolicy usesSynchronisationPolicy hasExecutionInterval hasExecutionInterval
+> time:hasTRS time:hasTRS
+> sosa:observedProperty sosa:observedProperty
+> aggregatesAttempt aggregatesAttempt
+> prov:wasDerivedFrom prov:wasDerivedFrom evidencedBy evidencedBy
+> evidencedBy evidencedBy
+> hasProposedCause hasProposedCause
+> hasConsideredHypothesis hasConsideredHypothesis
+> proposesSubPlan proposesSubPlan one node per agent, shared by every problem, plan, and run
+> ma:hasAgentSet ma:hasAgentSet
+> sosa:hasFeatureOfInterest sosa:hasFeatureOfInterest
+> hasOriginAgent hasOriginAgent
+> performedBy performedBy
+> dispatchedTo dispatchedTo waitedFor waitedFor
+> prov:Entity prov:Plan prov:Plan p-plan:Step prov:Activity p-plan:Activity time:TRS sosa:Observation ma:AgentSubPlan
+> plan execution finding ( ⊑Finding) description reused term hasX hasX property subclass used by repair used by fault diagnosis
+
+Figure 2: The core of maPO-Exec links the plan, its execution, and the findings that rules draw from the execution. Every finding carries its epistemic status, the rule that produced it, the model it assumes if any, and its inputs (top). Every link to an agent ends at the agent’s single node, which all problems, plans, and runs share. Icons mark the classes that knowledge-guided repair (Section 5) and fault diagnosis (Section 6) use. The full core is in Appendix A.2. When an obstacle appears during execution, repair methods replan all robots from the actions they have already com-mitted to (Hönig et al. 2019), repair a conflict-based search when cells become blocked (Semiz and Polat 2021; Yorgançı, Semiz, and Polat 2022), or replan only the agents affected by the change (Malka, Shani, and Stern 2024). These diagnosis and repair methods do not record the evidence behind a di-agnosis or a repair, and they do not carry what they learned about a robot into later runs. 
+
+Ontologies for plans, provenance, and robots. The Plan-ning Ontology describes planning domains, problems, plans, and planners (Muppasani et al. 2024, 2025), and maPO ex-tends it to MAPF, with joint plans, the conflicts that a solver resolves, and replanning (Muppasani et al. 2026c); OMEGA builds on maPO to explain MAPF plans (Muppasani et al. 2026b). The two ontologies describe plans and how they were computed, but not their execution, with no physical time, no record of what a robot did, and no epistemic status for facts about execution. P-Plan links the steps of a plan to the activities that carried them out (Garijo and Gil 2012), and PROV-O records the provenance of any entity (Lebo et al. 2013); maPO-Exec reuses both, but neither describes robots, time steps, waits, or delays. Explainable planning justifies a plan or a planner’s choice (Fox, Long, and Magazzeni 2017; Almagor and Lahijanian 2020; Bogatarkan 2021; Brandão et al. 2022). Robot ontologies describe robots and capabil-ities (Schlenoff et al. 2012; Martorana et al. 2025), failure and recovery (Diab et al. 2021; Ruiz-Celada et al. 2025), and human–robot collaboration (Olivares-Alarcos et al. 2022). KnowRob records episodic memories of a robot’s actions to-gether with the sensor data behind them (Beetz et al. 2018), and SOMA grounds these memories in an upper-level on-tology (Beßler et al. 2021). Both describe the activity of one robot and have no concept of a joint plan. Outside robotics, nanopublications attach provenance to single state-ments (Groth, Gibson, and Velterop 2010), and the Evidence and Conclusion Ontology names the kind of evidence behind a scientific claim (Giglio et al. 2019), but neither describes the execution of plans. No existing ontology therefore links a joint plan to its execution by a team of robots, states the epistemic status of each fact about that execution, and keeps what each run revealed about each robot for later runs. 
+
+## 3 The maPO-Exec Ontology 
+
+This section derives the requirements of maPO-Exec and the design principles that follow from them, presents the core of the ontology, and describes how an execution graph is built and validated. 
+
+3.1 Requirements 
+
+We follow the NeOn methodology (Suárez-Figueroa, Gómez-Pérez, and Villazón-Terrazas 2009), with functional requirements as competency questions (Grüninger and Fox 1995). Purpose and scope. maPO-Exec records how a team exe-cuted a joint plan, for queries, online repair, and fault diag-nosis. Its scope covers the agents and their plan steps, step executions in time, waits and delays, observations, faults and recoveries, and the findings that rules draw from them. Prob-lems, plans, and the planner’s search are covered by maPO and the Planning Ontology, whose competency questions maPO-Exec inherits. Its users are operators, planner devel-opers, robot and network engineers, and safety assessors, as well as repair and diagnosis methods that read from and write to the graph. 
+
+Functional requirements. We wrote the competency questions (CQs) from three sources: the explanation needs that experts report for multi-agent path planning (Brandão et al. 2022), the execution logs of 59 hardware runs (Sec-tion 4), and the knowledge that online repair needs about the robots and the controller. From a catalogue of 54 CQs, we se-lect 15 and add two on robot knowledge and repair decisions; these 17 core CQs cover all five user roles, the time before and after a run, and both uses (Table 1 in Appendix A.1). Each CQ is answered by one parameterized SPARQL query. A test scenario poses a CQ on a given run and states the expected answer and epistemic status, taken from a source outside the graph (Appendix A.4). We test 14 of the 17 core CQs; CQ2, CQ12, and CQ13 are modeled but not yet tested. 
+
+Non-functional requirements. The ontology must be in-teroperable with existing vocabularies for plans, provenance, time, and observations. Its core must be independent of robot type, task, controller, and sensor. Finally, every fact must state its epistemic status, since execution logs are incomplete, and a repair or diagnosis that cannot tell a measurement from an inference can act on a wrong cause. 
+
+3.2 Design Principles 
+
+Three design principles meet these requirements. 
+
+Reuse. maPO-Exec reuses the concepts that maPO, the Planning Ontology, P-Plan (Garijo and Gil 2012), PROV-O (Lebo et al. 2013), OWL-Time (Cox and Little 2017), SOSA (Janowicz et al. 2019), QUDT, and the ROS ontology already define, under their own IRIs. We write ma: for maPO terms and leave maPO-Exec terms unprefixed in the text (mae: in listings). 
+
+A generic core with profiles. The core describes coordi-nation in general. Its unit of a plan is the plan step ( Agent-PlanStep ), one agent’s action at one time step, whether a move, a wait, a grasp, or an inspection. Domain-specific con-cepts, such as robot poses, grid cells, lidar scans, or battery charge, belong to profile modules. 
+
+Epistemic status as a graph layer. A fact about a run can come from a source record, from a rule that computes it from other facts, or from a rule that attributes a cause under a model, and facts from these sources can disagree. We call a fact that a rule produced a finding . Each fact is stored in exactly one named graph, its layer (Definition 1). 
+
+Definition 1 (Execution graph) The execution graph of a run is a tuple G = ( GP , GO , GD , GI , GT ) of named graphs that hold the plan, the facts observed in source records, the facts derived by rules, the facts inferred under models, and the ground truth of injected faults and placed obstacles, if any. Facts of GP count as observed. A rule reads GP ∪G O ∪G D ∪G I
+
+and records itself and its inputs on every node it writes. It writes to GI , naming its model, if it attributes a cause under a model or if any of its inputs is inferred. Otherwise, it writes to GD .
+
+Property 1 With statuses ordered Observed > Derived >
+
+Inferred, no fact written by a rule is stronger than its weakest input, and no finding depends on GT .
+
+The property follows from how rules write, and SHACL shapes check it on every graph, since a faulty rule or source reader could violate it. A diagnosis therefore never presents an inference as a measurement, and neither a diagnosis nor a repair can copy the ground truth against which it is evaluated. 
+
+3.3 The maPO-Exec Core 
+
+The core has four groups of concepts, which follow a run from its plan to the knowledge it leaves behind (Figure 2; the full core is in Appendix A.2). 
+
+Plans, agents, and execution. To compare what a team did with its plan, the graph must link each step execution to its plan step (CQ1–CQ4). A ma:JointPlan consists of one ma:AgentSubPlan per agent, made of AgentPlanStep s, and each agent ( ma:Agent ) is a single node, shared by every problem, plan, and run in which it takes part. A run is an 
+
+ExecutionAttempt , which executes one joint plan and com-prises one AgentExecution per agent, and each agent execu-tion comprises one AgentStepExecution per plan step. Every step execution realizes exactly one plan step, against which it can be compared: 
+
+AgentStepExecution ⊑ =1 realizesPlanStep .AgentPlanStep .
+
+A SHACL shape enforces this axiom, since an OWL reasoner does not report a missing link. A plan step has an integer time step, and a step execution has a time interval on one of several clocks ( ClockReference ); a rule links the two. 
+
+Coordination and delay propagation. Robots wait for one another, so a delay of one robot can delay others (CQ5– CQ7). A SynchronisationPolicy states the synchronization policy of the controller, for example lock-step execution or schedule tracking (Section 2). A WaitEpisode names the robots that a robot waited for, possibly several. To trace how a delay spreads, we introduce the InfluenceEpisode class, which represents one link of a delay chain with its source agent, the episode it delayed, and the added delay. 
+
+Findings, causes, and evidence. A diagnosis must state what it rests on and which other causes it considered (CQ8– CQ10). A finding ( Finding ) names the rule that produced it (derivedByRule ), its inputs ( derivedFrom ), and, if inferred, the model it assumes ( underModel ). A CausalClaim answers a question about the cause of an event, such as a wait or a stop. It keeps every CauseHypothesis it considered, each sup-ported, rejected, or undetermined and linked to its evidence (EvidenceItem ). A CaptureCoverage states what a source could have recorded, and a missing message counts as lost only within that coverage. A DiagnosticRecord assigns a fault type to a robot and an onset time step and links the signals it rests on. 
+
+Outcomes, recovery, and agent knowledge. A run must be judged against its goal, a recovery must record why it was made, and what earlier runs revealed about a robot should inform later runs (CQ11–CQ17). To hold such knowledge, we introduce the AgentPropertyValue class, a finding and 
+
+sosa:Observation about an agent’s shared node, for example how long a robot takes to rotate in place. An estimate names the runs it aggregates, all from one environment, so knowl-edge from simulation is never mixed with knowledge from hardware. An OutcomeAssessment judges one criterion, such as goal reached by a deadline, with one verdict. A Recovery-Attempt applies a recovery strategy for a fault type, and when the strategy is to replan, it acts on a ReplanDecision . A re-plan decision records the agents that a repair changed with the reason for each, their new sub-plans, and an evidence item for each piece of graph knowledge it used. After a re-pair, the robot’s step executions realize plan steps of its new sub-plan, so the graph holds the plan that each robot was actually given. 
+
+3.4 Building and Evaluating the Graph 
+
+A source reader converts one kind of log into typed records, each tagged with its clock, and a writer adds them to the plan and observed layers (Figure 1; Appendix A.3). Rules, written as SPARQL queries and small functions and named in every node they write, then derive the other facts in chains, from step executions and waits to delay chains, robot timing, and diagnoses (Table 4 in Appendix A.3). SHACL shapes (Knublauch and Kontokostas 2017) vali-date the graph. For example, they require that every inferred node names its model, that every instant names its clock, and that every step execution after a repair names the replan decision that issued it. Further shapes enforce the order of Property 1 on every node and its inputs, and a separate check verifies that every node lies in the layer of its status and that no finding depends on the ground truth. The HermiT reasoner finds the ontology consistent and every class satisfiable, and removing any single constraint of the core shapes is noticed by at least one test graph (Appendix A.6). The graph returns the expected answer with the expected status in all 16 test scenarios, 14 on hardware runs and two on Gazebo runs (Ta-bles 7 and 8 in Appendix A.4). In two of them, the correct answer is that the data cannot tell, as for how close two robots came on hardware. The status of an answer can decide which robot a repair or diagnosis blames. Where barrier arrivals are logged, the robot that another one waited for is derived as the last to arrive. Without logged arrivals, a rule infers it under the model that the robot whose plan step takes longest, judged from typical durations of rotations and moves, arrives last. On the 2,231 barrier waits of the hardware runs that log arrivals, this model gives no answer for 25% of the waits and names a wrong robot for 23% of the others, so a method that ignored the status would accept a wrong robot in almost one answer out of four. 
+
+## 4 Experimental Setup 
+
+This section describes the robots, the controllers, and the data of both uses. Both uses are evaluated in Gazebo (Koenig and Howard 2004) on ROS 2 (Macenski et al. 2022), where ob-stacles and faults can be injected with known ground truth (Appendix A.5). The hardware runs serve to build and vali-date the ontology (Section 3) and to illustrate fault diagnosis on one run. The simulated robots are TurtleBot4 models with wheel odometry, a 2D lidar, and a bumper, on grid maps with 0.45 m cells and with plans from a prioritized MAPF planner. An equal-speed fleet runs every robot at nominal speed, and a mixed fleet slows two robots to 65% of nominal speed. We use two controllers with different synchronization policies, and maPO-Exec describes runs of both. The lock-step con-troller (Muppasani et al. 2026a) executes each time step in four phases: every robot rotates to the heading of its next move, waits at a barrier until all robots have rotated, moves one cell, and waits at a second barrier. Every robot therefore waits while any robot rotates, and a time step lasts as long as its slowest rotation plus its slowest move. The schedule-tracking controller converts each path into a smooth timed reference, which each robot follows with a tracking con-troller (Shaan, Narayanan, and Sahoo 2026), so the robots synchronize only at the start. Each controller has one source reader that maps its logs to existing maPO-Exec terms. All re-sults in this paper use the lock-step controller. Appendix A.9 lists the hardware, software versions, and limits of every ex-periment. On hardware, five TurtleBot4 robots executed plans on 
+
+6 × 6 lab maps under the lock-step controller in two sets of runs: 25 runs with packet captures, and 34 runs that log barrier arrivals, battery charge, and, on two robots, lidar. 
+
+## 5 Use Case 1: Knowledge-Guided Repair 
+
+When an obstacle appears during execution, the team must change its plan before a robot reaches it, and the time that a repair costs depends on how the robots and their controller behave. In this section, we show how knowledge from the graphs of earlier runs enters such a repair, and we evaluate the resulting knowledge-guided repair (KGR). 
+
+5.1 Repair with Knowledge from the Graph 
+
+We first define a repair and then the knowledge that KGR reads from the graph. Let Π be the current plan, that is, the original plan updated by every earlier repair, and let B be the set of blocked cells. A repair cannot change plan steps that the robots have already begun. Under lock-step execution, these are the plan steps of the time step in progress, which we call the commit step kc.
+
+Definition 2 (Repair) A repair at commit step kc is a pair 
+
+(S, Π′) of an agent set S and a joint plan Π′ that agrees with 
+
+Π for every agent outside S and for every agent up to time step kc, such that from time step kc +1 on, Π′ has no vertex or swap conflict, no agent occupies a blocked cell, every agent ends at its goal, and the repair adds no following conflict, in which an agent enters a cell at the time step at which another agent leaves it. A plan may contain following conflicts, which the controller executes with a short delay. 
+
+The local repair policy replans only the agents whose remain-ing path a blocked cell cuts, by prioritized planning (Silver 2005; Švancara et al. 2019), in the spirit of affected-agent replanning (Malka, Shani, and Stern 2024), and adds further agents only if no repair is found (Appendix A.7). It sees only the map, the plan, and the blocked cells, and it counts plan steps. KGR keeps this procedure and adds knowledge that it reads from the graphs of earlier obstacle-free runs by SPARQL queries, never from the run being repaired. This 
+
+knowledge pack holds the synchronization policy of the con-troller (observed), each robot’s rotation and move times (de-rived), and the clearance between neighboring robots given their footprint and tracking errors (derived), listed in Table 14 in Appendix A.7. Every entry cites the graph nodes, the rule, and the epistemic status it rests on, and clearance constraints are relaxed in the order of that status, weakest first. 
+
+Team time under lock-step execution. Under the lock-step controller, every robot waits while any robot rotates (Section 4). A repair that adds a rotation therefore costs the whole team the time of that rotation, even if it adds no plan step. Let ρi(∆) be the time that robot ai needs to rotate by 
+
+∆, and let τi be the time it needs to move one cell. The team time of a repair after the commit step is 
+
+Ckc (Π ′) = ∑︂ 
+
+> k>k c
+
+(︂ 
+
+max  
+
+> i
+
+ρi(︁ ∆i,k (Π ′))︁ + max   
+
+> i∈Mk(Π ′)
+
+τi)︂ , (1) where k ranges over time steps, ∆i,k is the rotation that the plan step of ai at time step k requires, Mk(Π ′) is the set of robots that move at time step k, and a maximum over an empty set is zero. KGR reads the synchronization policy from the graph and, under lock-step execution, minimizes Eq. (1). Under schedule tracking, it would instead rank repairs by the team’s completion time after the new paths are converted into timed references. The step-timing rule estimates ρi and 
+
+τi (written ˆρi and ˆτi in Appendix A.7) from each robot’s own time between the release of one barrier and its arrival at the next. 
+
+Candidates and decision record. Eq. (1) does not de-compose into per-agent costs, so KGR generates alternatives to the prioritized repair: the reverse priority order, conflict-based search (Sharon et al. 2015) for small agent sets, and delayed departures, which move a robot’s rotation into a time step in which a slower robot rotates anyway. KGR replaces the local repair only with a candidate that Eq. (1) predicts to be faster and that brings no two robots side by side more of-ten than the local repair. With an empty knowledge pack and without the alternative candidates, KGR returns exactly the local repair. Each decision is written to the graph as a Rep-lanDecision with an evidence item for every knowledge entry it used, which answers why a robot was replanned (CQ17). 
+
+5.2 Evaluation 
+
+We compare KGR with the local repair policy and with a whole-team replan, which replans every robot from the time 1 2 3 4 5 6 Random Blocked robots K
+
+> 020 40 60 Added team time  ΔT (s)
+> Local repair policy KGR KGR without knowledge Planning only (Eq. 1) Whole-team replan Gazebo
+
+Figure 3: KGR’s advantage over the local repair policy grows with the number K of robots whose path the boxes block; for 
+
+K ≥ 2 it adds the least team time (lock-step controller, both fleets). Filled: planning only, 338 to 386 decisions per K
+
+and 16 Random cases. Hollow: Gazebo, 18 to 20 cases per setting. Bootstrap 95% confidence intervals over the cases that every method solved. step in progress (Hönig et al. 2019), here with the prioritized planner that produced the original plan. The maps are 10 random 10 × 10 grids with 10% of the cells blocked and 8 robots, each run with both fleets, and obstacles are boxes that appear on cells. A case is one map, fleet, and placement of boxes, on which every method is run. In Random , six boxes appear at random time steps, about half of them on some robot’s remaining path (Semiz and Polat 2021) (20 cases). In Single and Shared , one box is placed on one robot’s path or on a cell that two robots’ paths share (40 cases in total). In four further settings, three to six boxes appear at once, each on a different robot’s path (18 or 20 cases each; Appendix A.5). We write K for the number of robots whose remaining path the boxes block, so that Single has K = 1 ,Shared K = 2 , and the further settings K = 3 to K =6. We write ∆T for the added team time, the increase in the team’s completion time over the same map and fleet without boxes. We report ∆T , success (every robot at its goal without contact), and the number of robots whose plan a repair changed (Švancara et al. 2019; Semiz and Polat 2021). We average each difference between two methods per map, apply an exact sign-flip test over the maps, and correct the p-values with Holm’s method over Single and Shared together (six comparisons) and within each other setting. Since Eq. (1) predicts the differences measured in Gazebo (correlation 0.999), we also score many more decisions and larger teams by Eq. (1) alone ( planning only ; Appendix A.7). 
+
+Does knowledge from the graph improve the repair? 
+
+Across the 40 cases of Single and Shared, KGR removes 68% of the delay that a box adds under the local repair pol-icy. The gain is larger in Shared, where a box couples two robots (Figure 3, hollow markers). In Shared, KGR finishes 13.9 s sooner than the local repair policy (95% CI [ −21.9, 
+
+−6.6], p = 0.029) and 12.6 s sooner than the whole-team replan ([ −18.8, −7.1], p = 0.023), and it is faster in 17 of 20 and 18 of 20 cases. In Single, KGR finishes 2.4 s sooner in Gazebo, not significantly ( p = 0.695), and 5.1 s sooner in planning only ( p < 0.001 ). The two analyses comple-ment each other: Gazebo tests 20 targeted cases in which the box appears only two time steps ahead of the robot, while planning only covers several hundred placements at any dis-tance ahead, where more room remains to save rotations. In Random, KGR finishes 18.8 s sooner than the whole-team re-plan ([ −27.0, −10.8], p = 0.008) on the 18 cases that every method solved. It finishes 6.0 s sooner than the local repair policy, which is not significant ( p = 0.059), since a random box almost always blocks a single robot. KGR and the local repair policy bring every robot to its goal without contact in every case. In Random, KGR changes the plans of 2.1 robots per case and the whole-team replan of 5.6, which stops the team in 2 cases, where it finds no joint plan. 
+
+Which knowledge matters? Most of the gain comes from the knowledge; in planning only, KGR’s alternative candi-dates alone recover 10% to 35% of it (Appendix A.7). In Gazebo, KGR without knowledge, which generates the same candidates with an empty knowledge pack, matches the local repair policy (differences of 0.0 s in Random and −0.5 s in Single and Shared on the mixed fleet), and with three to six blocked robots it adds 5.8 s to 19.1 s more than KGR. Two facts from the graph matter most: the synchronization policy, which tells KGR that every robot waits for each rotation and so selects Eq. (1), and the time of a rotation, which no plan step states. In Shared, KGR’s repaired plans contain 8.0 time steps in which some robot rotates, against 9.9 for the local re-pair policy. To test how precise the timing must be, we scored 1,138 decisions in planning only. Timing from the other nine maps gives the same added team time as timing from the same map (21.1 s), and the controller’s configured speeds, equal for all robots, keep 97% of the gain. On these fleets, the synchronization policy and an approximate rotation time are enough. 
+
+Larger disruptions and teams. With three to six blocked robots, KGR finishes 16.2 s to 23.1 s sooner than the local repair policy, and this advantage grows with K (Figure 3; 
+
+p ≤ 0.039 for every K after Holm correction; faster in 67 of 76 cases). Against the whole-team replan, KGR finishes 5.0 s to 18.6 s sooner, significantly for K = 3 and K = 6 
+
+only. The whole-team replan stops the team in 6 of the 76 cases. With 32 and 64 robots, KGR finds a repair in 99% of the decisions, whereas prioritized replanning of the whole team finds one in only 53% and 32% (Appendix A.7). KGR decides in at most 89 ms (median 37.4 ms), less than 1% of a 10.5 s time step. 
+
+## 6 Use Case 2: Fault Diagnosis 
+
+The second use asks the execution graph of a run which robot is faulty, which type of fault it has, and at which time step the fault began. We define a diagnosis and the rule that produces it, evaluate the rule on faults injected in Gazebo, and show it on the hardware run of the Introduction. 
+
+6.1 Diagnoses with Status and Evidence 
+
+A diagnosis must state what failed and on what evidence. 
+
+Definition 3 (Diagnosis) A diagnosis of an event, such as a wait or a stop, is a tuple ⟨c, a, k, σ, E, H⟩ of a cause c,the agent a and the time step k at which the cause began (its onset), its epistemic status σ, its evidence chain E (the provenance path from the diagnosis to observed nodes), and the set H of cause hypotheses considered, each with its status and evidence. 
+
+The evidence chain follows the derivedFrom links that the rules wrote and names every rule, model, and source record behind a diagnosis. The diagnosis rule computes signals for each robot at each time step, such as the age and rate of odometry messages, the response delay to a velocity com-mand, progress during a commanded move, and barrier mes-sage arrivals, and compares them with fault signatures. A signature is a set of thresholds on these signals, stored in a signature model. When a signal exceeds its threshold, the rule writes an inferred DiagnosticRecord with a fault type, a robot, and an onset, linked to its signals and its model. 
+
+6.2 Evaluation 
+
+We inject twelve types of fault that occur in deployed multi-robot systems into Gazebo runs (Table 11 in Appendix A.5). They affect sensing (odometry latency, dropout, rate drop, and noise), motion (wheel slip, an actuator stall, a delayed velocity command, and an offset start pose), and coordination and software (a late start, lost or delayed barrier messages, and an executor crash). The runs use 8 × 8 maps with 6 robots under the lock-step controller. We fit the thresholds on a development split of two maps and evaluate them once on a held-out split of two other maps, which includes a magnitude never seen during fitting. 
+
+Accuracy. On the held-out runs, the rules detect 58 of 60 injected faults on the right robot, assign the correct type to 56 (a type recall of 0.93), and place the onset within one time step for all 46 correctly typed faults whose type has an onset (Table 9). None of the 12 fault-free runs raises an alarm, and none of the 8 faults below their threshold is reported. On the runs with faults, however, the rules also report 47 diagnoses that match no injected fault, a precision of 0.54 (correctly typed diagnoses over correctly typed plus unmatched ones). Most are consequences of an injected fault (next paragraph). At the magnitude never seen in fitting, 23 of 26 faults are typed correctly. Wheel slip and start-pose offsets are typed by comparing odometry with an external pose, which the graph records as an observation with its pose source. In Gazebo the external pose comes from the simulator, as it would come from a motion-capture system on hardware, and GT holds only the injected faults. With odometry alone, they detect 56 faults, without a false alarm, and type 44. 
+
+From symptoms to the origin. A fault rarely shows in one signal only. A robot that drifts off its cell touches a neighbor, whose wheels then spin, and the rule reports a diagnosis for each robot. The contact events and onsets in the graph let a second rule decide for every diagnosis whether it is a fault of its own or a consequence of another fault, and record the answer as a causal claim with both hypotheses and their evidence. Reporting only the diagnoses that the second rule S10, LAB RUN 03                                                                                                
+
+> Question
+> Explanandum
+> “Did message loss contribute to Robot 4's stop before its first motion command?”
+> inferred
+> isAbout: Robot 4stood still ≥7.6 s
+> StopEpisode
+> from the first robot's first command to its own
+> derived ·R09
+> isAbout
+> competing hypotheses
+> Message loss
+> CauseHypothesis
+> MessageLossCause, M_phase_loss
+> Barrier wait
+> CauseHypothesis
+> BarrierWaitCause, M_slowest
+> Evidence
+> EvidenceItem
+> 266 of 268 missing odometry messages fall in PreMotion, before Robot 4was commanded
+> Evidence
+> EvidenceItem
+> step 1is straight for Robot 4; Robots 1, 2, 3, 5rotate first; the rotation barrier holds Robot 4
+> evidencedBy evidencedBy
+> ✗Rejected ✓Supported
+> loss before any command explains the stop
+> Answer: no; the barrier wait explains it
+> CausalClaim
+> hasConsideredHypothesis: both, with their evidence; the rejected cause is reported, not dropped
+> inferred ·R09
+> finding execution other inferred derived
+> hasX object property
+
+Figure 4: In a hardware run (Lab run 03), the competing-causes rule rejects message loss as the cause of robot 4’s stop and keeps both causes with their evidence and model (CQ9). does not attribute to another fault reduces the diagnoses that match no injected fault from 47 to 7 and raises precision from 0.54 to 0.89, at a recall of 0.90 instead of 0.93. 
+
+Rejecting a plausible cause on hardware. In the hardware run of the Introduction (Lab run 03), robot 4 started moving 7.6 s after the first robot, and 268 of its odometry messages were missing from the packet capture, so message loss was the obvious suspect. The competing-causes rule evaluates two hypotheses (Figure 4). Message loss is rejected under the model that only messages lost after the robot’s first mo-tion command can delay its motion, because 266 of the 268 missing messages precede that command. The barrier wait is supported under a second model: robot 4’s first plan step is a straight move, and the lock-step controller held it until the other robots had finished their first rotations. 
+
+## 7 Discussion 
+
+Execution graphs for language models. Large language models are already used to explain robot failures from sum-maries of sensor data (Liu, Bahety, and Song 2023) and to diagnose system failures from logs (Zhang et al. 2025), but the logs of a multi-robot run are long and costly for a model to read. The raw logs of a run take a median of 1.3 MB, about 0.8 million tokens, more than the context of any model we used. The diagnosis facts of the run’s execution graph take 63 KB, about 21 thousand tokens, since the rules reduce the 20 Hz trace to signals per robot and time step. We tested a closed-source model that reads the files through tools and two open-source models that receive the data in their prompt (Appendix A.8). With these facts instead of the raw logs, the closed-source model detects on average 57.5 of the 60 held-out faults instead of 51 ( p = 0.004). On a subset of 28 runs, the open-source models detect 16 and 19 of 26 faults instead of 11 and 8, report about half as many diagnoses that match no injected fault, and need about 2 minutes per run instead of 6 and 23. 
+
+Independence from lock-step execution. The ontology does not assume lock-step execution: the schedule-tracking controller needed one source reader and no new term. Both uses are evaluated only under it; under schedule tracking, diagnosis would need fault signatures fitted to runs of that controller, and repair would rank candidates by completion time (Appendix A.7). 
+
+Extending to new tasks. For a pick-and-deliver task in Gazebo, in which two of four robots grasp and release items, modeled as timed waits, a profile with two action kinds and no new class was enough: the graph answers all 8 test questions correctly, and the unchanged diagnosis rule finds an injected stall (Appendix A.4). 
+
+Limitations. maPO-Exec covers joint plans over discrete time steps, and overlapping durative or joint actions need an extension. Repair and fault diagnosis are evaluated in Gazebo under the lock-step controller, with up to eight robots and prioritized planners as baselines; larger teams are analyzed in planning only. On hardware, we do not yet repair plans or inject faults, and diagnosis thresholds need calibration per platform. Knowledge is updated only between runs. 
+
+## 8 Conclusion 
+
+We introduced maPO-Exec, an ontology that records what a team of robots planned, what it did, and the findings that rules draw from that execution, each with its provenance and epis-temic status. In online repair, KGR reads the synchronization policy and the robots’ rotation times from the graphs of ear-lier runs and removes 68% of the delay that a box adds under the local repair policy. In fault diagnosis, rules over the graph identify the faulty robot and fault type, separate faults from their consequences, and reject a plausible but wrong cause on hardware. A structured record of execution can therefore serve a team during later runs as well as reviewers after a run. Next, we will update knowledge during a run and apply the ontology to task allocation. On acceptance, we will publish the ontology at persistent URLs with HTML documentation (Appendix A.2) and release our code and data openly. References 
+
+Almagor, S.; and Lahijanian, M. 2020. Explainable Multi Agent Path Finding. In Proceedings of the International Conference on Autonomous Agents and Multiagent Systems (AAMAS) .Andreychuk, A.; Yakovlev, K.; Surynek, P.; Atzmon, D.; and Stern, R. 2022. Multi-Agent Pathfinding with Continuous Time. Artificial Intelligence , 305: 103662. Atzmon, D.; Stern, R.; Felner, A.; Wagner, G.; Barták, R.; and Zhou, N.-F. 2020. Robust Multi-Agent Path Finding and Executing. Journal of Artificial Intelligence Research , 67: 549–579. Beetz, M.; Beßler, D.; Haidu, A.; Pomarlan, M.; Bozcuoğlu, A. K.; and Bartels, G. 2018. KnowRob 2.0 – A 2nd Gen-eration Knowledge Processing Framework for Cognition-Enabled Robotic Agents. In Proceedings of the IEEE Inter-national Conference on Robotics and Automation (ICRA) ,512–519. Berndt, A.; van Duijkeren, N.; Palmieri, L.; Kleiner, A.; and Keviczky, T. 2024. Receding Horizon Re-Ordering of Multi-Agent Execution Schedules. IEEE Transactions on Robotics ,40: 1356–1372. Beßler, D.; Porzel, R.; Pomarlan, M.; Vyas, A.; Höffner, S.; Beetz, M.; Malaka, R.; and Bateman, J. 2021. Foundations of the Socio-physical Model of Activities (SOMA) for Au-tonomous Robotic Agents. In Formal Ontology in Informa-tion Systems (FOIS) , Frontiers in Artificial Intelligence and Applications. IOS Press. Bogatarkan, A. 2021. Flexible and Explainable Solutions for Multi-Agent Path Finding Problems. arXiv preprint arXiv:2109.08299 .Borenstein, J.; and Feng, L. 1996. Measurement and Correc-tion of Systematic Odometry Errors in Mobile Robots. IEEE Transactions on Robotics and Automation , 12(6): 869–880. Brandão, M.; Mansouri, M.; Mohammed, A.; Luff, P.; and Coles, A. 2022. Explainability in Multi-Agent Path/Mo-tion Planning: User-Study-Driven Taxonomy and Require-ments. In Proceedings of the International Conference on Autonomous Agents and Multiagent Systems (AAMAS) .Cashmore, M.; Fox, M.; Long, D.; Magazzeni, D.; Ridder, B.; Carrera, A.; Palomeras, N.; Hurtós, N.; and Carreras, M. 2015. ROSPlan: Planning in the Robot Operating System. In 
+
+Proceedings of the International Conference on Automated Planning and Scheduling (ICAPS) , 333–341. Cox, S.; and Little, C. 2017. Time Ontology in OWL. W3C Recommendation. de Jonge, F.; Roos, N.; and Witteveen, C. 2009. Primary and Secondary Diagnosis of Multi-Agent Plan Execution. 
+
+Autonomous Agents and Multi-Agent Systems , 18(2): 267– 294. Diab, M.; Pomarlan, M.; Beßler, D.; Akbari, A.; Rosell, J.; Bateman, J.; and Beetz, M. 2021. FailRecOnt – An Ontology-Based Framework for Failure Interpretation and Recovery in Planning and Execution. In Proceedings of the International Workshop on Ontologies for Autonomous Robotics (RobOn-tics) .Dresner, K.; and Stone, P. 2008. A Multiagent Approach to Autonomous Intersection Management. Journal of Artificial Intelligence Research , 31: 591–656. Fox, M.; Gerevini, A.; Long, D.; and Serina, I. 2006. Plan Stability: Replanning versus Plan Repair. In Proceedings of the Sixteenth International Conference on Automated Plan-ning and Scheduling (ICAPS) , 212–221. Fox, M.; Long, D.; and Magazzeni, D. 2017. Explainable Planning. arXiv preprint arXiv:1709.10256 .Garijo, D.; and Gil, Y. 2012. Augmenting PROV with Plans in P-PLAN: Scientific Processes as Linked Data. In Proceed-ings of the 2nd International Workshop on Linked Science (LISC) , volume 951 of CEUR Workshop Proceedings .Garijo, D.; and Poveda-Villalón, M. 2020. Best Practices for Implementing FAIR Vocabularies and Ontologies on the Web. arXiv:2003.13084. Giglio, M.; Tauber, R.; Nadendla, S.; Munro, J.; Olley, D.; Ball, S.; Mitraka, E.; Schriml, L. M.; Gaudet, P.; Hobbs, E. T.; Erill, I.; Siegele, D. A.; Hu, J. C.; Mungall, C.; and Chibucos, M. C. 2019. ECO, the Evidence & Conclusion Ontology: Community Standard for Evidence Information. 
+
+Nucleic Acids Research , 47(D1): D1186–D1194. Groth, P.; Gibson, A.; and Velterop, J. 2010. The Anatomy of a Nanopublication. Information Services & Use , 30(1–2): 51–56. Grüninger, M.; and Fox, M. S. 1995. Methodology for the Design and Evaluation of Ontologies. In IJCAI Workshop on Basic Ontological Issues in Knowledge Sharing .Hönig, W.; Kiesel, S.; Tinka, A.; Durham, J. W.; and Aya-nian, N. 2019. Persistent and Robust Execution of MAPF Schedules in Warehouses. IEEE Robotics and Automation Letters , 4(2): 1125–1131. Hönig, W.; Kumar, T. K. S.; Cohen, L.; Ma, H.; Xu, H.; Aya-nian, N.; and Koenig, S. 2016. Multi-Agent Path Finding with Kinematic Constraints. In Proceedings of the Interna-tional Conference on Automated Planning and Scheduling (ICAPS) , volume 26, 477–485. Janowicz, K.; Haller, A.; Cox, S. J. D.; Le Phuoc, D.; and Lefrançois, M. 2019. SOSA: A Lightweight Ontology for Sensors, Observations, Samples, and Actuators. Journal of Web Semantics , 56: 1–10. Kalech, M.; and Kaminka, G. A. 2007. On the Design of Coordination Diagnosis Algorithms for Teams of Situated Agents. Artificial Intelligence , 171(8–9). Khalastchi, E.; and Kalech, M. 2018. On Fault Detection and Diagnosis in Robotic Systems. ACM Computing Surveys ,51(1): 9:1–9:24. Khalastchi, E.; and Kalech, M. 2019. Fault Detection and Di-agnosis in Multi-Robot Systems: A Survey. Sensors , 19(18): 4019. Knublauch, H.; and Kontokostas, D. 2017. Shapes Constraint Language (SHACL). W3C Recommendation. Koenig, N.; and Howard, A. 2004. Design and Use Paradigms for Gazebo, an Open-Source Multi-Robot Simulator. In Pro-ceedings of the IEEE/RSJ International Conference on Intel-ligent Robots and Systems (IROS) , 2149–2154. Lebo, T.; Sahoo, S.; McGuinness, D.; Belhajjame, K.; Ch-eney, J.; Corsar, D.; Garijo, D.; Soiland-Reyes, S.; Zednik, S.; and Zhao, J. 2013. PROV-O: The PROV Ontology. W3C Recommendation. Li, J.; Tinka, A.; Kiesel, S.; Durham, J. W.; Kumar, T. K. S.; and Koenig, S. 2021. Lifelong Multi-Agent Path Finding in Large-Scale Warehouses. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 35, 11272– 11281. Liu, Z.; Bahety, A.; and Song, S. 2023. REFLECT: Summa-rizing Robot Experiences for Failure Explanation and Cor-rection. In Proceedings of the Conference on Robot Learning (CoRL) , volume 229 of Proceedings of Machine Learning Research , 3468–3484. Ma, H.; Kumar, T. K. S.; and Koenig, S. 2017. Multi-Agent Path Finding with Delay Probabilities. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 31. Ma, H.; Li, J.; Kumar, T. K. S.; and Koenig, S. 2017. Lifelong Multi-Agent Path Finding for Online Pickup and Delivery Tasks. In Proceedings of the 16th International Conference on Autonomous Agents and Multiagent Systems (AAMAS) ,837–845. Macenski, S.; Foote, T.; Gerkey, B.; Lalancette, C.; and Woodall, W. 2022. Robot Operating System 2: Design, Ar-chitecture, and Uses in the Wild. Science Robotics , 7(66): eabm6074. Malka, N.; Shani, G.; and Stern, R. 2024. Online Planning for Multi Agent Path Finding in Inaccurate Maps. In IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , 10214–10221. Martorana, M.; Urgese, F.; Tiddi, I.; and Schlobach, S. 2025. An Ontology for Unified Modeling of Tasks, Actions, En-vironments, and Capabilities in Personal Service Robotics. 
+
+arXiv preprint arXiv:2509.22434 .Mei, Y.; Lu, Y.-H.; Hu, Y. C.; and Lee, C. S. G. 2005. A Case Study of Mobile Robot’s Energy Consumption and Conser-vation Techniques. In Proceedings of the 12th International Conference on Advanced Robotics (ICAR) , 492–497. Micalizio, R.; and Torasso, P. 2014. Cooperative Monitoring to Diagnose Multiagent Plans. Journal of Artificial Intelli-gence Research , 51: 1–70. Morris, R.; Pasareanu, C. S.; Luckow, K.; Malik, W.; Ma, H.; Kumar, T. K. S.; and Koenig, S. 2016. Planning, Scheduling and Monitoring for Airport Surface Operations. In AAAI Workshop on Planning for Hybrid Systems .Muppasani, B.; Dey, R.; Patel, R.; Srivastava, B.; and Narayanan, V. 2026a. HI-MAPF: Towards Resource-Efficient Multi-Agent Deployment. In Proceedings of the IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) .Muppasani, B.; Dey, R.; Srivastava, B.; and Narayanan, V. 2026b. OMEGA: An Ontology-Driven Tool for Explaining Multi-Agent Path Finding. In Proceedings of the AAAI Con-ference on Artificial Intelligence , volume 40, 41643–41645. Muppasani, B.; Gupta, N.; Pallagani, V.; Srivastava, B.; Mutharaju, R.; Huhns, M. N.; and Narayanan, V. 2024. Building a Plan Ontology to Represent and Exploit Plan-ning Knowledge and Its Applications. In Proceedings of the International Conference on Data Science and Management of Data (CODS-COMAD) .Muppasani, B.; et al. 2026c. maPO: An Ontology for Multi-Agent Path Finding and Its Usage for Explaining Planner Behaviour. In AAAI Spring Symposium on Machine Learning and Knowledge Engineering for Trustworthy Multimodal and Generative AI (AAAI-MAKE) .Muppasani, B. C.; Gupta, N.; Pallagani, V.; Srivastava, B.; Mutharaju, R.; Huhns, M. N.; and Narayanan, V. 2025. Build-ing a Planning Ontology to Represent and Exploit Planning Knowledge and Its Applications. Discover Data , 3(1): 55. Okumura, K.; Tamura, Y.; and Défago, X. 2021. Time-Independent Planning for Multiple Moving Agents. In Pro-ceedings of the AAAI Conference on Artificial Intelligence ,volume 35, 11299–11307. Olivares-Alarcos, A.; Foix, S.; Borgo, S.; and Alenyà, G. 2022. OCRA – An Ontology for Collaborative Robotics and Adaptation. Computers in Industry , 138: 103627. Pettersson, O. 2005. Execution Monitoring in Robotics: A Survey. Robotics and Autonomous Systems , 53(2). RDFLib team. 2026. pyLODE: An OWL Ontology Docu-mentation Tool, Version 3.6.1. https://github.com/RDFLib/ pyLODE. Roos, N.; and Witteveen, C. 2009. Models and Methods for Plan Diagnosis. Autonomous Agents and Multi-Agent Systems , 19(1). Ruiz-Celada, O.; et al. 2025. Using Ontologies for Adaptive Planning and Robust Execution in Robotic Manipulation. In 
+
+Proceedings of the Joint Ontology Workshops (JOWO) .Schlenoff, C.; Prestes, E.; Madhavan, R.; Goncalves, P.; Li, H.; Balakirsky, S.; Kramer, T.; and Miguelanez, E. 2012. An IEEE Standard Ontology for Robotics and Automation. In 
+
+Proceedings of the IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) .Semiz, F.; and Polat, F. 2021. Incremental Multi-Agent Path Finding. Future Generation Computer Systems , 116: 220– 233. Shaan, M. N.; Narayanan, V.; and Sahoo, A. 2026. Resource Constrained Safe Reinforcement Learning for Lane Follow-ing of Wheeled Mobile Robots. In 2026 International Joint Conference on Neural Networks (IJCNN) , 1–6. IEEE. Sharon, G.; Stern, R.; Felner, A.; and Sturtevant, N. R. 2015. Conflict-Based Search for Optimal Multi-Agent Pathfinding. 
+
+Artificial Intelligence , 219: 40–66. Silver, D. 2005. Cooperative Pathfinding. In Proceedings of the First AAAI Conference on Artificial Intelligence and Interactive Digital Entertainment (AIIDE) , 117–122. Stern, R.; Sturtevant, N.; Felner, A.; Koenig, S.; Ma, H.; Walker, T.; Li, J.; Atzmon, D.; Cohen, L.; Kumar, T. K. S.; Boyarski, E.; and Bartak, R. 2019. Multi-Agent Pathfinding: Definitions, Variants, and Benchmarks. In Proceedings of the International Symposium on Combinatorial Search (SoCS) .Suárez-Figueroa, M. C.; Gómez-Pérez, A.; and Villazón-Terrazas, B. 2009. How to Write and Use the Ontology Requirements Specification Document. In On the Move to Meaningful Internet Systems: OTM 2009 , volume 5871 of 
+
+Lecture Notes in Computer Science , 966–982. Springer. Švancara, J.; Vlk, M.; Stern, R.; Atzmon, D.; and Barták, R. 2019. Online Multi-Agent Pathfinding. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 33, 7732–7739. van der Krogt, R.; and de Weerdt, M. 2005. Plan Repair as an Extension of Planning. In Proceedings of the Fifteenth Inter-national Conference on Automated Planning and Scheduling (ICAPS) .Wilkinson, M. D.; Dumontier, M.; Aalbersberg, I. J.; Apple-ton, G.; Axton, M.; Baak, A.; et al. 2016. The FAIR Guiding Principles for Scientific Data Management and Stewardship. 
+
+Scientific Data , 3: 160018. Wurman, P. R.; D’Andrea, R.; and Mountz, M. 2008. Coor-dinating Hundreds of Cooperative, Autonomous Vehicles in Warehouses. AI Magazine , 29(1): 9–20. Yakovlev, K.; Andreychuk, A.; and Vorobyev, V. 2019. Prior-itized Multi-agent Path Finding for Differential Drive Robots. In European Conference on Mobile Robots (ECMR) , 1–6. Yorgançı, M. A.; Semiz, F.; and Polat, F. 2022. LIMP: In-cremental Multi-agent Path Planning with LPA*. In Pro-ceedings of the 14th International Conference on Agents and Artificial Intelligence (ICAART) , volume 1, 208–215. Zhang, L.; Jia, T.; Jia, M.; Wu, Y.; Liu, A.; Yang, Y.; Wu, Z.; Hu, X.; Yu, P. S.; and Li, Y. 2025. A Survey of AIOps in the Era of Large Language Models. ACM Computing Surveys ,58(2): 1–35. A Technical Appendix 
+
+A.1 Competency Questions 
+
+This subsection lists the 17 core competency questions (CQs) of maPO-Exec, the user role that asks each, and the test scenarios that check each answer. It then gives five further questions about obstacles that appear during a run. 
+
+Core questions. Table 1 groups the core CQs by the four concept groups of Section 3.3. Fifteen come from a catalogue of 54 questions, and two new ones concern robot knowledge and repair decisions. The set covers the explanation needs that Brandão et al. (2022) report for multi-agent path plan-ning: waiting (CQ6), delay propagation (CQ7), closeness of robots (CQ8), alternative causes (CQ10), and missed dead-lines (CQ15). CQ1 and CQ2 are asked before a run and are answered from the plan. CQ12 is answered from the recovery strategies that the configuration of a run defines. 
+
+Testing. Table 7 lists the test scenarios with their expected answers and statuses. Scenario S7 asks where a robot first de-viated from its plan, which is part of the answer to CQ7. Sce-nario S14 asks whether any planner’s advantage in execution makespan is supported, a catalogue question outside the core set. CQ14 is tested through O5 , which asks of each Gazebo repair run whether the repair succeeded and is answered from the run’s OutcomeAssessment ; these graphs record no Recov-eryAttempt or VerificationActivity . CQ2, CQ12, and CQ13 are modeled but not yet tested: our plans record no precon-ditions (CQ2), no run defines recovery strategies (CQ12), and no scenario has an expected duration of a recovery mode (CQ13). 
+
+Obstacle questions. Five further questions, O1 to O5 ,concern obstacles that appear during a run. They cover the detection of an obstacle, the robots that the blocked cell af-fects, the change that the repair made, contact between a robot and the obstacle, and whether every robot reached its goal. Table 7 gives their wording, and each question is posed on every repair run. 
+
+A.2 Ontology Details 
+
+This subsection gives the full core of maPO-Exec (Figure 5), its modules, and its conventions for value sets, names, and reuse. Figures 8–11 show four parts of the schema with ex-ample instances from hardware and Gazebo runs. 
+
+Modules. Table 2 lists the modules of maPO-Exec 0.2.0. Module numbers follow the source files, and no module m04 exists. Module S, for sensing and online repair, is a profile in its own file. A module check verifies that no core module imports a profile and that the imports have no cycles. Terms renamed since version 0.1 remain as deprecated names with-out axioms, and a shape rejects them in new graphs. Figure 7 shows the dependencies between modules, and Figure 6 the key classes. 
+
+Value sets. A value set is a fixed list of named values, written as a SKOS concept scheme (the W3C vocabulary for such lists). An open set, such as the fault types or the synchronization policies, grows when a profile declares a member, and no shape has to change. A closed set must be complete so that a query can enumerate it, and owl:oneOf 
+
+and SHACL close it. Closed sets include the epistemic status, the hypothesis status, and the verdict of a check. 
+
+Naming. Classes and individuals use UpperCamelCase, and properties use lowerCamelCase verb phrases, such as 
+
+hasAddedDelay and realizesPlanStep . Names published in maPO keep their spelling, as in SynchronisationPolicy .
+
+Reuse and alignment. Reused terms keep their IRIs and are declared locally, with rdfs:isDefinedBy naming their source, for tools that do not follow imports. Ta-ble 3 lists the terms that specialize reused terms. Optional alignment files, which maPO-Exec does not import, make 
+
+ma:Agent a subclass of the agent class of OntoBOT (Mar-torana et al. 2025) and a close match of the robot class of CORA (Schlenoff et al. 2012). 
+
+Publication. maPO-Exec is prepared for publication along the FAIR principles, which ask that a resource be find-able, accessible, interoperable, and reusable (Wilkinson et al. 2016), as applied to ontologies by Garijo and Poveda-Villalón (2020). Every term has a persistent IRI under a PURL names-pace, and the ontology and each module carry a version IRI (0.2.0). The ontology file states its title, description, preferred prefix, and license (CC BY 4.0). All 352 classes and proper-ties of maPO-Exec have a label and a definition, and reused W3C vocabularies (PROV-O, OWL-Time, SOSA) keep their own IRIs. On acceptance, we will register the PURLs, serve the ontology in Turtle and as HTML documentation gen-erated with pyLODE (RDFLib team 2026) through content negotiation, and archive each release with a DOI. # Core competency question User role Tested by 
+
+Plans, agents, and execution 
+
+1 Which robots have every capability required by sub-plan P ? planner developer pick-and-deliver runs 2 Which preconditions must hold before plan step S starts? robot engineer –3 Which plan step was robot R executing at time t? operator S1 
+
+4 Which time step of the plan corresponds to physical time t? planner developer S1 , S2 
+
+Coordination and delay propagation 
+
+5 Why did robot R slow down during plan step S? operator S16 
+
+6 Which robot was robot R waiting for? operator S3 –S5 
+
+7 Which event started the team delay? planner developer S6 , S7 
+
+Findings, causes, and evidence 
+
+8 How close did robot R1 come to robot R2? safety assessor S9 , S9g 
+
+9 Did message loss contribute to robot R’s stop? network engineer S10 , S11 
+
+10 Which alternative causes were rejected, and on what evidence? safety assessor S6 , S10 
+
+Outcomes, recovery, and agent knowledge 
+
+11 Which fault did robot R have, and from which time step? robot engineer D, fault study (Section 6) 12 Which recovery strategies are defined for fault type F ? robot engineer –13 How long did robot R stay in recovery mode? operator –14 Did the recovery attempt succeed? robot engineer O5 (Gazebo repair runs) 15 Did robot R reach its goal by the deadline? operator S13 , S15 
+
+16 How long does robot R take to rotate in place, and from which runs is this known? planner developer S17 
+
+17 Why was robot R replanned, and which knowledge did the decision use? operator S18 
+
+Table 1: Core competency questions of maPO-Exec, grouped as in Section 3.3, with the user role that asks each question and the test scenarios that check its answer and epistemic status. Scenarios use hardware runs unless Table 7 names a Gazebo run. –: not yet tested. 
+
+Module Content C OP DP I
+
+Core 
+
+m00 Upper classes, provenance 6 5 2 3m01 Execution spine, plan bridge 5 12 2 2m02 Time and clocks 4 9 2 3m03 Signals and episodes 13 11 7 14 m05 Coordination 7 11 1 2m06 Verification and outcome 9 14 2 9m07 Failure and recovery 8 11 1 29 m09 Explanation and evidence 12 16 15 15 m13 Agent knowledge 2 4 0 1
+
+Profiles 
+
+m08 ROS 2 / DDS communication 13 21 9 10 m10 Configuration 2 6 4 0m11 Grid navigation 6 7 4 10 m12 Mobile robot 10 20 5 22 m14 Sensors 1 1 0 7m15 Resources and battery 2 5 0 6m16 Humans 1 2 0 4m17 Manipulation (pick-and-deliver) 0 0 0 4S Sensing and online repair 9 18 8 0
+
+Table 2: Modules of maPO-Exec 0.2.0 and the terms each defines: classes (C), object properties (OP), datatype proper-ties (DP), and named individuals (I). Reused terms, declared in a separate file, are not counted. 
+
+maPO-Exec term Specializes 
+
+ExecutionAttempt , AgentExecution prov:Activity AgentStepExecution prov:Activity , p-plan:Activity AgentPlanStep p-plan:Step Finding , EvidenceItem , Explanan-dum (a question that calls for an ex-planation) 
+
+prov:Entity DerivationRule prov:Plan , sosa:Procedure AttributionModel (the model that an inferred finding assumes) 
+
+prov:Plan ClockReference time:TRS AgentPropertyValue , ObstacleDe-tection , ScanSummary (a summa-rized lidar scan) 
+
+sosa:Observation ComputeHost (a computer) sosa:Platform ma:Agent plan:ProblemObject ,
+
+sosa:Platform derivedFrom , derivedByRule , un-derModel , evidencedBy prov:wasInfluencedBy performedBy prov:wasAssociatedWith hasExecutionInterval , atInstant time:hasTime 
+
+Table 3: maPO-Exec terms that specialize reused terms. Pre-fixes: prov: PROV-O, p-plan: P-Plan, time: OWL-Time, sosa: SOSA, plan: the Planning Ontology. Plan-ning problems are typed with plan:PlanningProblem itself. PROBLEMS, PLANS, AGENTS (R6, R7) EXECUTION AND TIME (R1) COORDINATION (R2) OUTCOME, FAILURE, RECOVERY (R5) EVIDENCE AND EXPLANATION (R3, R4) AGENT KNOWLEDGE ACROSS RUNS (R6) 
+
+plan:PlanningProblem 
+
+ma:hasAgentSet : ma:Agent 
+
+ma:JointPlan ma:Agent ma:AgentSubPlan AgentPlanStep 
+
+a p-plan:Step; any action 
+
+ros:Capability ExecutionAttempt 
+
+a prov:Activity 
+
+executesJointPlan : ma:JointPlan 
+
+inEnvironment : lab | simulation 
+
+AgentExecution 
+
+performedBy : ma:Agent 
+
+AgentStepExecution 
+
+realizesPlanStep : AgentPlanStep interval on a ClockReference 
+
+SynchronisationPolicy 
+
+PerStepBarrier | StartupBarrierThenSchedule 
+
+Episode 
+
+measured from signals by a rule 
+
+duringStepExecution 
+
+WaitEpisode 
+
+waitedFor : ma:Agent 
+
+InfluenceEpisode 
+
+hasInfluenceSource hasAddedDelay 
+
+OutcomeAssessment 
+
+usesCriterion : OutcomeCriterion 
+
+DiagnosticRecord 
+
+assignsFailureType : FailureType 
+
+hasOriginAgent : ma:Agent 
+
+RecoveryAttempt 
+
+usesStrategy : RecoveryStrategy 
+
+ReplanDecision 
+
+proposesSubPlan : ma:ResolvedSubPlan 
+
+dispatchedTo : ma:Agent 
+
+Finding 
+
+a prov:Entity 
+
+hasEpistemicStatus :Observed | Derived | Inferred 
+
+derivedByRule , derivedFrom , underModel 
+
+Explanandum CausalClaim CauseHypothesis EvidenceItem AgentPropertyValue 
+
+a Finding and a sosa:Observation 
+
+sosa:hasFeatureOfInterest : ma:Agent 
+
+aggregatesAttempt : ExecutionAttempt 
+
+AgentProperty 
+
+step duration, speed, energy rate, ... 
+
+ma:composedOfSubPlans ma:hasCapability requiresCapability 
+
+ma:Agent: one node per agent, shared across runs 
+
+hasAgentExecution hasStepExecution 
+
+usesSynchronisationPolicy (from ExecutionAttempt) a wait can name several robots; influence links chain a delay to every robot it reached 
+
+respondsTo prov:used forExplanandum  
+
+> Supported Rejected
+
+hasConsideredHypothesis evidencedBy 
+
+every cause considered is kept with its status and evidence, rejected or undetermined 
+
+sosa:observedProperty 
+
+configured value: observed; estimate over earlier runs: derived, from one environment only, so simulation and hardware knowledge never mix 
+
+plan side execution occurrence finding (has a status) subclass reused (prefix = source) hasX object property Figure 5: The full core of maPO-Exec, in six panels that refine the four groups of Section 3.3. Blue marks plan descriptions, orange marks occurrences in a run, such as executions and episodes, and green marks findings, which carry an epistemic status. Reused classes have a double outline and the prefix of their source vocabulary. Object properties are in italics. plan:PlanningProblem ma:Agent ma:JointPlan ma:AgentSubPlan AgentPlanStep 
+
+a p-plan:Step; any action 
+
+ExecutionAttempt AgentExecution AgentStepExecution 
+
+an interval on a clock 
+
+Episode 
+
+wait, barrier, influence, stop 
+
+RecoveryAttempt 
+
+a repair carried out in the run 
+
+RequirementViolation DiagnosticRecord 
+
+fault type, origin agent 
+
+Explanandum 
+
+the question asked 
+
+CausalClaim CauseHypothesis ma:ResolvedSubPlan ReplanDecision CellBlockage ObstacleDetection ScanSummary 
+
+PLAN SIDE (PO, maPO) 
+
+what was intended 
+
+EXECUTION 
+
+what happened 
+
+FINDINGS AND EXPLANATION 
+
+what analysis concluded ma:hasAgentSet plan:hasPlan ma:composedOfSubPlans ma:planData hasAgentExecution hasStepExecution duringStepExecution 
+
+> performedBy
+
+executesJointPlan realizesPlanStep 
+
+diagnoses 
+
+violatedBy isAbout 
+
+forExplanandum    
+
+> ✓Supported ✗Rejected
+> hasConsideredHypothesis
+
+SENSING AND REPLANNING 
+
+a profile: lidar or camera, online repair 
+
+proposesSubPlan 
+
+promptedBy derivedFrom derivedFrom prov:used respondsTo 
+
+THREE KNOWLEDGE LAYERS, ONE NAMED GRAPH EACH PER RUN; EVERY NODE STATES ITS LAYER AND PROVENANCE OBSERVED 
+
+read from logs, captures and scans; cites its source file 
+
+e.g. AgentStepExecution, ScanSummary 
+
+DERIVED 
+
+computed by a rule from input nodes 
+
+e.g. Episode, ObstacleDetection 
+
+INFERRED 
+
+attributed under a model; rejected alternatives are kept 
+
+e.g. CauseHypothesis, CausalClaim 
+
+rules rules 
+
+GROUND TRUTH injected faults and placed obstacles live in a separate graph, used only to evaluate; no rule reads it. 
+
+plan side execution finding other subclass observed derived inferred reused (prefix = source) hasX object property Figure 6: maPO-Exec links each plan step of an agent to the execution that realizes it, and links findings, explanations, and online repairs to the executions and episodes they concern. Injected faults and placed obstacles lie only in the ground-truth layer 
+
+GT , which no rule reads. PlanSideDescription ExecutionOccurrence Finding EpistemicStatus DerivationRule prov:Activity time:Interval 
+
+S Sensing, online repair 
+
+ScanSummary CellBlockage ReplanDecision 
+
+11 Grid navigation 
+
+GridMap Obstacle VertexConflictEpisode 
+
+12 Mobile robot 
+
+PoseEstimate TrackingError ReferenceFrame 
+
+10 Configuration 
+
+ConfigurationSnapshot ParameterSetting 
+
+8 ROS 2 / DDS communication 
+
+MessageObservation SequenceGapAssessment CaptureCoverage 
+
+15 Resources, battery 
+
+ResourceBudget ResourceKind 
+
+5 Coordination 
+
+CoordinationEpisode InfluenceEpisode CriticalAgentSet 
+
+6 Verification, outcome 
+
+VerificationContract RequirementViolation OutcomeAssessment 
+
+7 Failure and recovery 
+
+DetectionEvent DiagnosticRecord RecoveryAttempt 
+
+9 Explanation, evidence 
+
+Explanandum CauseHypothesis CausalClaim 
+
+2 Time and clocks 
+
+ClockReference TimeAlignment ComputeHost 
+
+3 Signals and episodes 
+
+SampledSignal Episode ExecutionEvent 
+
+13 Agent knowledge 
+
+AgentProperty AgentPropertyValue 
+
+1 Spine, plan bridge 
+
+ExecutionAttempt AgentExecution AgentStepExecution 
+
+14 Sensors 
+
+SensorModality 
+
+16 Humans 
+
+HumanRole 
+
+17 Manipulation 
+
+GraspAction ReleaseAction + two capabilities 
+
+0 Upper classes, provenance: every module uses it Plan side (ma-core) 
+
+ma:JointPlan ma:AgentSubPlan AgentPlanStep 
+
+core module profile plan side execution occurrence finding other reused (prefix = source) arrow: uses terms of (implied links omitted) Figure 7: maPO-Exec separates a core, which describes the execution of any joint plan, from domain profiles. Core modules (solid) never use a profile (dashed). An arrow means that a module uses terms of another, and implied arrows are omitted. ExecutionAttempt 
+
+a prov:Activity 
+
+AgentExecution 
+
+performedBy → ma:Agent 
+
+ma:JointPlan ma:AgentSubPlan PlanTimestep 
+
+hasStepIndex : integer (k) 
+
+hasNominalDuration 
+
+AgentPlanStep 
+
+a p-plan:Step; any action 
+
+hasStepIndex : integer (k) 
+
+hasPlannedAction 
+
+JointStepExecution AgentStepExecution 
+
+a p-plan:Activity 
+
+hasExecutionInterval hasAgentExecution 
+
+> hasStepExecution hasJointStepExecution
+
+executesJointPlan executesSubPlan realizesTimestep realizesPlanStep hasTimestep ma:planData 
+
+atTimestep 
+
+step 7 of Robot 2Lab run 03 k = 7 of Robot 2planned action: WaitAction 
+
+realizesPlanStep Grid profile: ma:AgentPathSegment ⊑ AgentPlanStep : one move or wait on the grid 
+
+execution plan side example (real run) reused (prefix = source) 
+
+hasX object property Figure 8: Each AgentStepExecution realizes one Agent-PlanStep . A JointStepExecution , the interval in which all robots execute one time step, realizes the PlanTimestep of that time step (CQ3, CQ4). In the grid profile, a plan step is an ma:AgentPathSegment , one move or wait on the grid. Episode CoordinationEpisode WaitEpisode 
+
+waitedFor → ma:Agent 
+
+hasLowerBoundDuration duringStepExecution 
+
+CriticalAgentSet 
+
+hasCriticalAgent → ma:Agent 
+
+BarrierEpisode 
+
+hasArrival hasRelease 
+
+hasBarrierLabel : string 
+
+JointStepExecution ExecutionAttempt SynchronisationPolicy 
+
+PerStepBarrier StartupBarrierThenSchedule 
+
+InfluenceEpisode 
+
+Lab run 22, hop 1 of 4
+
+hasAddedDelay 36.1 s
+
+hasEpistemicStatus Inferred 
+
+derivedByRule R04 
+
+underModel M_anomaly 
+
+SlowdownEpisode 
+
+Robot 1, step 7
+
+WaitEpisode 
+
+Robot 2, step 7isPartOfCoordination 
+
+derivedFrom forJointStep hasJointStepExecution usesSynchronisationPolicy Lab run 15, step 14: at the barrier, Robot 1 waited ≥ 9.0 sfor Robot 5, the robot with the most work at that step 
+
+inferred · R03 · M_slowest 
+
+directlyInfluences hasInfluenceSource hasInfluenceTarget 
+
+Robot 1's slow, off-target step 7 delayed Robots 2-5 by about 35 s each: four hops, one InfluenceEpisode each, each with its own status, rule, model and added delay. directlyInfluences is asymmetric, not transitive. execution finding other subclass example 
+
+hasX object property 
+
+Figure 9: Every WaitEpisode is part of a Coordina-tionEpisode , an episode that involves several robots: the Bar-rierEpisode of a time step or an InfluenceEpisode , one link of a delay chain. Each delay that one robot passes to another thus has its own status, rule, model, and added delay (CQ6, CQ7). Rules and models are those of Table 4. ros:ROSCommunication 
+
+/odom of Robot 4
+
+ros:ROSCommunication 
+
+barrier topic 
+
+CaptureCoverage 
+
+hasObservability Observable 
+
+hasCapturePoint → ComputeHost 
+
+CaptureCoverage 
+
+hasObservability NotObservable hasCoverageReason: never leaves the coordinator 
+
+SequenceGapAssessment 
+
+inPhase PreMotion hasMissingMessageCount 266 
+
+assessesWriter → DdsWriter 
+
+MessageAbsenceAssertion 
+
+would claim: “no barrier message was sent” 
+
+ON THE WIRE SHARED MEMORY ONLY 
+
+ofCommunication ofCommunication 
+
+measurable: Observable 
+
+✗ not asserted 
+
+licensedBy: refused 
+
+Loss is measured, per phase: 266 of 268 odometry gaps fall before Robot 4was first commanded. S11 answer: NotObservable. Neither “lost” nor “not lost” is asserted; both are listed as rejected. 
+
+SHACL shape: a MessageAbsenceAssertion needs 
+
+licensedBy an Observable coverage of the same communication whose window contains it, or a VerificationContract about it. 
+
+finding other refused by shapes dashed: example reused (prefix = source) hasX object property Figure 10: A message counts as absent only under a Cap-tureCoverage that could observe it. Barrier messages never leave the coordinator, so the packet capture cannot see them, and their loss is reported as not observable (CQ9). ground-truth graph 
+
+DetectionEvent 
+
+odom age 1.11 s > 1.00 s
+
+hasDetectionProcedure 
+
+RecoveryStrategy 
+
+hold-zero 
+
+hasStrategyKind Abort 
+
+addressesFailureType 
+
+RequirementViolation 
+
+odomAgeBelow, Robot 2
+
+violates → requirement 
+
+violatedBy → occurrence 
+
+RecoveryAttempt 
+
+RUN_PLAN → HOLD_ZERO 
+
+DiagnosticRecord 
+
+Gazebo run 6
+
+hasOriginAgent → ma:Agent 
+
+VerificationActivity 
+
+none recorded 
+
+verifies , hasVerdict 
+
+→ recovery Inconclusive 
+
+FailureType 
+
+SensorDataTimeout 
+
+skos:broader SensorFault hasFaultLogCode 
+
+InjectedFault 
+
+evaluation only 
+
+DETECTION ≠ VIOLATION ≠ DIAGNOSIS RESPONSE 
+
+detectedBy usesStrategy 
+
+respondsTo 
+
+diagnoses isVerificationOf assignsFailureType 
+
+injectsFailureType 
+
+✗leak guard No diagnosis, claim or evidence may reach an InjectedFault through 
+
+evidencedBy / derivedFrom (a SHACL shape). Evaluation compares the assigned with the injected fault type: 56 of 60 held-out faults get the correct fault type in Gazebo, no alarm on fault-free runs. finding execution other ground truth forbidden 
+
+hasX object property 
+
+Figure 11: A DetectionEvent , the RequirementViolation it reveals, and the DiagnosticRecord are separate nodes. A re-covery is judged successful only by a VerificationActivity . No evidence path from a finding reaches an InjectedFault in the ground-truth layer. A.3 Derivation Rules and Models 
+
+This appendix describes how logs enter the execution graph and what each rule of Table 4 derives from which inputs. 
+
+Source readers. A source reader converts one log format into typed records, each tagged with its clock, and a writer adds them to the plan and observed layers. In Gazebo, the reader of the lock-step controller also derives, for each robot and time step, the signals that R10 tests, such as odometry age and command response time. The same reader converts each decision of the repair node (Appendix A.5) into an observed 
+
+ReplanDecision with an evidence item for every knowledge entry that the node logged. 
+
+How rules write. A rule reads the plan, observed, derived, and inferred layers of one run, never GT , and records on each output node its rule ( derivedByRule ), its inputs ( de-rivedFrom ), and, if inferred, its model ( underModel ). Output IRIs are built from input IRIs, so applying the rules twice adds no triples. 
+
+Solo cost. Rules R01 to R04 compare the duration of a plan step with its solo cost c(κ), the time a robot needs for a plan step of kind κ when it waits for no other robot. On hardware, c(κ) is the 5th percentile of the step durations of kind κ over the 2,085 plan steps of the first set of runs: 5.68 s for a rotation followed by a move, 4.76 s for a straight move, and 4.71 s for a wait. The own-work estimate of a plan step adds to its solo cost the following delay that the controller inserts when a robot follows another robot into a cell. 
+
+R01 (step interval). The lock-step controller logs step du-rations and the end of each robot’s execution, but not step start times. R01 reconstructs each step interval backward from the logged end and durations, and it records how much each plan step exceeded its solo cost. For the schedule-tracking controller, which logs start and end times, R01 uses them directly. 
+
+R02 (wait episode). R02 is a SPARQL CONSTRUCT query. It creates a wait episode for each plan step (i, k ) that is a planned wait or whose logged duration di,k exceeds its solo cost c(κi,k ) by more than 0.5 s, with max(0 , d i,k − c(κi,k )) 
+
+as a lower bound on idle time. The wait is planned if the plan step is a wait and a barrier wait otherwise. 
+
+R03 (robot waited for). Where barrier arrivals are logged, R03 derives that a robot waited for the robots that arrived last, within 0.25 s, at a barrier of its time step. Without logged arrivals, R03 infers the robot waited for under the slowest-robot model M_slowest : the robot whose plan step has the largest own-work estimate arrives last. 
+
+R04 (delay origin, model M_anomaly ). R04 considers each time step after the first that lasts more than 12 s longer than the largest own-work estimate of its plan steps. A robot’s anomaly score is the larger of its end-position error divided by 0.10 m and its heading error divided by 17 ° (both from R05). Under the anomalous-robot model M_anomaly , the robot with the highest score above 1 is the origin, and one 
+
+InfluenceEpisode links its slowdown to each other robot’s wait, with the delay that the wait added. Other robots scoring                               
+
+> Rule Output (model, if inferred) Status R01 step interval on a named clock derived R02 wait episode, planned or barrier derived R03 robot waited for, from logged barrier ar-rivals derived without arrivals ( M_slowest )inferred R04 delay origin and influence links (M_anomaly )inferred R05 end-of-step deviation against a tolerance derived R06 outcome verdict per criterion derived R08 test of a difference between planners derived R09 competing causes of a stop (M_phase_loss ,M_slowest )inferred R10 fault diagnosis under lock-step execution ( M_lockstep_signature ,fitted in Gazebo:
+> M_lockstep_signature_gazebo )inferred R12 diagnosis as a consequence of another diagnosed fault (M_fault_consequence )inferred R22 own duration per robot and step kind derived R23 idle battery drain rate per robot derived R24 endurance at the start of a run derived S01–03 blocked cell and affected robots derived S04 repair decision recomputed from the graph derived S05–06 latencies, goal reached, closest approach derived
+
+Table 4: Rules used in this paper: R rules for execution, S rules for the sensing profile (unrelated to the test scenarios S1 
+
+to S18 ). Rules R07, R11, and R13 to R21 are not used here. An inferred output names its attribution model ( M_ name). above 1 are kept as undetermined alternatives, since their errors may result from the origin’s, for example through a contact. If no robot scores above 1, R04 writes a NotAnswer-ableFinding .
+
+R05 (deviation) and R06 (outcome). R05 records each plan step whose end position lies more than 0.10 m from its reference end pose or whose heading differs from it by more than 17 °. It reads the end pose from odometry and, where available, from the external pose. Only the external pose shows wheel slip and calibration drift, because odometry in-tegrates the same wheel motion that slips. R06 gives one ver-dict per robot for each of four criteria: GoalReached (within half a cell of the goal), MetricPoseWithinTolerance (0.10 m), 
+
+HeadingWithinTolerance (17 °), and PlanCompleted .
+
+R08 (planner comparison). R08 tests whether the five planners of the hardware runs differ in executed makespan (scenario S14 ), by a permutation test with 20,000 permu-tations whose statistic is the range of the planners’ median makespans. The difference is Supported if p < 0.05 and 
+
+Undetermined otherwise. 
+
+R09 (competing causes of a stop). R09 weighs two causes when a hardware robot receives its first motion command more than 2 s after the first robot. Under the phase-loss model 
+
+M_phase_loss , only odometry messages missing after the robot’s own first motion command can delay its motion, so Fault type Signal Initial Fitted Odometry latency message age beyond half the period 0.08 s 0.06 s Odometry rate drop period between messages 0.10 s 0.08 s Odometry dropout gap between messages 0.6 s 0.82 s Odometry noise jitter while standing still 8 mm 2.2 cm Wheel slip odometry over external-pose distance 1.12 1.20 Actuator stall no motion while commanded 1 s 1.9 s Command delay response time to a command 0.20 s 0.33 s Start-pose offset offset from the start cell 5 cm, 3 ° 1.5 cm, 1 °                  
+
+> Late start start after the first executor 2 s 4.1 s Barrier message loss, delay delivery after first publication 0.5 s 0.45 s Executor crash exit during the plan ––Rotation shortfall end heading error 8.6 °17 °
+> Move shortfall end position error 5 cm 67 cm Wrong action action differs from the plan ––Omitted following delay following conflict without delay ––Obstruction bumper contact ––
+
+Table 5: Signals that R10 compares with thresh-olds: initial (M_lockstep_signature ) and fitted on the development split of the Gazebo fault study (M_lockstep_signature_gazebo ). Rows below the line are symptoms, not injected fault types; the fitted move-shortfall threshold exceeds the 45 cm cell, and the symptom is re-ported in no run of the fault study. the message-loss hypothesis is rejected if at most ten mes-sages are missing after that command. Under M_slowest ,the barrier-wait hypothesis is supported if the robot’s first plan step is a straight move while another robot’s begins with a rotation. Otherwise, a hypothesis is undetermined. 
+
+R10 (fault diagnosis under lock-step execution). Diag-nosis rules are specific to a synchronization policy, because the signature of a fault depends on how the controller reacts to it. R10 reads the signals of the source reader, the step logs, and the barrier, process, and contact events, and writes a DiagnosticRecord with fault type, robot, and onset when a signal exceeds its threshold (Table 5). Each fitted thresh-old maximizes the true-positive minus the false-positive rate, with the robots that carry its fault as positives and all others as negatives. No injected fault targets the two shortfalls, so each shortfall threshold is 1.25 times its largest value on the development split. The initial model compares the odometry and command-delay signals as medians over the run. The fitted model compares them at each time step and requires a command delay in at least two time steps. A late barrier message counts as lost if a re-publication arrived in time and as delayed if even the last copy was 0.3 s or more late. A shortfall is not diagnosed for a robot with an odometry fault, since the odometry fault explains the pose error. After a re-pair, R10 compares each step execution with its plan step in the robot’s new sub-plan. 
+
+R12 (consequence attribution, model 
+
+M_fault_consequence ). R10 writes a separate di-agnosis for every signal above its threshold, so one fault can yield several diagnoses. R12 decides whether a diagnosis is a consequence of another diagnosed fault, under five physical relations: 1. A contact follows from an earlier fault of the same robot that moved it off its cell or stopped it where a neighbor reached it. 2. A stall, wheel slip, or command delay in the time step of a contact or the next one follows from the contact. 3. Wheel slip lengthens the response to a command, so a command delay follows from wheel slip of the same robot. 4. A rate drop raises the message age, so an odometry latency within one time step of a rate drop follows from it. 5. In a contact between a robot with an earlier diagnosed fault and one without, the second robot’s contact, stall, slip, and command delay in that or the next time step follow from the first robot’s fault. Each contact event names the other robot ( hasContactAgent ), and when consequences form a chain, every diagnosis in it is attributed to the first. For each attributed diagnosis, R12 writes a CausalClaim whose consequence hypothesis is supported, with the diagnoses and contacts as evidence, and whose own-fault hypothesis is undetermined. We checked the relations on the development split before scoring the held-out split. 
+
+R22 to R24 (robot knowledge across runs). R22 esti-mates each robot’s duration of a wait step, of a straight move, and of the rotation phase for a rotation by 0 °, 90 °, or 180 °.Each value is a median of per-run medians, over the runs of one fleet and environment, of the time from a barrier release to the robot’s arrival at the next barrier. R22 can leave out the runs on one map, as the transferred knowledge pack of Appendix A.7 does. R23 estimates each robot’s idle battery drain rate as the median over at least three earlier hardware runs. R24 divides a robot’s charge above a 10% reserve at the start of a run by that rate and writes the endurance as a ResourceBudget . Each value of R22 and R23 is an Agent-PropertyValue that names the runs it aggregates, excluding runs with injected faults. 
+
+Sensing rules. S01 converts a confirmed detection into a 
+
+CellBlockage and maps the confirmation time to the time step in progress s. It records as the blockage’s commit step the first time step that a repair may still change, s+1 , or s+2 if step s
+
+ends within 0.4 s. In the Gazebo runs, the repair node changes plan steps from s+1 on, since a repair takes effect at a barrier, so kc = s in Definition 2 (Section 5). S02 is a SPARQL query that finds the directly affected robots, whose current plan enters the blocked cell after kc. If their local repair fails, S03 adds the robots of the rings of Appendix A.7 and records for each an AffectedAgentAssessment with its reason, cell, and time step. S04 recomputes the repair decision by running the local repair policy on the plan, blocked cells, and affected robots in the graph. It writes the decision kind (replan, wait, hold, or stop), the constraints, the new sub-plans, and the change in makespan and sum of costs, and it computes the same two changes for each logged decision of the repair node. S05 computes, on the simulator clock, the time from the first scan with returns from a box to its confirmation, from confirmation to the decision, and from the decision to each robot’s plan switch. S06 records whether each robot reached its goal and its closest approach to each detected obstacle in its own scans. 
+
+A.4 Data and Test Scenarios 
+
+This appendix describes the data and the test scenarios and reports results of both studies. 
+
+Hardware data. Five TurtleBot4 robots executed the plans of five anonymized MAPF planners (A–E) on five 6 × 6
+
+lab maps with 0.45 m cells. One computer, the coordinator, runs an executor process for each robot. Each robot zeroes its odometry at its own start, so the hardware runs have no common frame ( S9 ). The first set has 25 runs with 2,085 step executions and packet captures. The second set has 34 runs and also logs barrier events, battery charge and voltage, and lidar on two robots. Most scenarios use Lab run 03, a plan of 19 time steps that took 232.5 s, in which waits at barriers took on average at least 58% of each robot’s step time. 
+
+Gazebo data. All Gazebo runs are converted by the same source readers and rules. Obstacle placements and injected faults go only to the ground-truth layer. Table 6 counts the runs. For each map and K = 3 to 6, the case is the first planning-only draw (Appendix A.7) that every method re-paired, and all K boxes appear at its time step. One map has no such draw for K = 5 and K = 6 . These runs used a second computer, and their ∆T is measured against 20 obstacle-free runs on it. 
+
+Study and setting Cases Methods Runs Single and Shared 40 3 120 Ablation, mixed fleet 20 1 20 Random 20 5 100 
+
+K = 3 to 6 76 4 304 Obstacle-free – – 20 Distractor boxes 5 3 15 Fault study, development – – 56 Fault study, held-out – – 64 + 8 
+
+Table 6: Gazebo runs (Appendix A.5). Methods: KGR, the local repair policy, the whole-team replan, KGR without knowledge (ablation, K = 3 to 6, Random), and KGR with-out clearance knowledge (Random). Each fault split has four fault-free runs, and eight more on the held-out maps make 12. 
+
+Test scenarios. Scenarios S1 to S18 of Table 7, of which the numbers S8 and S12 are unused, are each asked of one run. They are the 16 test scenarios of Section 3, 14 on hardware runs and S17 and S18 on Gazebo runs. The diagnosis question D is asked of every run of the fault study, the closeness question S9g of every Gazebo run, and the obstacle questions O1 to O5 of every repair run. Table 8 answers eight hardware scenarios, and S10 is the diagnosis of Figure 4. 
+
+Fault diagnosis results. Table 9 gives the held-out results of Section 6, and Table 10 and Figure 12 split them by fault type. With the fitted thresholds, the rules miss two of the four command delays. In both, the robot made a single move after the onset, and the signature needs two. The rules type the two barrier message delays of 1.2 s as barrier message loss, and they detect and correctly type every other fault. 0 50 100  
+
+> Share of held-out faults (%)
+> Wheel slip Start-pose offset Executor crash Late start Barrier message delay Barrier message loss Actuator stall Command delay Odometry rate drop Odometry noise Odometry dropout Odometry latency
+> 8/8 4/4 4/4 6/6 2/4 6/6 6/6 2/4 4/4 4/4 4/4 6/6 Correct fault type Detected Correct fault type
+
+Figure 12: Share of held-out faults detected and given the correct fault type, per fault type. Numbers give the faults with the correct fault type out of all faults. 
+
+Pick-and-deliver task. To test whether a new task needs only a profile, four robots execute a pick-and-deliver task in Gazebo on a 6×6 map. Robots 1 and 2 have the manipulation and navigation capabilities. Each carries an item to a station, and robots 3 and 4 only cross the room. A grasp or a release is a plan step at which the robot stays in its cell for 6 s of simulated time. A task file lists these plan steps and the capa-bilities of each robot. The source reader types the plan steps as GraspAction or ReleaseAction of the manipulation profile, with the capability each requires ( requiresCapability ). The nominal run took 64.0 s. In the stall run, a 4 s actuator stall hits robot 1 at time step 5 while it carries its item, and the run took 67.9 s. In both runs, the graph answers four questions with the expected answer and status, each checked against a record outside the graph. Robots 1 and 2 can execute robot 1’s sub-plan (CQ1, observed). Midway through its grasp, robot 1 was executing time step 4 (CQ3, observed). At time step 4, robot 3 waited for robots 1 and 2 (CQ6, derived). Robot 1 had no fault in the nominal run and a stall from time step 5 in the stall run (CQ11, inferred). Id Question Status Source of the expected answer 
+
+S1 Which plan step was robot 2 executing 100 s after the aligned start of Lab run 03? derived hardware analysis file 
+
+S2 How long did robot 1 take for time step 5 of Lab run 03, and how much longer than its solo cost? derived hardware analysis file 
+
+S3 Was robot 1’s wait at time step 6 of Lab run 03 planned? observed (plan) plan file 
+
+S4 Which robot was robot 1 waiting for at time step 14 of Lab run 15? inferred hardware analysis file 
+
+S5 Was robot 1’s wait at time step 6 of Lab run 03 longer than planned? derived hardware analysis file 
+
+S6 At which time step and robot did the team delay in Lab run 22 begin, and which robots did it delay? inferred hardware analysis file 
+
+S7 Did robot 2 end time step 7 of Lab run 22 within 0.10 m of its cell center, and at which time step did it first deviate? derived hardware analysis file 
+
+S9 How close did robot 1 come to robot 2 in Lab run 03? not answer-able hardware analysis file (no com-mon frame) 
+
+S9g How close did any two robots come (one question per Gazebo run)? derived simulator poses 
+
+S10 Did message loss contribute to robot 4’s stop before its first motion command in Lab run 03? inferred network analysis of packet cap-tures 
+
+S11 Were barrier messages lost in Lab run 03? not observ-able network analysis of packet cap-tures 
+
+S13 Did robot 3 reach its goal in Lab run 23, and which criteria did it fail? derived hardware analysis file 
+
+S14 Is any planner’s advantage in executed makespan over the others sup-ported? derived planner statistics 
+
+S15 Did robot 3 reach its goal cell (3, 3) by 222 s after the aligned start of Lab run 03? derived hardware analysis file 
+
+S16 Why did robot 2 slow down during time step 11 of Lab run 04? inferred raw step logs, hardware analy-sis file 
+
+S17 How long does robot 2 of the mixed fleet take to rotate in place by 90 and 180 °, and from which runs is this known? derived barrier logs and step logs of the fault-free runs 
+
+S18 Why was robot 5 replanned in a Gazebo repair run, and which knowl-edge did each decision use? observed decision log of the repair node 
+
+D What went wrong in this run, which robot was the origin, and when did it begin (one question per run of the fault study)? inferred injected-fault ground truth 
+
+O1 What was detected, where, and when? observed detector log; box placements 
+
+O2 Which robots are affected by the blocked cell? derived log of the repair node; brute-force oracle 
+
+O3 What did the repair method change? observed log of the repair node 
+
+O4 Did any robot run into the obstacle? inferred simulator contact events 
+
+O5 Did every robot reach its goal, and did the repair succeed? derived simulator poses 
+
+Table 7: Test scenarios, expected status, and the source of each expected answer, which is never the graph. Aligned start: the robot’s start on the coordinator’s clock. Solo cost: the robot’s time for the step kind alone (Appendix A.3). Hardware analysis file: the analysis of the hardware logs by separate scripts. Not answerable: no common frame. Not observable: messages not captured. Question (scenario) Answer Status Duration of robot 1 at time step 5? ( S2 )25.7 s; 5.7 s without waiting derived Wait at time step 6 planned? (S3 )yes, a wait action observed Wait too long? ( S5 ) yes, by ≥12.0 s derived Waited for whom? (S4 ,run 15) robot 5 (slowest-robot model) inferred Origin of team delay? ( S6 ,run 22) robot 1, time step 7; 4 robots delayed, 36 s inferred Message loss stopped robot 4? ( S10 )no; the barrier held it inferred Robot 3 at goal by 222 s? (S15 )no, at 232.5 s derived Planner advantage? ( S14 ) undetermined, p =0.22 
+
+derived 
+
+Table 8: Answers carry their epistemic status. Eight of the 14 hardware scenarios, on Lab run 03 unless another run is named. All 14 hardware scenarios return the expected answer and status. 
+
+Rules Det. Type Onset Fault-free Sub. Other fitted on Gazebo development runs 58/60 56/60 46/46 0/12 0/8 47 thresholds before fitting 59/60 51/60 30/30 12/12 7/8 288 rules, then conse-quence attribution 56/60 54/60 46/46 0/12 0/8 7
+
+Table 9: Fitted thresholds carry over to unseen maps and magnitudes. Det.: faults detected on the right robot. Type: faults with the correct type. Onset: onsets within one time step, over the correctly typed faults whose diagnosis names a time step. Fault-free: fault-free runs with an alarm. Sub.: reported faults below their threshold. Other: diagnoses that match no injected fault, mostly consequences of an injected fault. Last row: only diagnoses that consequence attribution does not attribute to another diagnosed fault. 
+
+Fault type Faults Detected Type Onset odometry latency 6 6 6 6/6 odometry dropout 4 4 4 4/4 odometry noise 4 4 4 4/4 odometry rate drop 4 4 4 4/4 command delay 4 2 2 2/2 actuator stall 6 6 6 6/6 barrier message loss 6 6 6 6/6 barrier message delay 4 4 2 2/2 late start 6 6 6 –executor crash 4 4 4 4/4 start-pose offset 4 4 4 –wheel slip 8 8 8 8/8 
+
+Table 10: Held-out diagnosis per fault type, two magnitudes each. Onset: correctly typed faults placed within one time step. –: the type has no onset. A.5 The Gazebo Suite 
+
+The Gazebo suite turns a grid map, a plan, and a list of boxes or faults into a simulated run, with every box and fault written to the run’s ground-truth layer. 
+
+Worlds and robots. A generator converts each grid map into a Gazebo world with walls on blocked cells and a floor of 0.45 m cells. Robots are TurtleBot4 models (Create 3 base, body radius 0.164 m) with differential drive, wheel odometry, a bumper, and a 2D lidar of 360 beams at 5 Hz, which the suite ray-casts against walls, robots, and boxes. In the mixed fleet, two robots have linear and angular speed limits of 65% of nominal. The suite has no arm model, so in the pick-and-deliver task the executor keeps a robot in its cell for the duration of a grasp or release. 
+
+Controllers. The lock-step controller is the hardware ex-ecutor, one ROS 2 process per robot, with the same control law, speeds, tolerances, and barrier protocol. In Gazebo, it runs on the simulator clock and also logs barrier and pro-cess events. The schedule-tracking controller receives each robot’s smooth timed reference, generated from the same plan, and synchronizes the robots once at the start. 
+
+Obstacles. In Single and Shared, one box appears two time steps before a robot reaches its cell, on one robot’s path or on a cell that two robots’ paths share (20 cases each). In the settings K = 3 to 6, K boxes appear at one time step, each on a different robot’s path (18 or 20 cases each). In Random, six boxes appear at random time steps, about half of them on some robot’s path (20 cases). As a check, a distractor box appears at a random time step in the first half of the plan on a cell that no robot enters (15 runs). The generator never places a box on a start or goal cell or where it would cut a robot off from its goal, so every case is solvable. A box never appears on a cell that a robot occupies in the time step before, during, or after its appearance. In Random, a box also keeps at least two cells from every robot and is postponed by one time step if needed. A robot blocked during a move, for example by a box, backs off to the start of the move. A run with a bumper contact does not count as a success. If the repair method finds no safe repair, the team stops after the time step in progress. 
+
+Detection and repair. An online sensing and repair node (the repair node) collects the robots’ scans, removes the re-turns explained by the known map and the other robots’ poses, and maps the remaining returns to grid cells. It con-firms a cell as blocked once its returns persist over three scans with a confidence of at least 0.8. The node passes the confirmed cell to the repair method and sends its decision to the executors of the changed robots. To check rule S02, we placed 242 obstacles on 42 hardware plans. In every place-ment, the directly affected robots in the graph equal those of a brute-force oracle that finds the smallest set of robots that must replan. 
+
+Fault injection. A bridge between the simulator and the controllers delays, interrupts, thins out, or perturbs odometry, suppresses or delays velocity commands, and drops or delays barrier messages. The world spawns a robot off its start cell or adds a low-friction floor patch, which counts as a wheel-slip fault of every robot that drives over it. The launcher starts an executor late or makes it exit at a time step. Phantom scan returns serve only to test the obstacle detector. Each fault has a type, a robot, an onset at a time step in which that robot moves, a duration, and a magnitude. Magnitudes were chosen on a separate probe map so that every fault visibly affects execution (Table 11). The development split has 56 runs on two maps: 48 with one fault at level 1 or 3, four with two faults on different robots, and four without a fault. The held-out split has 64 runs on two other maps: 48 with one fault at level 2 or 3, four with two faults, 8 with a sub-threshold fault (level 0), and four without a fault. Eight further fault-free runs on the held-out maps check false alarms. We fixed both splits before any held-out run. Fault Possible real-world cause Why it hurts coordination Magnitude Type correct Odometry latency overloaded onboard computer or network the controller corrects against a stale pose and overshoots (0.03) 0.15/0.3/0.6 s 6/6 Odometry dropout sensor driver hiccup, wireless gap the robot moves blind, and under lock-step execution the team waits (0.15) 1/2/4 s 4/4 Odometry rate drop CPU contention, driver throttling coarse feedback makes motions sluggish and imprecise 8/5/2 Hz 4/4 Odometry noise encoder wear, vibration pose errors accumulate and the robot drifts toward its neighbors 2/3/5 cm and 2/3/5 ° 4/4 Wheel slip wet, dusty, or smooth floor odometry reports arrival although the robot has not reached the cell friction 0.02/0.012/0.006 8/8 Actuator stall overheated motor, jammed wheel under a barrier, one stalled robot holds the whole team (0.3) 2/4/8 s 6/6 Command delay scheduler lag, CPU contention the robot starts each move late and the team’s time steps stretch (0.03) 0.2/0.4/0.8 s 2/4 Start-pose offset imprecise initial placement every later move is offset, risking contact with neighbors 3/5/8 cm and 2/3.5/5 ° 4/4 Late start slow boot, operator error every robot waits from the first time step 8/12/20 s 6/6 Barrier message loss wireless loss the team stalls at a barrier until messages resume 1.5/3/6 s 6/6 Barrier message delay congested network barriers release late and the team desynchronizes 0.6/1.2/2.5 s 2/4 Executor crash software fault one robot stops for good and the team cannot finish early/middle/late 4/4 
+
+Table 11: Twelve fault types, a possible real-world cause of each, why they harm coordination, their magnitudes at levels 1/2/3 (level 0 in parentheses where used), and how often the diagnosis rules assign the correct type on held-out runs (per-fault detection and onset in Appendix A.4). For dropout, stall, and barrier message loss, the magnitude is a duration. 
+
+A.6 Validation and Example Query 
+
+This subsection explains how run graphs are validated and which graphs were checked, and it gives an example query. 
+
+Inference before validation. Full RDFS inference would type every value of an object property with the property’s range, so a shape that checks this type would always pass. Before SHACL runs, a graph is therefore closed under RDFS without the range rule. A node then has only the types that the data assert, their superclasses, and the types implied by the domains of its properties. Two generic shapes replace the range checks. One checks that every value of an object property has the range’s type, and the other that every value of a value-set property is a member of its set. 
+
+Shapes. maPO-Exec has 94 SHACL node shapes, which include 44 SPARQL constraints (checks written as SPARQL queries), and the sensing module adds 11 node shapes. Ta-ble 12 groups what the shapes require. A separate layer check verifies that every node lies in the named graph of its status and that no ground-truth node is reachable from a finding. 
+
+Testing the shapes. Two tests check that the shapes reject bad graphs. First, each adversarial graph violates one require-ment and must fail validation, for example a diagnosis that cites an injected fault or a hardware fleet and a simulated fleet merged into one agent. Second, mutation testing builds mu-tants, copies of the shapes or the ontology with one element removed (Table 13). A mutant is killed if a bad test graph is no longer reported or a good test graph stops conforming. All mutants are killed.        
+
+> Group Requirement Provenance and time Every derived or inferred node has a status, a rule, and its inputs. Every inferred node names its model. Every instant names its clock. Status Each class of finding has only its allowed statuses. No observed node names a rule or a model. No node has a status stronger than that of its weakest input. Causes and ev-idence Every CausalClaim lists its hypotheses, and ev-ery rejected hypothesis carries evidence. A claim of message loss needs a CaptureCoverage of the topic and the time window. Profiles A sensor is hosted by an agent. The agent of a plan step has the capabilities that the step requires. An estimate about a robot aggregates runs from one environment only.
+
+Table 12: Requirements that the SHACL shapes place on a run graph. 
+
+Validated graphs. The graphs of all 59 hardware runs, all 128 graphs of the fault study, and 35 graphs of other Gazebo runs, among them repair and pick-and-deliver runs, conform to the status shapes and the layer check. The full set of shapes takes several minutes per graph, so we ran it on a sample of nine graphs, of which six conform. Two fault-study graphs contain cause hypotheses without a cause category, and one graph that aggregates several hardware runs leaves its planners untyped. Mutant kind Element removed Mutants Constraint one constraint of a shape 484 Target one target of a shape 120 Axiom one OWL axiom 64 Domain and range one domain or range axiom 335 
+
+Table 13: Mutants of the mutation test, all killed. The sensing shapes are not mutated, and 17 domain and range axioms that other axioms imply have no mutant. 
+
+Reasoning. With its declared imports, the ontology is con-sistent under the HermiT reasoner and has no unsatisfiable class. AgentPropertyValue is a finding, and thus a PROV en-tity, and also a SOSA observation whose feature of interest is the robot. The W3C alignment of SOSA with PROV-O makes every observation a PROV activity and would make 
+
+AgentPropertyValue unsatisfiable, so maPO-Exec does not import that alignment. 
+
+Example query. Listing 1 shows the query for scenario 
+
+S10 . The query returns each cause hypothesis considered for robot 4’s stop in Lab run 03, with its category, status, model, rule, and evidence. Listing 1: SPARQL query for scenario S10 .                                                      
+
+> 1SELECT ?q ?label ?h ?cat ?hs ?ev ?model ?rule WHERE {
+> 2?q amae:Explanandum ;mae:isAbout ?stop ;
+> 3rdfs:label ?label .
+> 4?stop amae:StopEpisode ;mae: involvesAgent ?ag .
+> 5?ag ma:hasAgentID "r4" .
+> 6?h mae:forExplanandum ?q ;amae: CauseHypothesis ;
+> 7mae:hasCauseCategory ?cat ;
+> 8mae:hasHypothesisStatus ?hs ;
+> 9mae:underModel ?model ;mae: derivedByRule ?rule ;
+> 10 mae:evidencedBy/mae: hasEvidenceStatement ?ev .
+> 11 }
+
+A.7 Repair Algorithms and Full Results 
+
+This appendix specifies the knowledge pack and both repair algorithms, then reports the planning-only analyses and the full Gazebo results. 
+
+Knowledge pack. SPARQL queries compile the entries of Table 14 from the plan, observed, derived, and inferred layers of the execution graphs, never from the ground-truth layer. The synchronization policy selects the objective, Eq. (1) un-der lock-step execution. Under schedule tracking, it would be the team’s completion time after the new paths are converted into timed references. The rotation times ˆρi and move time 
+
+ˆτi of robot ai are the medians of rule R22 (Appendix A.3). A rotation angle that a robot never made takes its 90 ° time scaled by the median ratio of the other robots.             
+
+> Knowledge Read from the graph Use in the repair Synchronization policy the controller’s policy (observed) which team time the repair mini-mizes Per-robot timing each robot’s rotation and move times over earlier runs (derived) per-robot costs in the team time Clearance footprint, cell size, and tracking errors over ear-lier runs (derived) margin from ob-stacles and moving robots
+
+Table 14: Knowledge that the execution graph adds to online repair. Battery endurance and detection confidence are im-plemented but inactive in the reported runs, whose graphs hold no battery data. 
+
+Clearance. Clearance is decided once for the fleet. The free gap between robots in neighboring cells is the cell size minus twice the footprint radius, 0.45 m − 2 × 0.164 m ≈ 12 cm. If 1.25 times twice the largest tracking error that rule R05 measured in earlier runs exceeds this gap, every robot is marked for clearance. KGR then applies three rules. (1) A marked robot should not enter a cell next to a moving robot or a blocked cell, and each violation costs one time step (a soft constraint). (2) A marked robot whose remaining path passes next to a blocked cell from time step kc + 2 on joins the agents to be repaired. (3) No candidate may place robots side by side more often than the repair it would replace. 
+
+Local repair policy. Algorithm 1 gives the local repair policy. In both algorithms, πi is the path of agent ai in the current plan Π, A is the set of all agents, and D holds the directly affected agents, ordered by the time step at which their path first enters a blocked cell. PP (S) replans the agents of S one at a time, in this order, with space-time A ∗. The paths of all other agents are fixed, blocked cells and vertex, swap, and following conflicts are forbidden, and each agent must arrive within ten time steps of its earliest possible arrival. Wait (D) lets every agent of D wait until its blockage ends, which requires a known end. In our experiments every box stays until the end of the run. If some agent of D cannot be repaired, the policy adds ring R1, the agents whose paths come within one cell of a blocked cell or of a failed agent’s shortest detour in the next six time steps. If that fails, it adds ring R2 (two cells, ten time steps), each ring in two priority orders. Only then does it try a team hold, in which every robot waits until all blockages end, or a replan of all agents. 
+
+Knowledge-guided repair. Algorithm 2 gives KGR. Its knowledge pack K supplies ˆρ and ˆτ , and Ckc (·; ˆ ρ, ˆτ ) is Eq. (1) evaluated with them. Line 2 adds the marked agents whose paths pass next to a blocked cell. Lines 4–6 generate the al-ternative candidates, including delayed departures, in which one agent of D stays in its cell for one to three time steps before it is replanned. Line 8 keeps the best candidate c⋆
+
+only if it is predicted to be faster than the prioritized repair 
+
+c0 by more than θ = 0 .25 s and places robots side by side no more often. If no repair satisfies every soft constraint, the relaxation levels drop constraints in the order of the epis-Algorithm 1: Local repair policy at commit step kc
+
+Require: current plan Π, blocked cells B, commit step kc 
+
+> 1:
+
+D ← { ai : πi(k) lies in a cell of B for some k > k c},ordered by the first such k 
+
+> 2:
+
+c ← PP (D) 
+
+> 3:
+
+if every blockage has a known end, Wait (D) is conflict-free, and it takes no more time steps than c then  
+
+> 4:
+
+return Wait (D) 
+
+> 5:
+
+end if  
+
+> 6:
+
+if c exists then return c 
+
+> 7:
+
+for S in D ∪ R1(D), D ∪ R2(D) do  
+
+> 8:
+
+if PP (S) exists then return it  
+
+> 9:
+
+end for  
+
+> 10:
+
+try a team hold, then PP (A)
+
+temic status of their evidence, weakest first. Every decision is written to the graph G with the evidence of its constraints. With an empty knowledge pack and without the alternative candidates, KGR returns the repair of Algorithm 1. Algorithm 2: Knowledge-guided repair at commit step kc
+
+Require: current plan Π, blocked cells B, commit step kc,knowledge pack K 
+
+> 1:
+
+D ← { ai : πi(k) enters a cell of B for some k > k c} 
+
+> 2:
+
+D ← D ∪ { marked ai whose πi passes next to a cell of 
+
+B} 
+
+> 3:
+
+for relaxation level ℓ = 0 , 1, . . . (weakest evidence first) 
+
+do  
+
+> 4:
+
+c0 ← PP (D); C ← { Wait (D), PP (rev( D)) } 
+
+> 5:
+
+if 2 ≤ | D| ≤ 4 then add CBS (D) to C 
+
+> 6:
+
+for a ∈ D, w ∈ { 1, 2, 3}: add PP (D) with a held until kc+w 
+
+> 7:
+
+c⋆ ← best of C by Ckc (·; ˆ ρ, ˆτ ) 
+
+> 8:
+
+if c⋆ beats c0 by more than θ and adds no side-by-side pass then c0 ← c⋆ 
+
+> 9:
+
+if c0 exists then return c0 
+
+> 10:
+
+end for  
+
+> 11:
+
+for S in D∪R1, D∪R2, each with relaxation levels do  
+
+> 12:
+
+if PP (S) exists then return it  
+
+> 13:
+
+end for  
+
+> 14:
+
+try a team hold or a full prioritized replan 
+
+Equivalence check and interface. On the 242 obstacle placements of Appendix A.5, KGR with an empty knowledge pack and without alternative candidates returns the same de-cision kind, affected agents, paths, and constraints as the local repair policy. This holds with the default policy, with waiting disabled, and under lock-step execution with following con-flicts forbidden, and an independent check finds every repair valid. KGR’s search is a compiled library called by the repair node (Appendix A.5). It takes a JSON document with the map, the current plan, the commit step, the blocked cells, the synchronization policy, and the knowledge pack. It returns the decision, the new paths, each constraint with the key of its evidence item, and search statistics. 
+
+Planning only. Under lock-step execution, Eq. (1) predicts the team time measured in Gazebo. On the 40 cases of Single and Shared, the predicted and measured paired differences between methods have a correlation of 0.999, with the correct sign in all 40. Predicted absolute team times are shorter by a constant start-up time of 4.8 s. The next four paragraphs score repairs by Eq. (1) without executing them, so they do not evaluate contacts or obstacle detection. 
+
+Number of blocked robots. For each of the 10 repair maps and K = 1 , . . . , 6, we draw 20 random placements of K
+
+boxes at a random time step, each on the remaining path of a different robot. Draws whose boxes would cut a robot off from its goal are skipped, which removes all draws with K = 5 and 
+
+K = 6 on one map. Each remaining draw is repaired on both fleets, which gives 2,320 decisions. KGR’s advantage over the local repair policy grows with K (Figure 3), from 5.1 s less added team time with K = 1 to 19.9 s less with K = 6 .Against the whole-team replan, KGR adds 4.4 to 14.4 s less. A sign-flip test over the decisions gives p < 0.001 for every 
+
+K and baseline. The estimate for K = 1 lies within the 95% confidence interval of Single in Gazebo ([ −5.6, +0.8] s). KGR without knowledge recovers 10% to 35% of this gain, depending on K.
+
+Random replay. We replay the six boxes of each Gazebo case of Random in order. Each box on a remaining path triggers a repair with all boxes seen so far blocked, and Eq. (1) scores the final plan. The whole-team replan fails on 4 of the 20 cases, which leaves 16. In Gazebo, it stopped the team in 2 of the 20 cases. 
+
+Which knowledge decides a repair. We repeat the first 10 of the 20 draws per map and K (1,160 decisions) with four knowledge packs (Table 15). The empty pack gives KGR without knowledge. The configured pack holds the synchro-nization policy and the controller’s maximum rotation rate and speed, equal for all robots, so a 90 ° rotation counts 3.1 s and a move 1.8 s. The transferred pack holds each robot’s median times over the obstacle-free runs of the other nine maps. The measured pack is the one used in Gazebo. We score each repair with the times measured in Gazebo and with those of the five hardware robots from the second set of runs, assigned cyclically, so that robots 6 to 8 repeat hardware robots 1 to 3. The configured pack recovers 97% of KGR’s gain in the Gazebo scoring and 97% in the hardware scoring. On both platforms a 90 ° rotation costs about as much as a move or more, so the configured speeds rank repairs almost as the measured times do. 
+
+Larger teams. We generate 10 random maps of 20 × 20 
+
+cells with 32 robots and 10 of 32 × 32 cells with 64 robots, with 10% of the cells blocked. Boxes block the paths of 
+
+K ∈ { 1, 2, 4, 6, 8, 10 , 12 , 16 , 20 } robots, with five draws per map and K on both fleets, which gives 900 decisions per team size. Robots take the measured timings of the Gazebo packs, and in the mixed fleet a quarter of them take the timing of a slowed robot. The whole-team replan finds a repair in 53% of the decisions with 32 robots and 32% with 64, the local repair policy in 96% and 98%, and KGR in 99% for both. The avoidable delay is the local repair policy’s added Method and pack Gazebo Hardware Diff. p
+
+Local repair policy 33.4 28.7 – –KGR without knowledge (empty pack) 29.9 25.5 −3.5 0.004 KGR, configured pack 21.5 18.8 −11.9 0.002 KGR, transferred pack 21.1 – −12.3 0.002 KGR, measured pack 21.1 18.5 −12.3 0.002 
+
+Table 15: Knowing that execution is lock-step and roughly what a rotation costs recovers almost all of KGR’s gain. Mean 
+
+∆T (s) over the 1,138 decisions that every method solved, scored with Gazebo and hardware times. Diff.: difference to the local repair policy in the Gazebo scoring (s), with a sign-flip test over the 10 maps. Equal-speed fleet Mixed fleet Equal-speed fleet Mixed fleet 050  
+
+> Added team time  ΔT (s)
+> Single Shared
+> Local repair policy KGR Whole-team replan Median
+
+Figure 13: KGR’s gain is largest in Shared, where a box blocks two robots. Added team time ∆T per setting, fleet, and method. One dot per map, thin lines pair the local repair policy with KGR on the same map, and bars mark medians. team time minus a lower bound in which each blocked robot takes its own fastest route, ignoring collisions. Where the local repair policy and KGR with and without knowledge all find a repair, KGR removes 34% to 81% of the avoidable delay, depending on K and team size. 
+
+Statistical tests in Gazebo. The tests of Section 5 average each paired difference per map and apply an exact sign-flip test over the maps. Holm’s correction covers six comparisons for Single and Shared (Single, Shared, and both together, each against two baselines), and the two comparisons with the baselines within Random and within each K = 3 to 
+
+6. Table 16 repeats the comparisons of Single and Shared with the case as the unit, with Holm’s correction over its ten comparisons. Its p-values are smaller than the map-level ones. For KGR against the local repair policy in Shared, 
+
+p < 0.001 per case and p = 0.029 per map. The confidence intervals are bootstrap intervals over maps, so an interval can exclude zero while the exact test does not reject: in Random, KGR against the local repair policy has the interval [ −11.3, 
+
+−1.3] s and p = 0.059. Figure 13 shows the added team time per map. 
+
+Rotations and plan changes. Figure 14 shows the time steps of the repaired plan in which some robot rotates and Single Shared 0.0 2.5 5.0 7.5 10.0     
+
+> Steps with a rotation after the repair
+> Single Shared 024
+> Robots given a new plan
+> Local repair policy KGR Whole-team replan 95% CI
+
+Figure 14: Why KGR is faster, and what it changes. Left: time steps of the repaired plan in which at least one robot rotates. Under lock-step execution, each such time step holds the whole team for the slowest rotation. Right: robots given a new plan. Means with bootstrap 95% intervals. the robots given a new plan. In Shared, KGR’s repaired plans contain 8.0 such time steps, against 9.9 for the local repair policy. 
+
+KGR without knowledge. KGR without knowledge gen-erates KGR’s candidates with an empty knowledge pack, so it plans with nominal, identical robot times and without clearance. On the mixed fleet in Single and Shared, its mean difference in ∆T to the local repair policy is −0.5 s, and that of KGR to it is −7.1 s ( p = 0.015; Table 17). 
+
+Why KGR needs clearance knowledge. Table 18 lists runs of KGR with fewer clearance rules. Without clearance knowledge, KGR’s shorter schedules let robots pass side by side in neighboring cells, and 2 of 12 runs had a contact. Soft clearance alone still allowed such passes. The close-pass check, rule (3), removed them, but CBS could still return a following conflict until it was forbidden there too. In one run, the decision arrived after the team had passed the com-mit step, and the repair node now recomputes the decision in that case. 
+
+Distractor boxes. A distractor box lies on a cell that no robot plans to enter. We place one on each of five repair maps with the equal-speed fleet (Table 19). The local repair policy and the whole-team replan make no repair. KGR re-routes four robots in three runs by its clearance knowledge, and its team time differs from that of the local repair policy by at most 0.5 s per run. 
+
+Decision time. Figure 15 shows the time per repair decision in Single and Shared, where each run makes one decision. For KGR and the whole-team replan, a decision includes loading the engine and passing it the team’s plan, a fixed cost of about 26 ms. In 8 KGR cases, CBS adds tens of milliseconds under a node and time limit. The median decision takes 37.4 ms for KGR and 1.7 ms for the local repair policy. In Random, a run loads the engine once for several decisions, and the median KGR decision takes 1.0 ms. The slowest decision, 89 ms, is below 1% of a time step (about 10.5 s). 
+
+Random. Table 20 and Figure 16 give the full results of Random. Cost columns are means over the 18 cases that every Subset (cases) Baseline ∆T (s) 95% CI Faster/slower p p (Holm) Single and Shared (40) Local repair policy −8.2 [-12.0, -4.7] 26/6 <0.001 <0.001 Single and Shared (40) Whole-team replan −4.2 [-8.8, +0.3] 25/13 0.076 0.383 Shared (20) Local repair policy −13 .9 [-19.5, -8.7] 17/1 <0.001 <0.001 Shared (20) Whole-team replan −12 .6 [-17.1, -8.6] 18/1 <0.001 <0.001 Single (20) Local repair policy −2.4 [-5.6, +0.8] 9/5 0.184 0.738 Single (20) Whole-team replan +4 .1 [-2.3, +9.9] 7/12 0.208 0.738 Equal-speed fleet (20) Local repair policy −8.7 [-13.8, -4.0] 12/2 0.002 0.014 Equal-speed fleet (20) Whole-team replan −4.4 [-10.7, +2.0] 12/7 0.206 0.738 Mixed fleet (20) Local repair policy −7.6 [-13.2, -2.7] 14/4 0.010 0.058 Mixed fleet (20) Whole-team replan −4.1 [-10.4, +2.0] 13/6 0.232 0.738 
+
+Table 16: KGR against each baseline in Single and Shared, with the case as the unit. ∆T : mean paired difference in added team time (negative: KGR faster). Faster/slower: cases in which KGR is faster or slower by more than 0.5 s. p: two-sided sign-flip test over the cases, without and with Holm’s correction. 
+
+Comparison n ∆T (s) 95% CI p
+
+KGR without knowledge −
+
+local repair policy 20 −0.5 [-2.1, +0.4] 0.775 KGR − KGR without knowl-edge 20 −7.1 [-12.7, -2.0] 0.015 Unsafe runs, KGR without knowledge 20 0 – –
+
+Table 17: Ablation of knowledge on the mixed fleet in Single and Shared. ∆T : mean paired difference in added team time. Unsafe runs: runs with a contact or a robot not at its goal. 
+
+Clearance rules Runs Contact Off goal Min. (m) No clearance knowledge 12 2 1 0.34 Soft clearance only 1 1 1 0.34 + close-pass check 2 1 1 0.34 + no following conflict in CBS 1 1 1 0.34 + late-decision check (re-ported) 40 0 0 0.38 
+
+Table 18: Gazebo runs of KGR with growing clearance rules. Each row adds one rule, and the last row is the reported KGR. Off goal: runs with a robot off its goal. Min.: closest center distance of two robots. method solved. The whole-team replan stopped the team on both fleets of one map, where its prioritized planner found no joint plan from the robots’ current positions. 
+
+Method Runs Any replan Clearance Goals Local repair policy 5 0 0 40/40 KGR 5 3 4 40/40 Whole-team replan 5 0 0 40/40 
+
+Table 19: Distractor boxes: runs with any robot replanned, robots re-routed for clearance, and robots at their goals. 10 0 10 1 10 2
+
+> Decision time per repair (ms, log scale)
+> Local repair policy KGR Whole-team replan
+> Median
+
+Figure 15: Decision time per repair in Single and Shared, one dot per case. Bars mark medians. Method Success SoC (s) Team (s) Re-routed Mods ms (med.) ms (p90) Expanded Knowledge Local repair policy 20/20 763 155.4 1.9 2.2 0.5 1 12 0.0 KGR 20/20 750 149.4 2.1 3.1 1.0 27 98 9.7 Whole-team replan 18/20 883 168.2 5.6 2.2 0.7 27 110 0.0 KGR without knowledge 20/20 762 155.4 1.9 2.2 0.6 30 13 0.0 KGR without clearance 20/20 757 151.4 1.9 2.1 1.2 27 66 9.0 
+
+Table 20: Repair in Random, per method. Success: cases with every robot at its goal and no contact. SoC, Team: executed sum of costs and team completion time. Re-routed: robots whose plan changed, per run. Mods: decisions that changed a plan, per run. ms: planning time per decision (median, 90th percentile). Expanded: median search nodes per decision. Knowledge: graph entries cited per decision. −200 0Local repair policy Whole-team replan     
+
+> Baseline Executed sum of costs
+> −40 −20 0
+> Team completion time Paired difference, KGR minus baseline (s)
+> Equal-speed fleet Mixed fleet Mean and 95% CI
+
+Figure 16: In Random, KGR adds less team time than the whole-team replan ( p = 0.008) and on average 6.0 s less than the local repair policy ( p = 0.059, not significant). Paired difference per case (dots, colored by fleet), with the mean and its bootstrap 95% interval, on the 18 cases that every method solved. 
+
+A.8 Language Models as Diagnosers 
+
+A language model can diagnose faults from its general knowl-edge, without fitted thresholds, but it must first read the data of a run. This appendix compares two inputs for the same runs, the raw logs and the facts of the execution graph. We first compare their size, then explain why size matters for a language model, and finally report the faults that three models find from each input. 
+
+Runs and task. We use the 64 held-out runs of the fault study and eight further fault-free runs on the same maps, 72 runs in total, of which twelve are fault-free and the others contain 60 injected faults. Every prompt describes the robots and the lock-step controller, lists the twelve fault types with a one-line meaning each, and asks for the injected faults of the run, not their consequences, as JSON with robot, fault type, and onset time step. Runs are renamed to opaque identifiers, and no file that records an injected fault is given. Answers are scored like the rules (Section 6): a fault counts as detected if a diagnosis names its robot, and as typed if the diagnosis also names its type. 
+
+Inputs. The raw logs of a run are the files that the source readers read: each robot’s step log, the 20 Hz trace of com-mands, odometry, and external poses, the barrier messages, the process and contact events, and the odometry receipt times. The graph facts are the facts of the plan, observed, and derived layers of the run’s execution graph that bear on diagnosis, each with its epistemic status and rule, and with-out any diagnosis: signals per robot and time step (such as command delay and pose age), step intervals, end-pose de-viations, barrier arrivals, process and contact events, start offsets, and wait episodes. 
+
+Size of the inputs. Table 21 compares the inputs. The raw logs of a run take a median of 1.3 MB, of which the 20 Hz trace makes up 68%, the odometry receipt times 20%, and the barrier messages 9%. At about 1.7 characters per token for numeric CSV and JSON, they would need about 0.8 million tokens, more than the context of any model we used. To give the logs in a prompt at all, we thinned the trace to 1 Hz and left out the odometry receipt times, whose content the trace keeps as the age of the last odometry message. Even then, the logs need a median of 89 thousand tokens and up to 156 thousand, more than the common context of 128 thousand tokens. The graph facts take a median of 63 KB and 21 thousand tokens, at most 36 thousand, because the rules have already reduced the 20 Hz trace to a few signals per robot and time step. The graph facts are thus a twentieth of the raw logs in size and a quarter of the thinned logs in tokens, and they state quantities, such as a command delay, that a reader of the raw logs would have to compute.          
+
+> Input per run Size Tokens Raw logs, 20 Hz 1.3 MB, 2.0 MB ≈0.8 M, – Raw logs thinned to 1 Hz 151 KB, 261 KB 89 k, 156 k Graph facts 63 KB, 109 KB 21 k, 36 k
+
+Table 21: Size of the inputs per run (median, maximum). Sizes of the raw logs and graph facts are over the 72 runs. Tokens are counted by Qwen3.5’s tokenizer in its prompts, over the 28-run subset for the thinned logs (whose size is that of the prompt) and over all runs for the graph facts; the full raw logs are estimated at 1.7 characters per token. 
+
+Why size matters. A long input affects a language model in three ways. First, it may not fit: the full raw logs fit no model’s context, and the thinned logs fit only after we raised the open-source models’ context to 256 thousand tokens. Second, the model needs time to read it. Before writing its first word, Qwen3.5 reads a thinned-log prompt in a median of 5.4 minutes and a graph-facts prompt in 0.9 minutes; Gemma 4 needs 9.0 and 1.5 minutes. A whole run, answer included, takes Qwen3.5 a median of 5.5 minutes from the logs and 1.4 from the graph facts, and Gemma 4 22.6 minutes (up to 43) and 2.4 minutes. Third, the answers suffer, as the results below show: from the logs, Gemma 4 wrote until its output limit of 12 thousand tokens without giving an answer on 5 of 28 runs, and Qwen3.5 raised an alarm on every fault-free run. A model with tools avoids the context limit by reading the files in parts, but it still pays for their length: the closed-source model processed a median of 72 thousand input tokens per run from the raw logs against 46 thousand from the graph facts, and one pass over all runs cost $6.67 against $4.66. 
+
+Models. The closed-source model is Claude Sonnet 5.5 (claude-sonnet-5-5 , December 2026). It reads the files through tools and may run Python, and its prompt includes a fault-free reference run on a development map. It diagnosed all 72 runs from each of the two inputs, twice. The open-source models are Qwen3.5 (9B parame-ters, qwen3.5:9b-q8_0 ) and Gemma 4 (12B parameters, 
+
+gemma4:12b-it-q8_0 ), quantized to 8 bits and run un-der Ollama on an Apple-silicon Mac with 48 GB of memory, with reasoning off, a context of 256 thousand tokens, and at most 12 thousand output tokens. They receive the data of one run in their prompt, with no tools and no reference run, so that the answer depends only on reading the data. Because a logs prompt takes up to 43 minutes, they diagnosed a sub-set of 28 held-out runs once from each input: two runs of each fault type, one per map at the middle magnitude, and 4 fault-free runs, with 26 injected faults in total. 
+
+Results. On all 72 runs (Table 22), Claude Sonnet 5.5 de-tects on average 51 faults from the raw logs and 57.5 from the graph facts ( p = 0.004, paired over runs), with no alarm on a fault-free run. Its type accuracy does not differ significantly between the inputs, and the rules type more faults correctly than the model with any input (56 of 60). On the subset (Table 23), the graph facts help all three models. Claude Sonnet 5.5 detects 21 faults from the raw logs and 25 from the graph facts ( p = 0.035). Gemma 4 gains the most: it detects 8 and 19 faults ( p = 0.018), types 5 and 16 correctly ( p = 0.011), and reports 20 and 9 diagnoses that match no injected fault ( p = 0.006). Qwen3.5 detects 11 and 16 faults and types 5 and 11 correctly, differences that are not significant on 28 runs ( p = 0.27 and 0.24). From the raw logs, however, it raises an alarm on all 4 fault-free runs and reports 38 diagnoses that match no injected fault; from the graph facts, it raises no alarm and reports 17 such diagnoses (p = 0.002). Without tools, neither open-source model can compute a command delay or the age of a pose from the raw logs, whereas the graph facts state these quantities. On all 72 runs, Qwen3.5 detects 40 of 60 faults from the graph facts and types 25 correctly, with an alarm on 5 of the 12 fault-free runs, well below the closed-source model and the rules. In short, the graph facts are much smaller than the raw logs, fit every model’s context, take a fraction of the time to read, and lead all three models to find more faults and to report fewer faults that are not there. Input of the language model Samples Detected Type Onset Clean Sub. Other Cost ($) raw logs 2 51 (47–55) 48.5 (44–53) 38.5/38.5 0/12 3.5/8 15.5 (15–16) 6.67 graph facts 2 57.5 (57–58) 51.5 (51–52) 41.5/41.5 0/12 6/8 20 (19–21) 4.66 
+
+Table 22: Claude Sonnet 5.5 with tools on all 72 runs: it detects more faults from the facts of the execution graph than from the raw logs. Columns: faults (of 60) detected on the right robot and typed correctly, onsets within one time step, fault-free runs with an alarm, faults below their threshold that were reported, diagnoses that match no injected fault, and the cost of one pass over all runs. Means over two samples, with the range where they differ. 
+
+Model and input Detected Type Onset Alarms Other Claude Sonnet 5.5, closed source, with tools raw logs 21 20 16/16 0/4 9graph facts 25 23 19/19 0/4 10.5 Qwen3.5 9B, open source, data in the prompt raw logs 11 5 1/3 4/4 38 graph facts 16 11 9/9 0/4 17 Gemma 4 12B, open source, data in the prompt raw logs 8 5 3/3 2/4 20 graph facts 19 16 13/13 1/4 9
+
+Table 23: All three models detect more faults from the graph facts than from the raw logs on the same 28 runs. Columns: faults (of 26) detected on the right robot and typed correctly, onsets within one time step, fault-free runs (of 4) with an alarm, and diagnoses that match no injected fault. Claude Sonnet 5.5 reads the files through tools (mean of two sam-ples); the open-source models receive them in their prompt (one sample). 
+
+A.9 Computing Environment 
+
+Table 24 lists the hardware, software, and limits of every experiment in one place. All Gazebo runs use the same con-tainer image (Ubuntu 22.04, ROS 2 Humble, Gazebo Har-monic) and the same compiled KGR library, so a run behaves the same on both computers. 
+
+Language-model prompt. The closed-source model re-ceived the task below, followed by a description of the files of one input and of a fault-free reference run on a develop-ment map. The open-source models received the same task without the sentences on the reference run and on running Python, followed by the data of one run. 
+
+You are a robotics engineer diagnosing one execution of a multi-robot plan in a physics simulator (Gazebo) .Setting. Six differential-drive robots (r1-r6) executed a multi-agent path-finding plan on an 8x8 grid with 0.45 m cells under a lockstep controller. At every plan step, each robot first rotates in place to the heading of its next move; all robots then wait at a barrier until every robot has rotated; then each robot translates one cell (or waits in place); and all robots wait at a second barrier. A robot passes a barrier once it has received every other robot’s barrier message; it re-publishes its own message every 0.5 s until the barrier is released. Each robot’s executor process starts at the beginning , and all robots wait at a start barrier. Each robot uses wheel odometry for its own pose; an external tracker also records every robot’s true pose in the world frame. Plan steps are numbered from 1. Task. In this run, zero, one, or two faults may have been injected, each on one robot and from one plan step on (or for the whole run). The possible fault types are: - SensorLatency: the robot’s odometry messages arrive late (it acts on a stale pose). - SensorDataTimeout: the robot’s odometry stops arriving for a while (dropout). - SensorRateDegradation: the robot’s odometry is published at a much lower rate. - SensorNoise: the robot’s odometry pose is noisy. - ActuationDelay: the robot’s velocity commands take effect late. - Stall: the robot does not move for a while although it is commanded to. - WheelSlip: the robot’s wheels slip, so its odometry reports more motion than it made. - LateStart: the robot’s executor process started late. - StartupStateError: the robot started away from its start cell or heading. - BarrierMessageLoss: some of the robot’s barrier messages were lost. - BarrierMessageDelay: the robot’s barrier messages were delivered late. - ExecutorCrash: the robot’s executor process exited during the plan. A fault can have consequences on the same robot or on other robots (for example a collision, a stall after a collision, or every robot waiting at a barrier). Report only the injected faults themselves (root causes), not their consequences. Report a fault only if the data clearly show it; a fault-free run must give an empty list. A fault-free reference run on another map is provided so that you can see normal values. Data. <description of the data files> Work only inside the current folder. You may run Python (python3 with the standard library and numpy) to analyse the files. Be efficient. End your answer with one line of JSON and nothing after it: {"diagnoses": [{"robot": "r4", "type": "Stall", "step ": 5}]} where "type" is one of the fault types above and " step" is the first plan step at which the fault shows Experiment Hardware Software and limits Hardware runs (59) Five TurtleBot4 robots on 6 × 6 lab maps; one co-ordinator computer runs an executor for each robot Ubuntu 22.04, ROS 2 Humble, lock-step controller Gazebo: Single, Shared, Random, ablation, obstacle-free, and distractor runs; fault study MacBook Pro (Apple M1 Pro, 8 cores, 16 GB), one Docker container with 4 CPUs and 4 GB, one run at a time Ubuntu 22.04, ROS 2 Humble, Gazebo Harmonic (gz-sim 8); simulation in real time Gazebo: K = 3 to 6 (304 runs) Mac mini (Apple silicon, 14 cores, 48 GB), Docker with 12 CPUs and 24 GB, three runs at a time Same image; added team time against this machine’s own 20 obstacle-free runs, which match the MacBook within 2.6 s; six reproduced Shared runs match within 0.4 s Repair decisions (KGR, lo-cal repair policy, whole-team replan) As the Gazebo run that calls them Compiled C++ library called by the repair node; deci-sion times as reported in Section 5 Planning-only analyses MacBook Pro Same library, scored by Eq. (1); no time limit per decision Graph building and valida-tion MacBook Pro Python 3.9, rdflib 7.6.0, pySHACL 0.40.2, owlready2 0.51 with HermiT (Java 19), ROBOT 1.9.8 Language model, closed source Anthropic API through Claude Code, tools Bash (python3 only), Read, Glob, and Grep 
+
+claude-sonnet-5-5 , default sampling, two sam-ples per run; queried on 11 December 2026 Language models, open source Mac mini (48 GB) Ollama 0.40.22; qwen3.5:9b-q8_0 and 
+
+gemma4:12b-it-q8_0 ; temperature 0.6, context 256 thousand tokens, at most 12 thousand output tokens, reasoning off, one sample per run; queried on 12 to 14 December 2026 
+
+Table 24: Hardware, software, and limits of every experiment.
