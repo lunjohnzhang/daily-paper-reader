@@ -48,7 +48,7 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-24</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-25</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
     <strong class="dpr-home-dashboard-count">共 3 篇</strong>
@@ -58,7 +58,7 @@
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-24 23:49:27 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-25 23:51:59 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日速读 3 篇、精读 0 篇，三篇均为 7.0 分，主题聚焦多智能体与多机器人系统的执行、协同与任务分配。最值得看的是 maPO-Exec 用执行本体论提升多智能体计划执行与故障诊断效率，以及 Align to Cooperate 探讨 AI-RAN 支撑下多机器人空间对齐的协同机制。普通读者可优先挑一篇精读，重点看它如何把“本体/对齐”这类结构化方法落到实际任务分配与容错场景中。</p>
+<p>今日速读3篇论文，覆盖机器人控制、LLM与车辆路径优化、多智能体协作导航，均为6.0分且暂无精读。最值得关注的是CLEAR将场景变化与动作轨迹结合用于机器人控制，以及LLM与车辆路径求解器协同进化这两个方向。普通读者可先浏览这三篇速读摘要，待出现更高分或精读论文后再深入。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -94,7 +94,7 @@
     <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="maPO-Exec: An Execution Ontology for Efficient Multi-Agent Plan Execution and Fault Diagnosis">maPO-Exec: An Execution Ontology for Efficient Multi-Agent Plan Execution and Fault Diagnosis</span></li><li><span class="dpr-home-dashboard-paper-title" title="Align to Cooperate: AI-RAN Coordination for Multi-Robot Spatial Alignment">Align to Cooperate: AI-RAN Coordination for Multi-Robot Spatial Alignment</span></li><li><span class="dpr-home-dashboard-paper-title" title="Gaussian Belief Propagation-based Task Allocation (GBPTA)">Gaussian Belief Propagation-based Task Allocation (GBPTA)</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="CLEAR: Combining Scene Changes and Action Trajectories for Robot Control">CLEAR: Combining Scene Changes and Action Trajectories for Robot Control</span></li><li><span class="dpr-home-dashboard-paper-title" title="Co-Evolving Large Language Model with Vehicle Routing Solver: An LLM-Evolved Hybrid Genetic Search">Co-Evolving Large Language Model with Vehicle Routing Solver: An LLM-Evolved Hybrid Genetic Search</span></li><li><span class="dpr-home-dashboard-paper-title" title="MAC-Nav: Multi-Agent Collaborative Navigation via Text-Based Reasoning Trace Sharing">MAC-Nav: Multi-Agent Collaborative Navigation via Text-Based Reasoning Trace Sharing</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
 </section>

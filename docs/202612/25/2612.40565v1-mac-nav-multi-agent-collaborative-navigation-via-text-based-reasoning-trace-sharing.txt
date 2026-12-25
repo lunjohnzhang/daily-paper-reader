@@ -1,0 +1,370 @@
+Title: MAC-Nav: Multi-Agent Collaborative Navigation via Text-Based Reasoning Trace Sharing
+
+URL Source: https://arxiv.org/pdf/2612.40565v1
+
+Published Time: Fri, 25 Dec 2026 02:32:02 GMT
+
+Number of Pages: 8
+
+Markdown Content:
+# MAC-Nav: Multi-Agent Collaborative Navigation via Text-Based Reasoning Trace Sharing 
+
+Li Wang 
+
+Northeastern University Boston, MA, USA wang.li4@northeastern.edu 
+
+Yi Gao 
+
+Northeastern University Boston, MA, USA gao.y9@northeastern.edu 
+
+Yasin Yazıcıo˘ glu 
+
+Northeastern University Boston, MA, USA y.yazicioglu@northeastern.edu 
+
+Abstract —Embodied navigation requires autonomous agents to perceive, reason, and act within unseen 3D environments, yet ex-isting approaches either rely on pre-built maps without semantic understanding or operate as single-agent VLM systems with no mechanism for inter-agent collaboration. We present MAC-Nav, a training-free multi-agent collaborative navigation framework that repurposes Chain-of-Thought (CoT) reasoning traces as an inter-agent communication channel, consisting of a negation-aware CoT Parser that extracts structured five-field messages (location, explored areas, observed objects, target status, and nav-igational intent) and a Coordinator that periodically injects these messages into the partner agent’s prompt — requiring no model retraining, shared maps, or centralized planning. Evaluation on 13 HM3D indoor scenes using Qwen2-VL-2B-Instruct with Habitat-Sim shows that adding a second agent improves success rate from 73.3% to 90.0% and reduces exploration overlap by 38.3%, though at the cost of lower path efficiency (SPL drops from 0.733 to 0.282) and increased steps to success (33.8 vs 19.0 for independent agents) due to communication overhead, with ablation studies identifying sync frequency N =5 as optimal and demonstrating that concise messages consistently outperform verbose ones. Our findings reveal that lightweight, structured communication protocols are preferable for VLM-based multi-agent coordination, as excessive communication frequency and message verbosity both degrade navigation performance. 
+
+## 1. Introduction 
+
+Embodied navigation is a fundamental problem in robotics and artificial intelligence, where an autonomous agent is used to perceive its surroundings through onboard sensors and execute physical actions to reach a specified goal within a previously unseen environment. This field has progressed rapidly from classical map-and-plan approaches to modern end-to-end learning systems, with recent advances in vision-language models (VLMs) enabling agents to follow natural language instructions and reason about complex indoor scenes in a zero-shot manner. 
+
+Background and motivation. Map-and-plan approaches offer reliable geometric reasoning and provable completeness, but depend on pre-built maps or expensive SLAM pipelines and lack the semantic understanding needed to interpret open-ended goals such as “find the sofa.” Vision-language model (VLM) based approaches overcome this limitation by lever-aging large-scale pretraining to perform zero-shot semantic reasoning over raw images, yet they operate as single-agent systems with no mechanism for sharing their internal reason-ing with other agents(Fig. 1). However, real-world applications 
+
+Fig. 1. Traditional map-and-plan navigation pipeline. The agent perceives the environment through sensors, builds a map via SLAM, plans a path, and executes motion control. This approach requires pre-built maps and lacks semantic understanding. 
+
+such as warehouse logistics, search-and-rescue, and domestic service frequently require multiple robots operating in the same environment. We investigate whether two agents can find targets faster by sharing reasoning information extracted from their own chain-of-thought traces. We observe that CoT reasoning traces already encode rich spatial and semantic information (e.g., room identities, observed objects, and nav-igational intent), yet this information is discarded after each agent’s decision, representing an untapped channel for inter-agent coordination. We investigate whether two agents can find targets faster by sharing reasoning information extracted from their own chain-of-thought traces. Our approach, MAC-Nav, parses CoT reasoning traces into structured messages and injects them into the partner agent’s prompt as a [Partner Info] block, enabling collabora-tion with no model retraining. We evaluate MAC-Nav on 13 HM3D indoor scenes using Qwen2-VL-2B-Instruct with Habitat-Sim, comparing three conditions: single-agent, dual-independent, and dual-collaborative. Performance is measured across four metrics: Success Rate (SR), Success weighted by Path Length (SPL), Steps to Success (STS), and Exploration Overlap (EO). We further conduct ablation studies on sync frequency and message richness to understand the sensitivity of the communication protocol. Our experiments reveal four key findings. First, adding a second agent improves SR from 73.3% to 90.0%, demon-strating the benefit of parallel exploration. Second, CoT-arXiv:2612.40565v1 [cs.AI] 24 Dec 2026 based communication reduces exploration overlap by 38.3%, confirming that shared reasoning traces enable effective spatial coordination. Third, sync frequency N =5 achieves the optimal trade-off, with both more frequent ( N =3 ) and less frequent (N =10 ) communication degrading performance. Fourth, con-cise messages outperform verbose ones, with rich messages hurting SR by 26.7 percentage points, suggesting that infor-mation overload interferes with the VLM’s primary navigation reasoning. 
+
+Contributions. Our main contributions are:  
+
+> •
+
+CoT reasoning traces repurposed as a natural language inter-agent communication channel requiring no model modification.  
+
+> •
+
+A 5-field structured message format ( AgentMessage )parsed from free-form reasoning traces using negation-aware keyword extraction.  
+
+> •
+
+Prompt injection mechanism for sharing partner informa-tion at configurable sync intervals.  
+
+> •
+
+Complete experimental evaluation with three conditions, four metrics, and two ablation studies across 13 indoor scenes. The remainder of this report is organized as follows. Sec-tion 2 provides background on embodied navigation, vision-language models, chain-of-thought reasoning, and multi-agent communication. Section 3 describes our methodology, includ-ing the system overview and algorithm. Section 4 presents the design of MAC-Nav, detailing the communication protocol and target detection mechanism. Section 5 reports experimental evaluations, including the main experiment and two ablation studies. Section 6 discusses related work and limitations. Sec-tion 7 concludes the report, and Section 8 outlines directions for future work. 
+
+## 2. Background and Motivations 
+
+2.1. Embodied Navigation 
+
+In embodied navigation, an agent is placed in an unseen 3D environment and is supposed to find a specified target object using only its own egocentric (first-person) visual observations [1]. At each timestep, the agent sees an RGB image from its camera and chooses one of several discrete actions: MOVE_FORWARD , TURN_LEFT , TURN_RIGHT , or 
+
+STOP . The two most common evaluation metrics are Success Rate (SR), which measures how often the agent finds the target, and Success weighted by Path Length (SPL), which also penalizes inefficient paths [1]. For our experiments, we use Habitat-Sim [2], a fast open-source 3D simulator, together with scenes from the HM3D dataset [3], which provides over 1000 photorealistic indoor scans. 
+
+2.2. Vision-Language Models for Navigation 
+
+Vision-Language Models (VLMs) are neural networks that can process both images and text together. Qwen2-VL-2B-Instruct [4] is a 2-billion parameter VLM from Alibaba’s Qwen2-VL family. It uses a Vision Transformer (ViT) as its visual encoder and the Qwen2 language model as its text backbone, connected through a Naive Dynamic Resolution mechanism that handles images of any resolution. For our purposes, the key advantage of Qwen2-VL is that it can be used without any task-specific training: we simply feed it an egocentric RGB image along with a text instruction like “Find the sofa,” and it generates a reasoning trace describing what it sees and what action to take. Since our main contribution is the communication protocol rather than the navigation model itself, this zero-shot capability lets us focus on the inter-agent communication design. 
+
+2.3. Chain-of-Thought Reasoning 
+
+Chain-of-Thought (CoT) reasoning is a prompting technique where a language model is encouraged to produce step-by-step intermediate reasoning before giving a final answer. In navigation settings, a CoT trace might look like: “I see a hallway with a door on the left. The kitchen is likely through that door. I will turn left to explore.” This kind of trace captures several types of useful information: what room the agent thinks it is in, what objects it can see, and what it plans to do next. Several recent papers have shown that CoT improves navigation performance. Nav-R1 [5] trains CoT-augmented policies using reinforcement learning, ECoT [6] distills CoT reasoning from large LLMs into smaller navigation agents, and NavCoT [7] learns to produce disentangled reasoning chains for vision-and-language navigation. However, in all of these works, the CoT traces are only used within a single agent and are never shared with other agents. 
+
+2.4. Multi-Agent Communication 
+
+When multiple agents operate in the same environment, they need some way to coordinate so they do not waste time searching the same areas. Classical approaches like frontier-based exploration [8] divide the environment into unexplored regions and assign each robot to a different frontier, but these methods rely on geometric maps and lack any semantic under-standing of the scene. Learned communication methods such as CommNet [9], TarMAC [10], and IC3Net [11] let agents send each other learned vector messages during training, but these messages are not human-readable, require all agents to be trained jointly, and do not transfer to new tasks. More recently, systems like Co-NavGPT [12] and CoELA [13] use large language models for multi-robot coordination, but they depend on shared semantic maps or centralized planning, which adds significant engineering complexity. 
+
+2.5. Motivation 
+
+Looking at the landscape above, we noticed an opportunity that had not been explored. CoT reasoning traces already contain rich spatial and semantic information, including the agent’s current room, what objects it has seen, which areas it has explored, and where it intends to go next. All of this information would be useful to a partner agent trying to coordinate its search, yet in existing systems it is simply discarded after each decision step. Our idea is straightforward: if we parse the CoT trace into a structured message and inject TABLE I OSTEP CPU-I NTRO Q8 R ESULTS : W ORKLOAD -L 3:50,3:50                      
+
+> Seed -I IO_RUN_IMMEDIATE -I IO_RUN_LATER -S SWITCH_ON_IO -S SWITCH_ON_END
+> 115 ticks, 53.33% CPU 15 ticks, 53.33% CPU 15 ticks, 53.33% CPU 18 ticks, 44.44% CPU 216 ticks, 62.50% CPU 16 ticks, 62.50% CPU 16 ticks, 62.50% CPU 30 ticks, 33.33% CPU
+> 317 ticks, 52.94% CPU 18 ticks, 50.00% CPU 18 ticks, 50.00% CPU 24 ticks, 37.50% CPU
+> Fig. 2. Qwen2-VL-2B workflow. Image inputs are encoded by a ViT with 2D-RoPE, compressed by an MLP Merger, and interleaved with text tokens via M-RoPE before the Qwen2 LM Decoder generates text output [4].
+
+it into the partner agent’s prompt, the two agents should be able to coordinate without needing shared maps, joint training, or any model modifications. This leads to our central question: 
+
+Can CoT reasoning traces serve as an effective inter-agent communication channel for collaborative navigation, without any model retraining? 
+
+## 3. Methodology 
+
+3.1. Environment and Simulation Setup 
+
+Experiments are conducted using Habitat-Sim 0.3.3 [2] built from source with CUDA 12.6 on a cluster equipped with NVIDIA RTX A6000 GPUs (48GB). We use 13 HM3D scenes [3] from the example (3 scenes) and minival (10 scenes) splits, with 5 scenes containing full semantic annotations. Target objects include sofa, bed, toilet, chair, table, TV, desk, and couch. A single Habitat-Sim instance is shared between dual agents via state swapping to avoid OpenGL context conflicts, where the simulator alternates between each agent’s position and orientation at every timestep. 
+
+3.2. VLM Integration 
+
+Qwen2-VL-2B-Instruct is loaded in half-precision (FP16) and serves as the navigation backbone for both agents. As shown in Fig. 2, the model processes image inputs through a Vision Transformer (ViT) encoder with 2D-RoPE positional encoding, compresses visual patches via an MLP Merger into vision tokens, and interleaves them with text tokens using Multimodal RoPE (M-RoPE) before feeding into the Qwen2 language model decoder for autoregressive generation. ←
+
+NEW SENTENCE At each step, the prompt is constructed by concatenating three components in order: (1) the [Partner Update] block (if available), (2) the navigation instruction (e.g., “Find the sofa.”), and (3) the current egocentric RGB image. The VLM processes this multimodal prompt and gener-ates a free-form text response containing both a CoT reasoning trace and a discrete action keyword. VLM inference averages 1.4 seconds per step. 
+
+3.3. Implementation Details 
+
+Each episode runs for up to 200 steps with 30 episodes per condition using seed 42 for reproducibility. Agents start at ran-domized navigable positions within the scene, with a minimum separation of 2m for dual-agent conditions to ensure distinct starting perspectives. The experiment runner manages three conditions( i.e. single-agent, dual-independent, and dual-collaborative ) under identical scene assignments and target objects to ensure fair comparison. Two ablation studies further vary the sync frequency ( N ∈ { 3, 5, 10 , ∞} ) and message richness (minimal, standard, rich) under C3 to isolate the effect of each communication parameter on navigation performance. 
+
+## 4. Design of MAC-Nav 
+
+4.1. System Overview 
+
+MAC-Nav operates as a closed-loop pipeline with four components (Fig. 3, ): (1) Habitat-Sim for 3D environment rendering, (2) Qwen2-VL-2B-Instruct for visual reasoning and action selection, (3) a CoT-based communication layer for inter-agent message exchange, and (4) an integrated experi-ment runner.    
+
+> Fig. 3. System overview of the multi-agent collaborative navigation frame-work. Both agents independently perform VLM inference on egocentric RGB observations. At every Nsteps, CoT traces are parsed into structured AgentMessages and exchanged via a bidirectional communication channel.
+
+At each timestep, Habitat-Sim renders an RGB observation for each agent, which is passed to Qwen2-VL along with the navigation instruction and any available partner information. Fig. 4. Communication protocol example. Agent A’s CoT trace is parsed into a structured AgentMessage, formatted as a [Partner Update] block, and injected into Agent B’s prompt for the next step. 
+
+Algorithm 1 Multi-Agent Collaborative Navigation via CoT Trace Sharing 
+
+Require: Agents A, B; target object g; sync interval N ; max steps 
+
+T ; trace window K
+
+Ensure: Either agent locates g or T steps are exhausted  
+
+> 1:
+
+Init partner_info A ← ∅ , partner_info B ← ∅  
+
+> 2:
+
+Init cot_history A ← [ ] , cot_history B ← [ ]  
+
+> 3:
+
+for t = 1 to T do  
+
+> 4:
+
+for each agent i ∈ { A, B } in parallel do  
+
+> 5:
+
+Receive RGB observation oti from Habitat-Sim  
+
+> 6:
+
+prompt i ← [partner_info i] + instr (g) + oti 
+
+> 7:
+
+(cot ti , a ti ) ← Qwen2-VL (prompt i) 
+
+> 8:
+
+Execute ati ; append cot ti to cot_history i 
+
+> 9:
+
+end for  
+
+> 10:
+
+if t mod N = 0 then ▷ Sync point  
+
+> 11:
+
+for each agent i ∈ { A, B } do  
+
+> 12:
+
+msg i ← ParseCoT (cot_history i[−K :])  
+
+> 13:
+
+end for  
+
+> 14:
+
+partner_info A ← Format (msg B ) 
+
+> 15:
+
+partner_info B ← Format (msg A) 
+
+> 16:
+
+end if  
+
+> 17:
+
+if target detected with ≥ 3 confirmations then  
+
+> 18:
+
+return SUCCESS  
+
+> 19:
+
+end if  
+
+> 20:
+
+end for  
+
+> 21:
+
+return FAILURE 
+
+The VLM generates a CoT reasoning trace describing the cur-rent view, identified room, visible objects, and navigational in-tent, then outputs a discrete action: MOVE_FORWARD (0.25m), 
+
+TURN_LEFT (10 ◦), TURN_RIGHT (10 ◦), or STOP (Steps 1– 4). The CoT Parser extracts structured spatial and semantic information from each agent’s trace (Step 5). At every N
+
+steps, the Coordinator triggers a bidirectional sync: both agents’ parsed messages are swapped so that each receives its partner’s update for the next reasoning step (Steps 6–7). The episode terminates with success if either agent confirms the target object three consecutive times, or with failure if the maximum step budget T is exhausted. Algorithm 1 formalizes this pipeline. 
+
+4.2. CoT Parser 
+
+The CoT Parser extracts structured information from the VLM’s free-form reasoning trace. It operates in three stages. First, keyword extraction identifies room names (e.g., “kitchen”, “hallway”), object names (e.g., “table”, “refriger-ator”), and directional intent (e.g., “explore left”, “go through the door”) using regex-based matching with word-boundary constraints. This prevents partial matches such as “indoor” triggering “door.” Second, negation filtering detects phrases like “No sofa here” or “I don’t see a table” and correctly excludes the associated object from the observed list, while retaining objects mentioned in existence contexts (e.g., “sofa is not visible” implies the object may exist but is out of view). Third, field aggregation accumulates information across the recent trace window of K steps, building a cumulative picture of all areas explored and objects observed. 
+
+4.3. Communication Protocol 
+
+The communication protocol defines how parsed informa-tion is structured, synchronized, and injected into the partner agent’s prompt (Fig. 4). It consists of three components: message format, sync mechanism, and prompt injection. 
+
+Message format. Each AgentMessage contains five fields: 1) Location : Current room or area (e.g., “kitchen”) 2) Areas explored : All areas visited so far 3) Objects observed : Objects seen, with negation filtering 4) Target found : Whether the target has been located 5) Suggestion : Navigational intent (e.g., “explore left”) Messages are formatted at three richness levels for ablation: 
+
+minimal (location and target status only), standard (all five fields), and rich (all fields plus raw CoT excerpt). Sync mechanism. The Coordinator manages the timing and direction of message exchange. At every N steps (the sync interval), it triggers a bidirectional sync: both agents’ recent CoT histories (the last K traces) are parsed simultaneously, and each agent receives the other’s formatted message. Be-tween sync points, agents navigate independently using their most recent partner update. The sync interval N is a key hy-perparameter: too frequent ( N =3 ) overwhelms the VLM with constantly changing context, while too infrequent ( N =10 )provides stale information. We evaluate N ∈ { 3, 5, 10 , ∞} 
+
+in our ablation study (Section 5). 
+
+Prompt injection. The formatted [Partner Update] 
+
+block is placed at the beginning of the prompt, before the navigation instruction and image. This positioning ensures the VLM reads partner information first, establishing context before processing the current observation. A typical injected prompt takes the form: 
+
+[Partner Update - Step 5] - Location: kitchen - Areas: kitchen, hallway - Objects: table, fridge - Target: NOT found yet - Suggestion: explore left Find the sofa. [Image] 
+
+4.4. Target Detection 
+
+To prevent false positives from VLM hallucinations, we implement strict target detection requiring three consecutive positive CoT confirmations after a minimum of 10 navigation steps. The detector matches against high-confidence phrases (e.g., “I can see the sofa”) while filtering negation patterns (e.g., “looking for”, “need to find”, “no sofa”). This multi-confirmation approach reduces the risk of premature termina-tion caused by the VLM incorrectly claiming to see the target object. 
+
+## 5. Evaluations 
+
+We evaluate MAC-Nav through a main experiment com-paring three conditions and two ablation studies that isolate the effects of sync frequency and message richness. All experiments use 30 episodes across 13 HM3D scenes with seed 42, measuring four metrics: Success Rate (SR), Success weighted by Path Length (SPL), Steps to Success (STS), and Exploration Overlap (EO). We first describe the experimental setup, then present the main results and ablation findings. 
+
+5.1. Experimental Setup Conditions. We compare three conditions (Fig. 5):  
+
+> •
+
+C1: Single Agent — one agent navigating alone (base-line).  
+
+> •
+
+C2: Dual-Independent — two agents, no communica-tion (control).  
+
+> •
+
+C3: Dual-Collaborative — two agents with CoT-based message exchange every N =5 steps (our method).  
+
+> Fig. 5. Three experimental conditions. C3 adds bidirectional CoT trace sharing between agents.
+
+Metrics. Performance is evaluated using four complementary metrics. Success Rate (SR) measures the fraction of episodes where the target is found: SR = 1
+
+N
+
+> N
+
+∑︂ 
+
+> i=1
+
+Si (1) where Si ∈ { 0, 1} indicates success in episode i and N is the total number of episodes. Success weighted by Path Length (SPL) [1] further penalizes inefficient trajectories: SPL = 1
+
+N
+
+> N
+
+∑︂ 
+
+> i=1
+
+Si · l∗
+
+> i
+
+max( li, l ∗ 
+
+> i
+
+) (2) where li is the actual path length and l∗ 
+
+> i
+
+is the shortest-path distance. Steps to Success (STS) captures how quickly successful agents reach the target: STS = 1∑︁  
+
+> i
+
+SiN∑︂ 
+
+> i=1
+
+Si · Ti (3) where Ti is the step count in episode i; lower STS indicates faster discovery. For dual-agent conditions, Exploration Over-lap (EO) quantifies spatial redundancy using the Jaccard index over discretized grid cells: EO = |VA ∩ VB ||VA ∪ VB | (4) where VA and VB are the sets of cells visited by each agent; lower EO indicates better coordination. 
+
+Ablation studies. We conduct two ablation studies to examine the sensitivity of the collaborative condition (C3) to its key pa-rameters. Sync frequency controls how often agents exchange information: more frequent sync provides fresher partner up-dates but increases prompt overhead and may overwhelm the VLM’s reasoning capacity. Message richness controls how much detail is shared at each sync point: minimal messages contain only location and target status, while rich messages append raw CoT excerpts that may dilute the navigation instruction with excessive context. Specifically, we vary (1) sync frequency over N ∈ { 3, 5, 10 , ∞} , where ∞ denotes no sync (equivalent to C2); and (2) message richness across minimal, standard, and rich format levels. 5.2. Main Experiment 
+
+Table II and Fig. 6 present the main results across all 3 conditions. Adding a second agent improves SR from 73.3% to 90.0%, a 16.7 percentage point gain. Communication reduces exploration overlap from 6.67% (C2) to 4.12% (C3), a 38.3% relative reduction, confirming that CoT-based messages enable agents to coordinate their search and avoid covering the same areas.                       
+
+> TABLE II MAIN EXPERIMENT RESULTS (30 EPISODES , 13 SCENES ).
+> Metric C1: Single C2: Indep. C3: Collab.
+> Success Rate 0.733 0.900 0.900
+> SPL 0.733 0.294 0.282 Steps to Success 29.3 19.0 33.8 Expl. Overlap —6.67% 4.12%
+> Successful / Total 22/30 27/30 27/30
+> Fig. 6. Main experiment results across four metrics. Communication (C3) matches independent agents (C2) on success rate while reducing exploration overlap by 38.3%.
+
+C1 achieves the highest SPL (0.733) because it only counts paths from a single agent, while dual conditions distribute search across two agents with longer combined paths, yielding substantially lower SPL values (C2: 0.294, C3: 0.282). For STS, C2 is the fastest at 19.0 steps, followed by C1 at 29.3 steps, while C3 is the slowest at 33.8 steps; we attribute C3’s slower pace to the communication overhead causing the VLM to be more deliberate in its exploration when processing partner information. Notably, while C3 does not improve SR over C2 (both achieve 90.0% with 27/30 successful episodes), its primary benefit lies in reducing exploration overlap from 6.67% to 4.12%, indicating that CoT-based communication en-ables agents to search more efficiently by avoiding redundant coverage of the same areas. 
+
+5.3. Ablation Studies 
+
+1) Ablation 1: Sync Frequency 
+
+Table III and Fig. 7 show the effect of sync frequency. 
+
+N =5 achieves the best balance with 90.0% SR, 0.282 SPL, 33.8 STS, and the lowest EO at 4.12%. Too-frequent com-munication ( N =3 ) degrades SR to 56.7% with the worst SPL (0.175) and slowest STS (48.5 steps), suggesting the VLM becomes overwhelmed by constant partner updates; its EO of 5.56% also indicates poorer coordination despite more frequent exchanges. Too-infrequent communication ( N =10 )yields 63.3% SR with SPL of 0.201, STS of 38.8 steps, and EO of 6.38%, insufficient for effective coordination. N =∞
+
+(no sync) achieves 90.0% SR and the highest SPL (0.294) with the fastest STS (19.0 steps), but its EO of 6.67% is the worst across all settings, confirming that without communication agents search redundantly. This validates that communication is the differentiating factor: N =5 matches N =∞ on SR while reducing EO by 38.3%.                                
+
+> TABLE III ABLATION :SYNC FREQUENCY (C ONDITION 3ONLY ).
+> Metric N=3 N=5 N=10 N=∞
+> SR 0.567 0.900 0.633 0.900 SPL 0.175 0.282 0.201 0.294
+> STS 48.5 33.8 38.8 19.0
+> EO 5.56% 4.12% 6.38% 6.67%
+> Fig. 7. Success rate and exploration overlap as a function of sync frequency.
+> N=5 achieves the optimal trade-off between communication benefit and prompt overhead.
+
+2) Ablation 2: Message Richness 
+
+Table IV and Fig. 8 show the effect of message richness. Minimal messages achieve the highest SR (93.3%) and best SPL (0.350) with an STS of 28.0 steps and EO of 5.83%. Standard messages achieve 90.0% SR with SPL of 0.282 and STS of 33.8 steps, but yield the lowest EO (4.12%), indicating the best spatial coordination. Rich messages degrade SR to 63.3% with the lowest SPL (0.243) and highest EO (5.56%), suggesting that verbose context overwhelms the VLM’s pri-mary navigation reasoning. This indicates that VLMs perform better with concise, structured context rather than lengthy raw CoT excerpts that dilute the navigation instruction.                                
+
+> TABLE IV ABLATION :MESSAGE RICHNESS (C ONDITION 3, N=5 ).
+> Metric Minimal Standard Rich
+> SR 0.933 0.900 0.633 SPL 0.350 0.282 0.243 STS 28.0 33.8 15.6
+> EO 5.83% 4.12% 5.56%
+> Fig. 8. Effect of message richness on all four metrics. Minimal and standard messages outperform rich messages, which overwhelm the VLM with excessive context.
+
+Rich messages achieve the fastest STS (15.6 steps) but only among their fewer successful episodes (19/30), indicating that when rich communication does lead to success, it does so quickly, but it causes failure in many more episodes. 
+
+5.4. Success Rate 
+
+Fig. 9 provides a comprehensive view of success rates across all experimental conditions, including the main experiment and both ablation studies. The C1 single-agent baseline (73.3%) is shown as a dotted line, and all dual-agent configurations that exceed this line demonstrate the benefit of adding a second agent. Among all conditions, N =5 with minimal messages achieves the highest SR (93.3%), followed by N =5 with stan-dard messages and N =∞ (both 90.0%). Configurations that fall below the baseline — N =3 (56.7%) and rich messages (63.3%) — highlight cases where communication actively hurts performance due to information overload. The figure reveals a clear pattern: moderate communication ( N =5 ) with concise messages consistently outperforms both extremes of too much communication (frequent sync or verbose messages) and too little (no sync at all). 
+
+## 6. Related Work 
+
+CoT-based navigation. Recent work has demonstrated the value of chain-of-thought reasoning for single-agent naviga-    
+
+> Fig. 9. Success rate across all experimental conditions. The C1 single-agent baseline (73.3%) is shown as a dotted line. N=5 with standard or minimal messages achieves the best performance.
+
+tion. Nav-R1 [5] trains CoT-augmented navigation policies using reinforcement learning, ECoT [6] distills CoT reasoning from large LLMs into smaller navigation agents, and Nav-CoT [7] produces disentangled reasoning chains for vision-and-language navigation. All of these approaches confine CoT traces to individual agent decision-making. MAC-Nav extends this line of work by repurposing CoT traces as an inter-agent communication channel, demonstrating that reasoning traces contain sufficient spatial and semantic information for multi-agent coordination. 
+
+Multi-agent communication. Classical frontier-based explo-ration [8] coordinates multiple robots by assigning each to different unexplored regions, but relies on geometric maps without semantic reasoning. Learned communication protocols such as CommNet [9], TarMAC [10], and IC3Net [11] enable end-to-end differentiable message passing, but produce opaque latent vectors that require joint training and do not transfer across tasks. In contrast, MAC-Nav uses human-readable natural language messages that require no joint training and generalize to any VLM backbone. 
+
+LLM-based multi-agent systems. Text-based frameworks such as CAMEL [14], AutoGen [15], and ChatDev [16] coordinate agents through natural language dialogue but are designed for software and text tasks, not embodied 3D en-vironments. LLM-based embodied approaches such as Co-NavGPT [12], CoELA [13], and RoCo [17] apply language models to multi-robot coordination, but rely on shared seman-tic maps, complex architectures, or centralized planning that demand significant infrastructure beyond the navigation model itself. MAC-Nav differs by requiring no shared maps, no joint training, and no centralized planner, only the CoT traces that the VLM already produces. 
+
+## 7. Conclusions 
+
+We presented MAC-Nav, a training-free framework that enables multi-agent collaborative navigation by repurposing Chain-of-Thought reasoning traces as an inter-agent commu-nication channel. MAC-Nav parses each agent’s free-form CoT traces into structured 5-field messages and injects them into the partner’s prompt, requiring no model retraining, shared maps, or centralized planning. Experiments on 13 HM3D scenes demonstrate that dual agents improve success rate from 73.3% to 90.0%, and that CoT-based communication reduces exploration overlap by 38.3% compared to independent dual agents. These gains come with a trade-off in path efficiency (SPL decreases from 0.733 to 0.282) and steps to success (33.8 vs 19.0), reflecting the additional deliberation introduced by processing partner information. Ablation studies identify 
+
+N =5 as the optimal sync frequency and show that concise messages consistently outperform verbose ones. A central insight is that more information is not always better : excessive communication frequency and message verbosity both degrade VLM navigation performance, suggesting that lightweight, structured communication protocols are preferable for VLM-based multi-agent systems. 
+
+## 8. Future Work 
+
+Future work will address the limitations of this study and extend MAC-Nav’s capabilities. We plan to scale evaluations to the full HM3D dataset (1000 scenes) with more episodes per condition for stronger statistical conclusions, and to evaluate navigation-specialized or larger VLMs to determine whether our findings generalize beyond Qwen2-VL-2B. Ground-truth distance-based target verification would replace CoT text anal-ysis to eliminate detection noise, and true parallel simulation with separate Habitat-Sim instances would better reflect real-world multi-robot operation. We also plan to extend MAC-Nav to more than two agents, investigate adaptive sync frequency based on agent confidence, and explore transfer to outdoor environments and vision-and-language navigation tasks. 
+
+## References 
+
+[1] P. Anderson, A. Chang, D. S. Chaplot et al. , “On evaluation of embodied navigation agents,” arXiv preprint arXiv:1807.06757 , 2018. [2] M. Savva, A. Kadian, O. Maksymets et al. , “Habitat: A platform for embodied ai research,” in Proc. ICCV , 2019. [3] S. K. Ramakrishnan, A. Gokaslan, E. Wijmans et al. , “Habitat-matterport 3d dataset (HM3D): 1000 large-scale 3d environments for embodied AI,” in Proc. NeurIPS Datasets and Benchmarks , 2021. [4] P. Wang, S. Bai, S. Tan, S. Wang, Z. Fan, J. Bai, K. Chen, X. Liu, J. Wang, W. Ge et al. , “Qwen2-VL: Enhancing vision-language model’s perception of the world at any resolution,” arXiv preprint arXiv:2409.12191 , 2024. [5] Q. Liu, T. Huang, Z. Zhang, and H. Tang, “Nav-r1: Reasoning and navigation in embodied scenes,” arXiv preprint arXiv:2509.10884 , 2025. [6] Y. Mu, J. Zhang, X. Zhao, H. Wang, J. Qin, C. Yang, B. Liu, H. Zhao, S. Ren, X. Liang et al. , “Embodied CoT distillation from LLM to off-the-shelf agents,” arXiv preprint arXiv:2305.15021 , 2024. [7] B. Lin, Y. Zhu, Z. Long, X. Liang, Q. Ye, and L. Lin, “NavCoT: Boosting LLM-based vision-and-language navigation via learning disentangled reasoning,” arXiv preprint arXiv:2403.07376 , 2024. [8] W. Burgard, M. Moors, C. Stachniss, and F. Schneider, “Coordinated multi-robot exploration,” IEEE Transactions on Robotics , vol. 21, no. 3, pp. 376–386, 2005. [9] S. Sukhbaatar, A. Szlam, and R. Fergus, “Learning multiagent commu-nication with backpropagation,” in Proc. NeurIPS , 2016. [10] A. Das, T. Gervet, J. Romoff, D. Batra, D. Parikh, M. Rabbat, and J. Pineau, “TarMAC: Targeted multi-agent communication,” in Proc. ICML , 2019. [11] A. Singh, T. Jain, and S. Sukhbaatar, “IC3Net: Learning when to communicate at scale in multiagent cooperative and competitive tasks,” in Proc. ICLR , 2019. [12] B. Yu, H. Kasaei, and M. Cao, “Co-NavGPT: Multi-robot cooperative vi-sual semantic navigation using vision language models,” IEEE Robotics and Automation Letters , 2024. [13] H. Zhang, W. Du, J. Shan, Q. Zhou, Y. Du, J. B. Tenenbaum, T. Shu, and C. Gan, “Building cooperative embodied agents modularly with large language models,” in Proc. ICLR , 2024. [14] G. Li, H. A. A. K. Hammoud, H. Itani, D. Khizbullin, and B. Ghanem, “CAMEL: Communicative agents for “mind” exploration of large lan-guage model society,” arXiv preprint arXiv:2303.17760 , 2023. [15] Q. Wu, G. Bansal, J. Zhang, Y. Wu, B. Li, E. Zhu, L. Jiang, X. Zhang, S. Zhang, J. Liu et al. , “AutoGen: Enabling next-gen LLM applications via multi-agent conversation,” arXiv preprint arXiv:2308.08155 , 2023. [16] C. Qian, X. Cong, C. Yang, W. Chen, Y. Su, J. Xu, Z. Liu, and M. Sun, “ChatDev: Communicative agents for software development,” 
+
+arXiv preprint arXiv:2307.07924 , 2023. [17] Z. Mandi, S. Jain, and S. Song, “RoCo: Dialectic multi-robot collabo-ration with large language models,” arXiv preprint arXiv:2307.04738 ,2024.
