@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-25</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-26</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 2 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-25 23:51:59 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-26 23:03:56 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日速读3篇论文，覆盖机器人控制、LLM与车辆路径优化、多智能体协作导航，均为6.0分且暂无精读。最值得关注的是CLEAR将场景变化与动作轨迹结合用于机器人控制，以及LLM与车辆路径求解器协同进化这两个方向。普通读者可先浏览这三篇速读摘要，待出现更高分或精读论文后再深入。</p>
+<p>今天速读了两篇 6.0 分论文，主题分别是多模态 3D 世界生成，以及去中心化多智能体在接触密集型具身交互中的策略学习。两个方向都值得关注：前者偏生成与世界建模，后者偏多智能体协作与具身交互，适合按兴趣优先看摘要和实验结论。普通读者可先快速浏览这两篇的图示与结论，暂不必投入精读。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">3 篇</strong>
+    <strong class="dpr-home-dashboard-count">2 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="CLEAR: Combining Scene Changes and Action Trajectories for Robot Control">CLEAR: Combining Scene Changes and Action Trajectories for Robot Control</span></li><li><span class="dpr-home-dashboard-paper-title" title="Co-Evolving Large Language Model with Vehicle Routing Solver: An LLM-Evolved Hybrid Genetic Search">Co-Evolving Large Language Model with Vehicle Routing Solver: An LLM-Evolved Hybrid Genetic Search</span></li><li><span class="dpr-home-dashboard-paper-title" title="MAC-Nav: Multi-Agent Collaborative Navigation via Text-Based Reasoning Trace Sharing">MAC-Nav: Multi-Agent Collaborative Navigation via Text-Based Reasoning Trace Sharing</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Caladan: Multimodal 3D World Generation">Caladan: Multimodal 3D World Generation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Close encounters: decentralized multi-agent policy learning for contact-rich embodied interaction">Close encounters: decentralized multi-agent policy learning for contact-rich embodied interaction</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>3</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>2</strong></span></div>
 </section>
 </div>
 
