@@ -1,6 +1,10 @@
 * <a class="dpr-sidebar-root-link" href="#/">首页</a>
 * <a class="dpr-sidebar-root-link dpr-sidebar-noactive-link" href="javascript:void(0)" data-dpr-hash="#/tutorial/README">使用教程</a>
 * Daily Papers
+  * 2026-12-27 <!--dpr-date:20261227-->
+    * 速读区
+      * <a class="dpr-sidebar-item-link dpr-sidebar-item-structured" href="#/202612/27/2612.35204v1-holoagent-1-technical-report" data-sidebar-item="{&quot;title&quot;: &quot;HoloAgent-1 Technical Report&quot;, &quot;link&quot;: &quot;https://arxiv.org/abs/2612.35204v1-holoagent-1-technical-report&quot;, &quot;score&quot;: &quot;7.0&quot;, &quot;tags&quot;: [{&quot;kind&quot;: &quot;query&quot;, &quot;label&quot;: &quot;multi-robot&quot;}], &quot;evidence&quot;: &quot;主智能体在异构团队中向机器人子智能体分配子任务&quot;}">HoloAgent-1 Technical Report</a>
+      * <a class="dpr-sidebar-item-link dpr-sidebar-item-structured" href="#/202612/27/2612.40657v1-mean-field-feedback-optimization-for-leader-follower-swarms" data-sidebar-item="{&quot;title&quot;: &quot;Mean-field feedback optimization for leader-follower swarms&quot;, &quot;link&quot;: &quot;https://arxiv.org/abs/2612.40657v1-mean-field-feedback-optimization-for-leader-follower-swarms&quot;, &quot;score&quot;: &quot;6.0&quot;, &quot;tags&quot;: [{&quot;kind&quot;: &quot;query&quot;, &quot;label&quot;: &quot;multi-robot&quot;}], &quot;evidence&quot;: &quot;面向大规模领导者-跟随者多智能体集群的闭环反馈优化&quot;}">Mean-field feedback optimization for leader-follower swarms</a>
   * 2026-12-26 <!--dpr-date:20261226-->
     * 速读区
       * <a class="dpr-sidebar-item-link dpr-sidebar-item-structured" href="#/202612/26/2612.32502v1-caladan-multimodal-3d-world-generation" data-sidebar-item="{&quot;title&quot;: &quot;Caladan: Multimodal 3D World Generation&quot;, &quot;link&quot;: &quot;https://arxiv.org/abs/2612.32502v1-caladan-multimodal-3d-world-generation&quot;, &quot;score&quot;: &quot;6.0&quot;, &quot;tags&quot;: [{&quot;kind&quot;: &quot;query&quot;, &quot;label&quot;: &quot;multi-robot&quot;}], &quot;evidence&quot;: &quot;面向机器人环境表征的三维世界生成&quot;}">Caladan: Multimodal 3D World Generation</a>

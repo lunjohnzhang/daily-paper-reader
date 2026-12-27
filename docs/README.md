@@ -48,7 +48,7 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-26</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-27</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
     <strong class="dpr-home-dashboard-count">共 2 篇</strong>
@@ -58,7 +58,7 @@
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-26 23:03:56 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-27 23:22:33 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今天速读了两篇 6.0 分论文，主题分别是多模态 3D 世界生成，以及去中心化多智能体在接触密集型具身交互中的策略学习。两个方向都值得关注：前者偏生成与世界建模，后者偏多智能体协作与具身交互，适合按兴趣优先看摘要和实验结论。普通读者可先快速浏览这两篇的图示与结论，暂不必投入精读。</p>
+<p>今日速读2篇论文，未安排精读，聚焦HoloAgent-1技术报告与领袖-跟随群体均值场反馈优化。最值得关注的是《HoloAgent-1 Technical Report》（7.0/10），其次可留意《Mean-field feedback optimization for leader-follower swarms》（6.0/10）。普通读者可先看HoloAgent-1的技术报告概览，若关注群体控制再延伸阅读均值场反馈优化。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -94,7 +94,7 @@
     <strong class="dpr-home-dashboard-count">2 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Caladan: Multimodal 3D World Generation">Caladan: Multimodal 3D World Generation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Close encounters: decentralized multi-agent policy learning for contact-rich embodied interaction">Close encounters: decentralized multi-agent policy learning for contact-rich embodied interaction</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="HoloAgent-1 Technical Report">HoloAgent-1 Technical Report</span></li><li><span class="dpr-home-dashboard-paper-title" title="Mean-field feedback optimization for leader-follower swarms">Mean-field feedback optimization for leader-follower swarms</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>2</strong></span></div>
 </section>
