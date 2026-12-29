@@ -1,6 +1,9 @@
 * <a class="dpr-sidebar-root-link" href="#/">首页</a>
 * <a class="dpr-sidebar-root-link dpr-sidebar-noactive-link" href="javascript:void(0)" data-dpr-hash="#/tutorial/README">使用教程</a>
 * Daily Papers
+  * 2026-12-29 <!--dpr-date:20261229-->
+    * 速读区
+      * <a class="dpr-sidebar-item-link dpr-sidebar-item-structured" href="#/202612/29/2612.40061v1-share-first-specialize-later-temporal-parameter-sharing-in-multi-agent-reinforcement-learning" data-sidebar-item="{&quot;title&quot;: &quot;Share First, Specialize Later: Temporal Parameter Sharing in Multi-Agent Reinforcement Learning&quot;, &quot;link&quot;: &quot;https://arxiv.org/abs/2612.40061v1-share-first-specialize-later-temporal-parameter-sharing-in-multi-agent-reinforcement-learning&quot;, &quot;score&quot;: &quot;6.0&quot;, &quot;tags&quot;: [{&quot;kind&quot;: &quot;query&quot;, &quot;label&quot;: &quot;multi-robot&quot;}], &quot;evidence&quot;: &quot;通过多智能体强化学习诱导行为多样性以支持协调分工&quot;}">Share First, Specialize Later: Temporal Parameter Sharing in Multi-Agent Reinforcement Learning</a>
   * 2026-12-27 <!--dpr-date:20261227-->
     * 速读区
       * <a class="dpr-sidebar-item-link dpr-sidebar-item-structured" href="#/202612/27/2612.35204v1-holoagent-1-technical-report" data-sidebar-item="{&quot;title&quot;: &quot;HoloAgent-1 Technical Report&quot;, &quot;link&quot;: &quot;https://arxiv.org/abs/2612.35204v1-holoagent-1-technical-report&quot;, &quot;score&quot;: &quot;7.0&quot;, &quot;tags&quot;: [{&quot;kind&quot;: &quot;query&quot;, &quot;label&quot;: &quot;multi-robot&quot;}], &quot;evidence&quot;: &quot;主智能体在异构团队中向机器人子智能体分配子任务&quot;}">HoloAgent-1 Technical Report</a>
