@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-29</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-30</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 1 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 10 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>1</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>6</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-29 02:44:55 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-30 00:10:07 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今天完成1篇速读、0篇精读，聚焦多智能体强化学习中的参数共享。</p>
-<p>最值得关注的是“先共享、后专精”的时序参数共享思路，速读评分6.0/10，可作为多智能体训练分阶段共享的参考方向。</p>
-<p>普通读者可先看其方法框架与实验对比，再决定是否精读。</p>
+<p>今日精选10篇多智能体与机器人协调论文，其中4篇精读聚焦仓储路径规划与多机器人操作。最值得关注的是《W3C》以满分探讨仓库自动化中的“何时、何处、谁”协同，以及《Look Ahead Together》提出的共享预测脑思路。建议普通读者先看满分那篇，了解多智能体如何像团队一样分工协作。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -80,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">0 篇</strong>
+    <strong class="dpr-home-dashboard-count">4 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="W3C: Learning Who-What-When Coordination for Heuristic Lifelong Multi-Agent Path Finding in Warehouse Automation">W3C: Learning Who-What-When Coordination for Heuristic Lifelong Multi-Agent Path Finding in Warehouse Automation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Look Ahead Together, Act Locally: Learning a Shared Predictive Brain for Multi-Robot Manipulation">Look Ahead Together, Act Locally: Learning a Shared Predictive Brain for Multi-Robot Manipulation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Whole-Body Safety in Multiagent Manipulation via Reciprocal Barrier Allocation and Graph Neural Networks">Whole-Body Safety in Multiagent Manipulation via Reciprocal Barrier Allocation and Graph Neural Networks</span></li></ul>
   </div>
-
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -93,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">1 篇</strong>
+    <strong class="dpr-home-dashboard-count">6 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Share First, Specialize Later: Temporal Parameter Sharing in Multi-Agent Reinforcement Learning">Share First, Specialize Later: Temporal Parameter Sharing in Multi-Agent Reinforcement Learning</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="EvoPMG-Nav: Recursive Self-Improvement for Navigation over Physical Memory Graphs">EvoPMG-Nav: Recursive Self-Improvement for Navigation over Physical Memory Graphs</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Arm Coordination With Unknown Payloads Using Self-Organizing Rough Neural Networks">Multi-Arm Coordination With Unknown Payloads Using Self-Organizing Rough Neural Networks</span></li><li><span class="dpr-home-dashboard-paper-title" title="Coordinated Multi-Arm Action Chunks with Factorized Actors and Joint Critics">Coordinated Multi-Arm Action Chunks with Factorized Actors and Joint Critics</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>6</strong></span></div>
 </section>
 </div>
 

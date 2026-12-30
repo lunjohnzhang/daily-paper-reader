@@ -1,0 +1,1083 @@
+Title: Multi-Arm Coordination With Unknown Payloads Using Self-Organizing Rough Neural Networks
+
+URL Source: https://arxiv.org/pdf/2612.42899v1
+
+Published Time: Tue, 29 Dec 2026 03:45:14 GMT
+
+Number of Pages: 18
+
+Markdown Content:
+> This work has been submitted to the IEEE for possible publication. Copyright may be transferred without notice, after which this version may no longer be accessible. 1
+
+# Multi-Arm Coordination With Unknown Payloads Using Self-Organizing Rough Neural Networks 
+
+Abderraouf Maoudj, Brahim Brahmi, Abdelaziz Khater, Raditya Artha Rochmanto, Abdelhadi Aouaichia, and Azhar Aulia Saputra 
+
+Abstract —Robot arms sharing a workspace lose time to mar-gins covering tracking errors from roughly known payloads. However, planners assume exact tracking, and coordinators fix margins in advance or shrink them wherever learners saw data, even after payload changes. We present margins that each arm earns. A self-organizing rough neural network in each torque loop learns an interval of unmodeled torque, its granules earning credit only while tracking stays accurate. Margins narrow only where credit was earned, never below the measured error. A coordination diagram turns them into go, wait, or defer decisions, and networks grow for coverage only where narrower margins would change one. We prove bounded learning, and safety and liveness for arms within their margins. On literature benchmarks with up to ten arms, our planner solved more ten-arm problems than planners from the literature, and earned margins turned most contacts of executed plans into completed tasks. In experiments with five to ten arms, earned margins were rarely exceeded after payload changes, unlike margins shrinking with data, and with two to four arms deferred decisions removed most time-outs. On a physical workcell, our coordinated plans, executed by the arms’ own position controllers, transferred successfully from simulation to the real arms. These results advance multi-arm motion planning and coordination. 
+
+Index Terms —Multi-robot systems, motion planning, motion coordination, adaptive control, neural networks, rough sets. 
+
+I. I NTRODUCTION 
+
+# CAR-BODY assembly lines place several spot-welding robots around one fixture, and planning their motions so that they share the space without collisions is a large part of designing such a workcell [1]. Many arms in these cells carry loads that their controllers know only roughly: a torch whose cable pulls differently in every pose, a bracket picked from a bin, a part handed over by a neighbor. Consider, for example, four arms around one fixture. One lifts a 3 kg bracket while its neighbor sweeps past it, and for the first fraction of a second the wrist of the first arm lags its reference, because its controller is still learning the weight of the bracket. Whether the two arms touch then depends on how well that controller has learned its load, and nothing in the planning stack knows this. A workcell that cannot bound such lags must keep a wide margin around every arm or let one arm move at a time, and both cost cycle time. 
+
+A. Maoudj, B. Brahmi, A. Khater, and A. Aouaichia are with the Interdisciplinary Research Center for Intelligent Manufacturing and Robotics, King Fahd University of Petroleum and Minerals, Dhahran 31261, Saudi Arabia. Corresponding author: Abderraouf Maoudj (e-mail: abder-raouf.maoudj@kfupm.edu.sa). R. A. Rochmanto is with the Graduate School of Systems Design, Tokyo Metropolitan University, Tokyo, Japan. A. A. Saputra is with the Graduate School of System Informatics, Kobe University, Kobe, Japan. granules grow online margin earned unknown payload defer no credit yet    
+
+> 00.9 1.8 s 050 100
+
+93 granules, all arms margin earned 7.5 mm no credit 13.5 mm 
+
+Fig. 1. Four arms with unknown payloads. Granules grow online (darker when newer), and margins narrow where credit was earned (deeper color). 
+
+We therefore address the problem of coordinating arms whose tracking errors depend on what their controllers have learned so far, with the aim of finishing the task as early as the separation of the arms allows. The coupling runs in both directions. The coordinator must know how far an arm may stray before it lets the arm pass a neighbor, yet this deviation changes during the task: it is large where the arm has never been and larger still where the arm returns carrying a load other than the one its controller learned there. Conversely, a controller becomes accurate only along the motions that the coordinator sends it, so the coordinator also decides where margins can shrink. Multi-arm planners return paths that are free of collisions for arms that follow them exactly, whether they search the joint space of all arms [2], plan the arms in priority order [3], or resolve conflicts by accelerated conflict-based search [4], and the benchmarks on which they are compared score the plans themselves. Even this planning problem remains open for large teams: on the ten-arm problems of the benchmark of [4], the best of its planners leaves a fifth unsolved within 60 s. Execution-time coordination relaxes the timing, letting an arm enter a shared region only after the arms ranked before it have left, which keeps robots safe and live under delays [5]. A wrist that lags sideways by a few millimeters next to another arm, however, is a deviation that no delay describes. arXiv:2612.42899v1 [eess.SY] 26 Dec 2026 MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 2(2) Rough path network                                                                             
+
+> bends only if conflict is certain
+> (3) Rough coordination diagram
+> go: Dkl −mkl ≥θkl
+> wait: Dkl +mkl <θkl or Dkl < 0
+> defer: otherwise
+> (4) Interval torque law
+> nominal model +Ks i
+> +yc+yr⊙ tanh( si⊘ε)
+> Earned margin
+> ρi=̂ Lmax ( ε/Λ + (1 − cβ)ru,1.5 | ei| + e0)
+> (5) SORNN of arm i
+> torque interval earned coverage
+> yi≤yc≤yi
+> cβ≤c
+> (1) Priority orders
+> q0
+> i,q⋆
+> i
+> orders
+> Dkl qriτi
+> qi,̇ qi
+> zi,siyc,yr
+> 1 − cβ
+> mkl =ρh(k) + ρo(l)risk map ri
+> measured qifor live decisions
+> (a) Granules with interval weights and credit
+> zi
+> qi̇
+> qi/vs̈
+> qri/as
+> μk(zi)wk,wk,βk
+> si
+> prior interval
+> ±(1 − c)ρ0
+> c
+> yi
+> yc
+> yi
+> cβ
+> risk map rinew granule where c(zi) < cmin
+> (b) Torque interval along one input
+> ρ0
+> 0−ρ0
+> torque one input of zi
+> covered: c≥cmin
+> prior yr
+> yc
+> yμk
+> y
+> (c) Growth and credit along a path mark c<cmin
+> 01cmin
+> ri= 1
+> insert |si| ≤ ε
+> ρi
+> c
+> earn new load
+> cβ
+> withdraw |si| ≤ εearn again
+> path of arm i
+> Fig. 2. Overview, our blocks shaded (task at left illustrative). The diagram (3) turns the margins earned by each SORNN (5) into go, wait or defer and marks where it should grow. Inset: (a) the network, (b) its torque interval, and (c) its coverage, earned coverage and margin (tube) along a path.
+
+Where planners keep a margin, it is fixed before execution, as the tracking-error bound of FaSTrack is [6], or set for every agent to its largest learned value over the workspace [7], and a bound learned from data shrinks wherever data were collected, even after the arm has picked up a heavier part. Safe-learning frameworks that monitor such a bound fall back to a conservative bound for the whole system when it fails [8]. An arm then keeps the margin of its least-known region everywhere, or the narrow margin of a load it no longer carries. The information these margins need already exists, inside the torque loop. Adaptive controllers with localized bounds learn how large the error of their approximation may be in each region of the input space [9], and self-organizing approximators add basis functions where the state leaves the region they cover [10], but they use this knowledge only inside their own torque law. Rough set theory gives a way to read it: when objects that the available attributes cannot tell apart have different decisions, the theory describes the decision by a lower and an upper approximation [11], and an arm whose features omit its payload is such a case. We ask whether each controller can tell the coordinator how far its arm may stray, configuration by configuration, and whether the coordinator can tell each controller where learning would change a decision. The key idea is that each arm earns its margin (Fig. 1): the margin narrows only where the arm’s closed loop has stayed accurate, and the coordinator asks each controller to grow for coverage only where a narrower margin would change a decision. We present a self-organizing rough neural network (SORNN) for each torque loop, whose granules carry a lower and an upper estimate of the torque that the nominal model misses. Each granule also earns credit while the filtered error stays inside the boundary layer of the robust term and loses it when the error leaves it, so its lower membership records where the closed loop has stayed accurate, and the margin follows this earned coverage, never below the error measured when the diagram was last reclassified. The margins set the cells of a coordination diagram between each pair of arms [12]. Positive cells let an arm go, negative cells make it wait, and boundary cells defer the decision to a live measurement of the distance, as in three-way decision theory [13]. A hand-over needs this third class, because two grippers must stop closer than the sum of their margins. In return, the diagram marks the configurations at which a narrower margin would change the class of a cell, and the network of each arm grows for coverage only there (Fig. 2). The paths come from a self-organizing rough path network (SORPN) that bends a straight chain of neurons only where a conflict is certain, so that the margins, and no detour of a random tree, decide how close two arms pass. In contrast to coordinators that keep one margin for every configuration [6], [7], our margins differ from configuration to configuration, are earned in closed loop, and steer where each controller learns. Our contributions are the following.  
+
+> •
+
+A coupling in which each arm earns its margin in closed loop and the coordinator directs where its network grows, MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 3
+
+with bounded learning across growth.  
+
+> •
+
+A rough coordination diagram that resolves boundary cells by live distance measurements, with safety and liveness theorems for arms within their margins.  
+
+> •
+
+A self-organizing rough path network whose chain bends only at certain conflicts, so that margins instead of detours set how close arms pass. We evaluate the whole stack, from path to torque, first on the ten-arm planning benchmark of Shaoul et al. [4], against the nine planners evaluated on it and with its plans executed by arms with unknown payloads. Next, torque-level experiments on the multi-arm benchmark of [14], extended to ten arms, with payloads that change from one motion to the next and on dense layouts, compare it with coordination methods, planners and adaptive controllers from the literature. Last, a physical four-arm ceiling workcell, whose own position controllers execute our coordinated plans, and its model show what the method changes in a bottle relay that runs today with one arm moving at a time. II. P ROBLEM FORMULATION 
+
+We consider n arms mounted at fixed poses around a shared workspace. Arm i has di joints with angles qi ∈ Rdi , and we command its joint torque τ i. Each arm carries a tool or a part whose mass and center of mass are unknown and may change from one motion to the next, and its joints have friction that no model describes exactly. A task gives every arm a start configuration q0 
+
+> i
+
+and a goal configuration q⋆i that places its end effector at a target pose. We assume that each arm measures its own joint angles and velocities, and that the arms share their planned paths, their progress along them, and their current configurations. The torque of arm i satisfies 
+
+Mi(qi)¨ qi + Ci(qi, ˙qi) ˙ qi + gi(qi) + δi = τ i, |τi,j | ≤ ¯τj ,
+
+(1) where Mi is the inertia matrix, Ci the Coriolis matrix in Christoffel form, gi the gravity torque, δi the joint friction and damping, and ¯τj the torque limit of joint j. A nominal model 
+
+( ˆMi, ˆCi, ˆgi) of the bare arm is available, but the payload and the friction are unknown. The coordination layer gives each arm a reference qri (t)
+
+with bounded velocity and acceleration. With ei = qri − qi
+
+and a diagonal gain Λ ≻ 0, we define the filtered error si =˙ei + Λe i and the reference velocity and acceleration ˙qref  
+
+> i
+
+=˙qri + Λe i and ¨qref  
+
+> i
+
+= ¨ qri + Λ ˙ei. Substituting (1) gives 
+
+Mi ˙si + Cisi = ˆMi ¨qref  
+
+> i
+
++ ˆCi ˙qref  
+
+> i
+
++ ˆ gi + Fi − τ i, (2) in which all that is unknown is gathered in the residual torque 
+
+Fi = ( Mi − ˆMi)¨ qref  
+
+> i
+
++ ( Ci − ˆCi) ˙ qref  
+
+> i
+
++ ( gi − ˆgi) + δi.The residual is set valued. A learner sees Fi only through measured features zi = (qi, ˙qi/v s, ¨qri /a s) ∈ R3di , with scaling constants vs and as, whereas the residual also depends on quantities that the features omit, above all which part is held. Configurations that cannot be told apart from zi can therefore require different torques, one when the arm holds a light part and another when it holds a heavy one, and a configuration learned under one load is unknown under the next. We write Fi(z) for the set of residuals compatible with the features z and approximate this set by its lower and upper envelopes, which play the role of the lower and upper approximations of rough set theory [11]. Let dij (qi, qj ) be the distance between the convex hulls of the collision links of arms i and j. Two arms are separated when dij ≥ 0 and their hulls do not interpenetrate, and a task is completed at the time T when all end effectors are first within the tolerance of their targets together. The planner also keeps every arm clear of the surface it is mounted on and free of self-penetration. 
+
+Problem 1. Given the start and goal configurations, the nom-inal models and the shared information above, find references 
+
+qri (t), torque laws τ i = πi(qi, ˙qi, qri , ˙qri , ¨qri ) and margins 
+
+ρi(t) that complete the task as early as possible such that, for the unknown and changing payloads and friction, (i) every pair of arms stays separated for all t, (ii) every reference reaches its goal in finite time and the task is completed, (iii) the filtered errors si stay uniformly ultimately bounded while each πi learns Fi online, and (iv) every collision point of arm 
+
+i stays within ρi(t) of its position at the reference. Requirement (iv) is where planning and control meet. A margin wider than the deviation costs time at every config-uration it touches, because the other arms must keep farther away, and a narrower one voids the separation of (i). The deviation depends on how well the controller has learned Fi
+
+under the load it carries now, so the margin must come from the controller, the only part of the system that knows where it tracks well (Section IV). Such a margin shortens the task only if the paths do not already keep the arms apart by detours (Section V), and a coordinator that reads it must admit an arm wherever the margins prove a configuration clear and defer to a measurement wherever they cannot decide (Section VI). III. R ELATED WORK 
+
+Multi-arm motion planning: Centralized planners search the joint space of all arms, for example with RRT-Connect [2], a space of 60 dimensions for ten six-joint arms. Prioritized planners plan each arm against those ranked before it [3], and conflict-based search, accelerated for manipulators by reusing the experience of earlier searches, plans up to ten arms around shared obstacles [4]. Learned planners replace search by a policy, trained with reinforcement learning and expert demonstrations [14] or as a graph network that plans the reaching motions of up to eight arms [15]. Elastic bands [16] and trajectory optimizers such as TrajOpt [17] shorten apath under signed-distance constraints. These planners are evaluated on the plans they return, which are free of collisions for arms that track them exactly. 
+
+Execution-time coordination: Coordination diagrams schedule two robots along fixed paths by marking the pairs of path samples at which they collide [12]. Execution policies on such diagrams let a robot advance only once the robots ranked before it no longer need the next configurations, which keeps a fleet safe and free of deadlock under delays [5], and temporal plan graphs carry this rule to arms that assemble MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 4
+
+together [18]. Decentralized barrier filters instead keep robots apart by minimally modifying their commands [19], but they can stall where the constraints of several robots cancel the goal-seeking command [20]. These methods label a pair of configurations colliding or free and treat a delay as the only deviation from the plan. We add a boundary label between the two, whose width the margins of the arms set, and resolve it during execution by a measurement, as a three-way decision defers a case until more evidence arrives [13]. 
+
+Planning with tracking-error bounds: FaSTrack plans around obstacles inflated by a tracking-error bound computed offline [6], and scalable multi-agent planners inflate each agent by such a bound and plan in priority order [21]. Learning shrinks these bounds: Gaussian-process confidence regions give a single agent margins that depend on the state [22], while between agents the planners inflate every agent by its largest learned bound, the supremum of a Lipschitz-interpolation bound in [23] and the largest posterior standard deviation in [7], where learning and planning are coupled through an exploration term. A posterior variance, like the coverage of an approximator, shrinks wherever data were collected, even after the payload has changed. Fisac et al. monitor, from the residuals of the measured dynamics, the probability that a learned disturbance bound holds and fall back to a conservative bound for the whole system when it drops [8], and adaptive conformal prediction narrows the predicted sets of other agents after each covered observation and widens them after each miss [24]. Our margins come from each arm’s own torque controller instead: they shrink only where its closed loop has stayed inside the boundary layer, widen with its measured error, and are refined only where they can change a decision. 
+
+Learning where it changes a decision: Level-set esti-mation directs measurements to the points whose class the remaining uncertainty can still change [25], and the data that a learning controller needs can be located along its reference from its Lyapunov condition [26]. For one arm with an unknown payload, exciting trajectories that are planned to stay safe identify parameter bounds that update the planner and the controller [27]. These loops ask for any reduction of uncertainty along the trajectory, whereas our coordinator asks each network for coverage only where the margin of its arm decides a cell of the diagram. 
+
+Adaptive bounds and growing networks: Neural adaptive controllers compensate unknown dynamics with Lyapunov-based laws [28], adaptive robust control adds a robust term with an adapted gain [29], and localized adaptive bounds learn, next to the approximation, a bound on its error for each basis function [9]. Growing networks add units where the input lies far from every unit and the error is large [30] or where a new unit would change the output by enough [31], and self-organizing approximators grow with a finite number of insertions inside an adaptive controller [10]. Rough neurons carry a lower and an upper estimate ordered by a max and a min [32], and interval type-2 networks a lower and an upper membership [33], as modelling choices. In the SORNN the gap between the lower and the upper membership is evidence from the closed loop, and growth follows the coordinator as well as the error. IV. S ELF -O RGANIZING ROUGH NEURAL NETWORK 
+
+Each arm’s controller has two jobs in our method (blocks (4) and (5) of Fig. 2). It compensates the residual torque Fi of (2), and it tells the coordinator how far its arm may stray from the reference in each configuration. The self-organizing rough neural network (SORNN) does both with one structure: a set of granules, each carrying an interval estimate of the residual torque, whose center drives the torque law and whose credit, earned in closed loop, sets the margin of Section VI. 
+
+A. A granule with an interval weight 
+
+In earlier rough neurons the interval is ordered, collapsed or averaged before it reaches the output [32], so no torque law uses its width. We let a rough neuron be what rough set theory calls an information granule instead: a soft class of inputs that the robot cannot tell apart, with a lower and an upper estimate of the torque over that class, whose ideal values are the lower and upper envelopes of Fi(z) (Section II). Granule k has a center ck, a width σ, the membership 
+
+μk(z) = exp (︁ − ∥ z − ck∥2/(2 σ2))︁ , (3) and an interval weight [wk, wk] ⊂ Rdi , one interval per joint. The coverage c(z) = 1 −∏︁ k(1 − μk(z)) is a smooth union of the memberships, one at a center and near zero far from every granule. With a prior half-width ρ0, the network returns the torque interval 
+
+y(z) = ∑︁ k μkwk − (1 − c)ρ0,
+
+y(z) = ∑︁ k μkwk + (1 − c)ρ0. (4) An input that the granules cover inherits their estimates, and an uncovered input keeps the prior interval [−ρ0, ρ0] (Fig. 2(b)). Because μk ≥ 0 and the learning keeps wk ≤ wk, the order 
+
+y ≤ y holds without a max or a min, so the output is smooth. We write yc = ( y + y)/2 and yr = ( y − y)/2 for the center and the radius of the interval. Intuitively, consider a joint near zero velocity, as on a slow weld seam. Coulomb friction can take any value between 
+
+−fc and fc there, whatever the network sees. A network that outputs one number must average these values and is wrong by up to fc, whereas an interval can widen until its upper estimate exceeds the friction met when the joint lags and its lower estimate lies below the friction met when it leads. Its radius then tells the controller how much torque to reserve. 
+
+B. Interval laws 
+
+The center of the interval serves as the adaptive compensa-tion and its radius as a robust gain. Each arm applies 
+
+τ i = ˆMi ¨qref  
+
+> i
+
++ ˆCi ˙qref  
+
+> i
+
++ˆ gi +Ks i +yc +yr ⊙tanh( si ⊘ϵ), (5) with a diagonal gain K ≻ 0 and boundary-layer widths ϵ.The last two terms equal η+ ⊙ y + η− ⊙ y with η± = 12 (1 ±
+
+tanh( si ⊘ϵ)) , so the controller pushes with the upper estimate when the arm lags in the positive direction and with the lower estimate when it lags in the negative one. With adaptation gains γ ≻ 0 and a leakage κ > 0, we adapt the weights as 
+
+˙wk = γ ⊙(︁ μk si ⊙ η+ − κ μ k(wk − wk))︁ ,
+
+˙wk = γ ⊙(︁ μk si ⊙ η− + κ μ k(wk − wk))︁ , (6) MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 5
+
+with a projection onto {wk ≤ wk, |wkj |, |wkj | ≤ wmax ,j },and both laws stop on a joint whose torque saturates. The upper estimate rises when the residual exceeds what the con-troller supplies, the lower estimate falls in the opposite case, and the leakage closes the interval where neither happens. In terms of the center wc,k = ( wk + wk)/2 and the radius 
+
+wr,k = ( wk − wk)/2 of each weight, the laws read 
+
+˙wc,k = 12 γ ⊙ μksi,
+
+˙wr,k = 12 γ ⊙ μk(︁ si ⊙ tanh( si ⊘ ϵ) − 4κ wr,k )︁ . (7) The center follows the classical adaptive law. The radius is a robust gain learned in each granule: it grows while the filtered error persists, settles at s tanh( s/ϵ )/(4 κ) under a constant error, and decays with the time constant 1/(2 κγ j μk) when the error vanishes. Both laws scale with μk, so a granule adapts only while the arm is inside it and keeps its radius afterwards, unlike one adapted robust gain per joint [29]. 
+
+Remark 1 (Localized adaptive bounds) . In center and ra-dius coordinates, (7) are the localized adaptive-bound laws of Zhao and Farrell [9] outside their dead zone, with the projection of (6) in place of the dead zone: the center is their function estimate, the radius their bound on its error, and 
+
+yc + yr ⊙ tanh( si ⊘ ϵ) their smooth robust term. The SORNN adds four things: the prior term (1 − c)ρ0, which blends the learned estimates into the prior interval as the coverage falls; an insertion against this prior that keeps the torque continuous; the credit of Section IV-C, which records where the closed loop has stayed inside the boundary layer; and the growth rule driven by the coordinator. 
+
+Assumption 1. On a compact feature set Ω, there exist interval weights w⋆k ≤ w⋆k on the granules of the network, bounded by wmax ,j , and εa ≥ 0, such that every F ∈ F i(z),
+
+z ∈ Ω, satisfies ∑︁ k μkw⋆k − (1 − c)ρ0 − εa1 ≤ F ≤∑︁  
+
+> k
+
+μkw⋆k + (1 − c)ρ0 + εa1.
+
+Assumption 1 holds for every set of granules, with εa the shortfall of the prior interval: since c ≤∑︁ k μk, the weights 
+
+w⋆k = ρ0 = −w⋆k satisfy it with εa = max j max(0 , sup |Fj |− 
+
+ρ0,j ), and better ideal weights give a smaller εa, which enters the bound below. 
+
+Theorem 1 (Bounded learning, after [9]) . Let Assumption 1 hold, let the set of granules be fixed, and let no joint saturate. For as long as the features stay in Ω, the closed loop (2) ,
+
+(5) , (6) satisfies, for Vi = 12 s⊤ 
+
+> i
+
+Misi +∑︁ j,k (︁ ( ˜ wkj )2 +( ˜ wkj )2)︁ /(2 γj ) with ˜wkj = w⋆kj − wkj and ˜wkj = w⋆kj − wkj ,
+
+˙Vi ≤ − kmin ∥si∥2 +√︁ di εa∥si∥ + c0,c0 =
+
+> di
+
+∑︂ 
+
+> j=1
+
+Bj ϵj
+
+2e + κ
+
+4∑︂ k
+
+∥w⋆k − w⋆k∥2, (8) 
+
+where kmin is the smallest diagonal entry of K and Bj bounds the width of the ideal interval of joint j plus εa. Hence Vi
+
+decreases whenever ∥si∥ exceeds a threshold ρs, the weights stay bounded, and si is uniformly ultimately bounded, which is requirement (iii) of Problem 1 for a fixed structure. Appendix A gives ρs, the ultimate bound and, for εa = 0 , a bound on the mean of ∥si∥2.−2 σ ck 2σ     
+
+> 0.0 0.5 1.0
+> membership
+> 0.2 0.5 0.8
+> μk
+> βkμk
+> (a)
+> 246
+> time over the legs (s)
+> 0510 15 20 25 30
+> distance (mm) (b) coverage earned deviation
+> Fig. 3. (a) Upper (dashed) and lower membership of a granule at three credits, and (b) margins and deviation of one arm across payload changes.
+
+The proof uses the skew symmetry of ˙Mi − 2Ci: the two laws of (6) cancel the two parameter terms exactly, and switching between y and y costs at most ϵj Bj /(2 e) per joint, because |s| η∓(s) ≤ ϵ/ (2 e) on the wrong side. In words, Vi
+
+decreases whenever the filtered error exceeds a threshold that grows with the boundary layer ϵ, with the leakage κ and with the shortfall εa of the prior interval. 
+
+C. Earned coverage 
+
+Visiting a configuration is not the same as having learned it. The features omit the payload, so when a hand-over changes the load the arm re-enters covered granules whose intervals describe the previous one, and there it tracks worse than in uncovered configurations, where the prior interval still acts (Section VII-E). We therefore let each granule earn its share of the margin. Granule k carries a credit βk ∈ [0 , 1] , zero at insertion, that grows while the arm crosses the granule with every component of its filtered error inside the boundary layer and decays as soon as one component leaves it: 
+
+˙βk ={︄ μk (1 − βk)/T c if |sij | ≤ ϵj ∀j, 
+
+−μk βk/T d otherwise , (9) except that the credit does not grow while a joint saturates. The time constant Tc = σ/v max is the time to cross a granule at the speed limit, and Td = 10 ms withdraws most of the credit within the 20 ms after which the diagram is reclassified. The products βkμk ≤ μk are lower memberships, as in the rough neurons of Lingras [32] and the interval type-2 net-works [33], except that the gap between the two memberships is evidence gathered by the closed loop rather than a design choice (Fig. 3(a)). The earned coverage 
+
+cβ (z) = 1 −∏︁ k(︁ 1 − βkμk(z))︁ ≤ c(z) (10) is the lower approximation of what the network has learned, and the coverage c its upper approximation. The torque law (5) and the laws (6) keep c, so Theorems 1 and 2 hold unchanged, and cβ enters only the margins of Section VI. Time spent inside the boundary layer is evidence, not a certificate: an interval that misses the residual by less than about kmin ϵj
+
+can leave the filtered error inside the layer, which is why the margins also carry the measured floor of Section VI. MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 6
+
+D. Growing granules where the margins need them 
+
+A network of fixed size must be sized before the robot has seen its tasks, and a granule added with a zero weight, as in the self-organizing approximator of [10], would remove the prior half-width (1 − c)ρ0 at its center at once and step the torque. The SORNN instead starts from a single granule placed at the first input with the prior interval [−ρ0, ρ0], which leaves the output unchanged, and grows where its margin matters. The coordinator marks, along the path of each arm, the configurations at which the width of the arm’s margin decides the class of a cell of the coordination diagram (the risk map of Section VI). At a marked configuration we add a granule at the current input z when the network has yet to learn there: the coverage is low, c(z) < c min , the nearest center is farther than dmin , no joint saturates, and the interval is still wide, 
+
+yr,j > y tol ,j on some joint, or the filtered error exceeds its tolerance. At an unmarked configuration only the error test counts, because there the margin decides no cell and only the accuracy of the torque law is at stake. Without a coordinator every configuration counts as marked. The new interval weight starts at ±(1 − c(z)) ρ0. Since the new granule has μ = 1 at 
+
+z, the prior term of (4) vanishes there and the new weight replaces it exactly, so the interval at the insertion state, and hence the torque, is unchanged by the insertion. In Fig. 2(c), the margin (tube) is wide at a new granule, narrows as the arm earns credit, widens when a new load withdraws it, and narrows again. Fig. 4 follows this growth on one arm of the production stream of Appendix B, without a coordinator, from one granule to 125 (Fig. 4(a)–(d)). Each granule is added when the coverage of the current input falls below cmin , after which the coverage there returns to one (Fig. 4(e), first transfer, cmin 
+
+dashed). Most granules come during the first cycles (Fig. 4(f), circles at the instants of (a)–(d)), while the interval of the shoulder joint follows the residual torque of the carried object (Fig. 4(g)), and the coverage margin at the reference, the margin of Section VI read from c instead of cβ , approaches its full-coverage value (Fig. 4(h)), the bound below which an earned margin cannot fall. 
+
+Theorem 2 (Stability across growth) . Let the growth rule above act on the system of Theorem 1, let Assumption 1 hold with the same εa and wmax ,j for every set of granules that the rule produces, and let ¯N be the dmin -packing number of 
+
+Ω. Then (i) the network has at most ¯N granules; (ii) at an insertion the control torque is continuous at the insertion state and Vi jumps by at most J = 4 ¯N∑︁ j w2max ,j /γ j ; and (iii) all signals remain bounded, and the conclusions of Theorem 1 hold for the final set of granules after its last insertion. 
+
+As for the self-organizing approximators of [10], Theorem 2 needs no minimum time between insertions, because the insertions are finite in number and each jump of Vi is bounded for any initialization inside the projection set. The theorem holds for any rule that keeps the centers dmin apart, so the risk map, which only withholds insertions, leaves it intact; the initialization against the prior term adds the continuity of the torque in (ii), which Section VII-H tests against insertion at 
+
+Algorithm 1: Control step of the SORNN on arm i
+
+Input: qi, ˙qi, references qri , ˙qri , ¨qri , risk map value ri,granules, interval weights, credits  
+
+> 1
+
+compute ei, si, ˙qref  
+
+> i
+
+, ¨qref  
+
+> i
+
+and features 
+
+z = ( qi, ˙qi/v s, ¨qri /a s); 
+
+> 2
+
+evaluate memberships (3), coverage c(z) and interval (4);  
+
+> 3
+
+apply the torque (5);  
+
+> 4
+
+update the centers and radii with (7) on the joints that do not saturate, then project;  
+
+> 5
+
+update the credits with (9);  
+
+> 6
+
+if no joint saturates, c(z) < c min , no center lies within 
+
+dmin , and (the filtered error is large, or ri = 1 and the interval is wide) then  
+
+> 7
+
+insert a granule at z with weight ±(1 − c(z)) ρ0
+
+and credit 0;zero weight. Algorithm 1 lists one control step. V. S ELF -O RGANIZING ROUGH PATH NETWORK 
+
+Margins only pay off if the paths do not already keep the arms apart by detours. The paths of sampling-based planners such as RRT-Connect [2] leave the straight segment wherever the random trees grew, and shortcutting removes only part of these detours. Most of a straight path is free, however, and an arm has to bend only where it passes a parked neighbor too closely. The path layer therefore starts a chain of neurons on the straight segment and moves only the parts of it that are certainly in conflict (Fig. 5), leaving the remaining proximity of the arms to the margins of Section VI. Elastic bands [16] and trajectory optimizers [17] also deform a path under a tension and a repulsion, but our chain computes an exact distance only where bounding spheres leave a point undecided, and it changes its number of neurons. The arms are planned in priority order [3]. If arm j standing at its goal blocks the straight path of arm i, arm i must pass first, and if arm j standing at its start blocks that path, arm 
+
+j must move first; the candidate orders are those that violate the fewest of these precedences. For a given order, each arm plans its path in its own joint space with the higher-ranked arms parked at their goals and the lower-ranked arms at their starts, and when no order admits a plan, the arms of each cycle of precedences plan in their composite joint space. We call an arm planned alone, or such a group, an agent. A path keeps a clearance θ from the parked arms and from the mounting surface, which falls to zero near the agent’s own start and goal. 
+
+A chain with rough status: The path of one agent is a chain of neurons x0, . . . , xM in its joint space, with x0 at the start and xM at the goal, evaluated at closely spaced points x
+
+of its segments. For one moving arm and one obstacle arm, let 
+
+d(x) be the distance between the convex hulls of their links and d(x) ≤ d(x) the distance between the bounding spheres of these hulls. With the required clearance θ(x) and a small MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 70 1 2 3
+
+time (s) 
+
+> 0.00 0.25 0.50 0.75 1.00
+> coverage
+
+(e) Insert where c < cmin      
+
+> coverage c(z)
+> cmin
+> insertion 0.01 0.1 110 100
+
+time in the stream (s) 
+
+> 050 100
+> granules  N
+> (a) (b) (c) (d)
+
+(f) From one to 125 granules   
+
+> 2.0 2.5 3.0
+
+time (s) 
+
+> −10 010
+> shoulder torque (N m)
+
+(g) Interval while carrying       
+
+> interval center yc
+> residual F
+> 1510 15 20
+
+production cycle 
+
+> 810 12 14
+> coverage margin (mm)
+> no coverage full coverage
+
+(h) Margin narrows 
+
+> largest mean
+
+(a) t = 0 s, N = 1 granule (b) t = 3.2 s, N = 13 granules (c) t = 39 s, N = 60 granules (d) t = 264 s, N = 125 granules 
+
+Fig. 4. Growth of the SORNN of one arm over a production stream: (a)–(d) granules at the fingertip positions of their centers, (e) coverage, (f) granules, (g) shoulder interval and residual torque, and (h) coverage margin. θ
+
+x0 xM
+
+tension repulsion inserted pruned positive boundary negative parked arm 
+
+start goal RRT-Connect 5.21 rad rough path network 3.30 rad 
+
+> 010 20 30 40 50 60
+> count
+
+prune clear    
+
+> 04812
+
+iteration 
+
+> 3.0 3.2 3.4 3.6
+> joint travel (rad)
+
+(a) (b) (c) 
+
+> joint travel straight distance negative points neurons
+
+Fig. 5. The chain stays near the straight path where RRT-Connect detours: (a) insertion and pruning (illustrative), (b) paths of one arm in a dense ten-arm layout by prioritized RRT-Connect (black) and SORPN (blue), and (c) that chain while it learns. 
+
+band b that holds the chain just outside it, a point is 
+
+⎧⎪⎨⎪⎩
+
+POSITIVE if d(x) ≥ θ(x) + b, 
+
+NEGATIVE if d(x) < θ (x) + b, 
+
+BOUNDARY otherwise .
+
+(11) The spheres decide the positive points at the cost of a few vector norms, a broad phase in the terms of collision checking, and the exact distance, computed with the Gilbert-Johnson-Keerthi algorithm only for the other points, finds them negative or clears them as boundary points. Only negative points exert forces and call for neurons, so the diagram of Section VI and the chain read the same three regions, one for pairs of path samples and one for points of a path. 
+
+Learning the weights: As in an elastic band [16], the neurons minimize an energy that balances a tension against a repulsion, 
+
+E = kt 
+
+> M−1
+
+∑︂ 
+
+> m=0
+
+∥xm+1 −xm∥2+kr∑︂ 
+
+> x∈N
+
+(︁ 
+
+θ(x)+ b−d(x))︁ 2, (12) but the repulsion sums over the set N of negative points only, so the tension keeps the chain straight wherever nothing pushes it. For a negative point whose hulls are separated, the gradient of the distance follows from the two nearest points of the hulls, 
+
+∂d/∂ x = −J(p)⊤n, with p the nearest point on the moving arm, J(p) its positional Jacobian and n the unit vector toward the obstacle; a point passes its gradient to the two neurons of its segment in proportion to its position. Intuitively, an arm whose straight path grazes the elbow of a parked neighbor bends its chain around that elbow, along the direction that separates the two closest links, and stays straight elsewhere. MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 8
+
+Algorithm 2: Self-organizing rough path of one agent 
+
+Input: start and goal of the agent, parked arms, clearance θ 
+
+> 1
+
+if the straight segment is clear then return it;  
+
+> 2
+
+foreach seed do  
+
+> 3
+
+repeat  
+
+> 4
+
+classify the points of the chain by (11);  
+
+> 5
+
+move the neurons along −∇ E of (12) with a capped step;  
+
+> 6
+
+if negative points remain then insert neurons in unresolved segments;  
+
+> 7
+
+else prune neurons whose neighbors see each other;  
+
+> 8
+
+until the chain is clear and its length has settled, or the violation stalls ; 
+
+> 9
+
+if no seed is clear then prune and refine an RRT-Connect path, or keep it;  
+
+> 10
+
+return the fastest clear chain after the exact check; 
+
+Learning the structure: A chain of fixed size, like the waypoints of a trajectory optimizer [17], must guess in ad-vance how much resolution a detour needs. Our network adapts its size instead. A neuron is inserted at the worst point of each segment whose two neurons are clear but whose interior still holds negative points, because a straight segment between them cannot bend around the conflict. Once the chain is clear, each kept neuron is joined by a straight segment to the farthest following neuron that it sees through clear points, and the neurons in between are pruned, which removes the bends a detour no longer needs and makes the chain taut. Long segments are then subdivided again, so pruning can raise the neuron count (Fig. 5(c) plots the joint travel, the neurons and the negative points of a chain while it learns, with the straight distance dashed). Because a chain slides to one side of a parked arm only, the network starts from a few seeds (the straight segment and two chains bent in opposite directions at its worst point) and keeps the fastest clear chain; when none becomes clear, an RRT-Connect path is pruned and refined by the network, or kept (Algorithm 2). VI. T HE ROUGH COORDINATION DIAGRAM 
+
+The coordination layer (block (3) of Fig. 2) is where the margins earned by the networks become decisions about which arm may move, and where the networks learn where their margins matter. For each pair of agents we record how their paths interfere, cell by cell, and each agent advances only through configurations that are safe for all the motions still to come of the agents ranked above it. The three regions of rough set theory (positive, boundary, negative) support the three decisions of three-way decision theory, accept, defer and reject [13]: for an arm, go, defer to a measurement, and wait. 
+
+A. Cells and margins 
+
+Let k index the samples of the path of a higher-ranked agent h and l those of a lower-ranked agent o, and let Dkl 
+
+be the exact distance between the convex hulls of the links of the two agents at samples k and l, set negative where the hulls interpenetrate. The arms follow their references only up to a tracking error, which we bound by a margin 
+
+ρi: when every collision point of arm i stays within ρi of where it would be at the reference, that is, inside a tube of radius ρi around the reference, the true distance lies in the interval [Dkl − mkl , D kl + mkl ], with the pair margin 
+
+mkl = ρh(k) + ρo(l). Each cell is classified against the clearance θkl = min( θh(k), θ o(l)) that the two paths keep at those samples: 
+
+cell kl =
+
+⎧⎪⎨⎪⎩ 
+
+> POSITIVE
+
+if Dkl − mkl ≥ θkl , 
+
+> NEGATIVE
+
+if Dkl + mkl < θ kl or Dkl < 0, 
+
+> BOUNDARY
+
+otherwise .
+
+(13) Whenever both arms stay within their margins, a positive cell is clear and a cell whose references interpenetrate is in conflict, while a boundary cell may be either, depending on how the two arms deviate. Our construction is the coordination diagram of O’Donnell and Lozano-P´ erez [12] with each cell made rough: the three regions play the roles of the empty, mixed and full cells of approximate cell decomposition, with a margin that changes as the networks learn, and we resolve the undecided cells during execution instead of subdividing them. A tracking-error bound fixed before execution [6], or set to its largest learned value [7], gives every configuration the margin of the least-known one. We read the margin of each arm from what its network has earned at the planned configuration q instead, and keep it above what the arm did at the last reclassification tr :
+
+ρi(q) = ˆL max (︂ max 
+
+> j
+
+(︁  
+
+> ϵj
+> Λj
+
++(︁ 1 − cβ (z0))︁ ru)︁ ,
+
+1.5 max  
+
+> j
+
+|eij (tr )| + e0)︂ ,
+
+(14) with z0 = ( q, 0, 0) the features of q at rest. The first term is the joint-space width of the boundary layer, the second widens the margin where the network has not earned the configuration, and the lever arm ˆL turns both into a Cartesian distance, a proxy for the displacement of the collision points, from 7.5 mm where the credit is complete to 13.5 mm where there is none, which we call the widest margin. For a clearance of 10 mm, a cell is therefore positive when the references pass 25 mm apart at full credit and 37 mm apart without credit. The last term is the tracking error of the arm measured at tr , with the factor and the offset ( e0 = 1 mrad) of the live decision below, so one rule serves both: at each reclassification, a margin is at least what the error measured at that instant requires. The margins narrow as credit is earned and widen when it is withdrawn or the error grows, so the diagram is reclassified from the stored distances every 0.25 s and, in addition, within 20 ms of an arm leaving its boundary layer. The diagram also tells each network where accuracy pays. We call a cell decisive for its two arms when its class (13) differs between their narrowest margins ( cβ = 1 , no measured error) and their widest margins ( cβ = 0 ). The samples of the path of arm i that meet a decisive cell form its risk map ri(k) ∈MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 9
+
+{0, 1}, and the coordinator passes ri at the current reference to the network of arm i, which grows for coverage only at marked samples (Section IV-D). The test is the ambiguity rule of level-set estimation [25], which directs measurements to the points whose class the remaining uncertainty can still change, here applied to the cells of a coordination diagram. Far from the other arms the risk map is empty, and the network adds granules there only for its own accuracy. 
+
+B. Admission: go, defer, or wait 
+
+Agent o at sample lo(t) may advance to sample l when, for each higher-ranked agent h at sample kh(t), all remaining cells (k, l ) with k ≥ kh(t) are positive (go). A boundary cell at the current sample of h, whose later samples are all positive, is deferred to a live decision: it is accepted when the measured distance between the actual configuration of 
+
+h and the reference of o at l exceeds θkl by the reserve 
+
+ˆL(1 .5 max j |eoj | + e0) + δ (defer; δ = 2 mm). Any other cell that is not positive stops the agent before it (wait), because a boundary cell at a later sample of h concerns a configuration that h has still to reach, which no measurement made now can decide. Only the cells ahead of the agent are judged, and an agent whose admissible sample falls behind its progress holds its position. In other words, an agent enters a configuration only when the higher-ranked agents will not need it again, and where the planned information cannot decide, the arm waits for a measurement that can, as in the four-arm task of Section VII-F. The hand-overs of Section VII-J need the deferred class, because two grippers stop closer than the sum of their margins, so the cells of a hand-over can never be positive. Delay-robust execution [5] admits a robot from the measured progress of the others in the same way, but there the unknown is when a robot arrives, whereas here it is also where the arm is, which the live decision measures. Because margins widen when credit is withdrawn or the measured error grows, a cell that an agent has entered keeps the class with which it was admitted, and the safety theorem below is stated for these admission-time margins. 
+
+Theorem 3 (Safety) . Suppose that (a) every arm stays within the margins with which the cells it occupies were admitted, (b) Dkl is the minimum distance over the motion between consecutive samples, (c) for every pair of agents the cells 
+
+(k, 0) between the samples of the higher agent and the start of the lower agent are positive with the margins at t = 0 
+
+(start condition), and (d) every agent advances only through positive cells. Then every two arms that belong to different agents stay at distance dij (qi(t), qj (t)) ≥ θ ≥ 0 for all t,where θ is the clearance of the cell they occupy, so their hulls never interpenetrate. 
+
+Theorem 4 (Liveness) . Suppose that the planner returned a plan, that for every pair of agents (h, o ) the cells between the final sample of h and the samples of o are positive with the widest margins (goal condition), and that after some finite time the measured errors keep the floor of (14) below the widest margin (bounded floor). Then the reference of every agent reaches its goal in finite time. 
+
+Algorithm 3: Coordination on the rough diagram 
+
+Input: starts, goals, nominal models and SORNNs of the arms  
+
+> 1
+
+plan the paths of the agents (Section V);  
+
+> 2
+
+smooth, verify and time every path, then compute the distance tables Dkl and the risk maps ri; 
+
+> 3
+
+while some agent is not at its goal do  
+
+> 4
+
+every 0.25 s, or within 20 ms of an arm leaving its boundary layer: reclassify the cells with the margins (14);  
+
+> 5
+
+for each agent o in rank order do  
+
+> 6
+
+find the farthest sample reachable through positive cells or live-accepted boundary cells;  
+
+> 7
+
+advance o toward it under the speed and acceleration limits, or hold it, and send its reference and ro to its SORNN; Theorems 3 and 4 give requirement (i) of Problem 1 for arms of different agents and the reference part of requirement (ii), for arms that stay within the margins with which their cells were admitted. The task completes once the tracking errors of Theorems 1 and 2 settle inside the goal tolerance (proofs in Appendix A). Safety holds because each cell that two agents can occupy together was positive when the lower agent entered it, and liveness follows by induction on the rank: the first agent is never blocked, a lower agent never blocks a higher one, and once all higher agents are at their goals and the floor has settled, the remaining cells of the next agent are positive by the goal condition, since a narrower margin only enlarges the positive region of (13). The start and goal conditions can be checked on the diagram before the arms move. The theorems treat a boundary cell like a negative one, and the live decision replaces the worst-case margins by a measurement, which Section VII-F evaluates. Premise (a) is requirement (iv) with ρi(t) the smallest margin with which the cells that arm i
+
+occupies were admitted, and Sections VII-E and VII-I measure the closest recorded quantity, the deviation against the margin in force. Premise (b) holds only approximately: the distances are stored at samples 0.02 rad apart, between which a collision point can move by up to about 20 mm at the 1 m lever arm, and the paths are therefore also checked against the parked arms every 0.008 rad. Algorithm 3 summarizes the layer. VII. E XPERIMENTS 
+
+This section compares our method with planners, coordina-tion layers and adaptive controllers from the literature, from the plan down to the joint torque. Our hypothesis is that margins earned in closed loop still bound the deviation of arms whose payloads change, so that these arms can execute collision-free plans while keeping apart, at a small cost in time. On a ten-arm benchmark, we show that SORPN performs comparably to nine planners from the literature on small teams and surpasses each of them from six arms on, while earned margins let arms with unknown payloads execute its plans with few contacts. We then test on teams of two to ten UR5 arms what the margins, the deferred decisions, the taut paths and MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 10 
+
+the SORNN each contribute, and finally apply the method to a physical workcell that today moves one arm at a time. Apart from the planning comparison, the comparison of path layers with exact tracking and the physical run, every experiment runs the arms under torque control in MuJoCo [34]. 
+
+A. Experimental design 
+
+Platforms: We use three platforms of increasing realism. The first is the planning benchmark of Shaoul et al. [4], in which two to ten Franka Emika Panda arms reach around a shared plank and for which the results of nine planners, from sampling-based planners to conflict-based search, are released. The second is the UR5 benchmark of [14], which we extend from four to ten arms. The third is a physical ceiling workcell and its model, in which four Kinova Gen3 Lite arms hang in pairs from two gantries (Section VII-J). In the models, every arm carries an unknown payload with an offset center of mass, up to 3 kg on the UR5 arms, its joints have friction, and its controller knows only the bare arm. 
+
+Tasks: The Panda benchmark provides 50 problems per team size. On the UR5 arms, the held-out set holds 750 tasks with two to four arms, the scale set 600 tasks with five to ten arms, and the dense set 270 layouts of six to ten arms whose goals share one zone. In the payload-change streams, every scale task runs back and forth over eight legs, with all payloads redrawn at each leg. The model of the ceiling workcell adds 200 random tasks and 20 runs of a bottle relay. A task succeeds when all end effectors reach their targets together within 20 s (40 s on the Panda benchmark), and it fails at the first contact between two arms, within an arm, or with the mounting surface. To eliminate any bias in our results, all methods meet the same tasks and payloads. The original tasks of [14], on which we designed our method, appear only in the comparison of path layers with exact tracking, and the scale and dense sets also served the development of the path network. 
+
+Comparisons: On the Panda benchmark, we compare SORPN with the nine planners evaluated on it [4], within its 60 s budget, and we execute our plans, with and without margins, and centralized RRT-Connect plans with unknown payloads. On the UR5 arms, each comparison changes one layer and keeps the others. The margin rules are zero margins, which admit an arm from the progress of the others as delay-robust execution does [5]; the widest fixed margin, 13.5 mm, as with a fixed tracking-error bound [6]; coverage margins, read from the coverage c instead of cβ and without the risk map and the measured floor; and our earned margins. Our paths are compared with prioritized RRT-Connect [3] and with RRT-Connect in the joint space of all arms [2], with 0 or 1 cm clearance, executed synchronously or through a temporal plan graph (TPG) [18]. The policy released with the UR5 benchmark [14] and a decentralized barrier filter [19] replace the whole coordination layer. 
+
+Controllers: Each layer drives one of five joint controllers, all tuned on one sequence separate from every task: PID with nominal compensation, a radial-basis adaptive controller (RBF) [28], an adaptive robust controller (ARC) [29], the self-organizing approximator of [10] (SOA), and the SORNN. On 2 4 6 8 10 
+
+> number of arms
+> 010 20 30 40 50
+> problems planned (of 50)
+> SORPN without a time cap: all 50, slowest 153 s SORPN within 60 s xECBS (best at 10 arms) 50 42 39 PRM dRRT* CBS RRT-Connect xCBS CBS-MP Prioritized ECBS
+> Fig. 6. Problems planned of 50 on the benchmark: SORPN within 60 s (blue) and uncapped (dashed), and the nine baselines within 60 s.
+
+the UR5 arms, the SORNN may also add input features of its own (attribute layers), an option outside Theorem 2 that left all 750 held-out outcomes unchanged with coverage margins. 
+
+Metrics: We report success with failures by cause, the com-pletion time, the joint travel over the straight joint distance, close approaches (tasks in which two arms came within 5 or 10 mm), the peak joint tracking error, and margin exceedances: every ten control steps, the deviation ˆL max j |eij | of each arm is compared with the margin in force at its reference. Success rates come with 95% Wilson intervals, and paired comparisons use exact McNemar tests for success, with Holm adjustment across controllers, and Wilcoxon signed-rank tests for times. 
+
+B. SORPN scales to larger teams 
+
+Fig. 6 reports, for each team size, the problems for which each planner returned a collision-free plan within the 60 s budget of the benchmark [4]. We first observe that all planners solve nearly every two-arm problem. Next and as expected, the baselines drop sharply as the team grows and the conflicts between arms multiply: CBS, xCBS and CBS-MP already at four arms, PRM and dRRT* at six, and RRT-Connect at eight. While xECBS, the strongest baseline, can still generally handle six-arm problems, we start to see timeouts in a fifth of the problems from eight arms on. SORPN, in contrast, scales remarkably well to larger teams. It matched the best baseline with two and four arms and outperformed each of them from six arms on, with 42 of the 50 ten-arm problems against 39 for xECBS. Notably, once the time cap was lifted, SORPN planned every problem of the benchmark, each within three minutes. A closer look shows that this lead comes from the problems that the baselines leave unsolved rather than from speed. With ten arms, SORPN took almost four times longer per problem than xECBS in the median, measured on different machines. However, of the 12 eight- and ten-arm problems that all nine baselines left unsolved within 60 s, SORPN planned ten within that budget and the other two within two and a half minutes. In this context, we note that SORPN trades planning time for MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 11                        
+
+> TABLE I BENCHMARK PROBLEMS COMPLETED OF 50 WITH UNKNOWN PAYLOADS
+> (IN PARENTHESES :PROBLEMS WITH A CONTACT )Arms 246810
+> Earned margins (ours) 50 (0) 48 (1) 44 (1) 41 (2) 47 (1) Zero margins, our paths 49 (1) 46 (4) 44 (6) 42 (8) 41 (9) RRT-Connect, 1 cm 50 (0) 50 (0) 27 (9) 8 (6) 6 (2)
+
+planning success, which suits workcells that plan a task once and repeat it for many cycles. 
+
+C. Collision-free plans meet unknown payloads 
+
+The baselines stop at a plan, and a plan is free of collisions only for arms that track it exactly. We therefore executed the benchmark plans at the torque level, with every arm carrying an unknown payload, and these results are summarized in Table I. Along our paths without margins, contacts between arms grew with the team. Earned margins cut them from 28 to 5 over all team sizes (exact McNemar p < 10 −5) while completing a comparable number of problems, 230 against 222. Of the 25 problems in which two arms touched only without margins, earned margins completed 21 and kept the arms waiting apart in the other four. The other 15 failures of earned margins were time-outs with the arms apart. This is because the Panda arms tracked with peak errors four to twelve times those of the UR5 arms (Section VII-H), so the measured floor widened their margins beyond the widest one and the lower-ranked arms waited. Centralized RRT-Connect with 1 cm clearance, in turn, planned every problem with up to four arms but fewer than a third of those with eight or ten, and most of its contacts were with the plank or the table, because errors of this size exceed a 1 cm clearance at the hand. More generally, our results highlight the gap between planning and execution. Planning success counts plans that arms with unknown payloads cannot always execute without contact, and earned margins turn most of these contacts into completed tasks or into waits in which the arms stay apart. 
+
+D. Margins keep the arms apart 
+
+The results on the UR5 benchmark follow a similar pat-tern across controllers and coordination layers, and they are summarized in Table II. Behind any nonzero margin, every adaptive controller kept all pairs of arms apart in the held-out tasks. Our method failed in 2 of the 750 tasks and kept every pair of arms apart (95% Wilson interval of the contact rate, 0 to 0.51%), and with joint noise and errors of up to 20% in the nominal models it again failed in two tasks with all arms apart. With zero margins, the same collision-free paths let two arms touch in one to three tasks with each adaptive controller. This is because a margin turns the cells in which the references pass within it into boundary cells, which a lower-ranked arm enters only after a measurement. The difference grew with the team (Fig. 7(a)). We also note that both along our paths and along centralized RRT-Connect plans, execution without margins let two arms touch in 21 2 3 4 5 6 7 8 9 10       
+
+> number of arms
+> 020 40 60 80 100
+> success (%)
+> held-out larger teams
+> (a) Success
+> 246810
+> number of arms
+> 10 0
+> 10 1
+> 10 2
+> planning time (s)
+> solid: median dashed: 90th pct.
+> (b) Planning
+> Earned margins (ours) Coverage, RRT-Connect paths RRT-Connect, 1 cm RRT-Connect, no clearance Zero margins Learned policy Barrier filter
+> Fig. 7. Teams of two to ten arms: (a) success per coordination layer on the held-out and scale tasks, and (b) planning time of the path layers.
+
+and 20 of the 600 scale tasks, against 2 with earned margins (exact McNemar p < 10 −3 for both). These plans are free of collisions for arms that track them exactly, and unknown payloads keep the arms from doing so. The widest fixed margin separated the arms as well, as ex-pected when contacts are this rare, and with RBF it completed more tasks than our method, 595 of the 600 against 587, the best success at this scale. This is because RBF tracks more closely than the SORNN and a fixed margin keeps its width, whereas the measured floor widens an earned margin beyond the widest one when the error grows, so most of our failures were time-outs. Constant margins of 0 to 30 mm on the held-out tasks show how wide a margin must be. Margins between 5 and 20 mm separated the arms equally well, whereas from 20 to 30 mm the completion time grew by two thirds, because wide margins turn free cells into boundary cells for which lower-ranked arms must wait. Earned margins tied these constant margins in separation and lay between them in time, so what sets a margin rule apart is its time cost and how rarely the arms exceed it. The other coordination layers pay elsewhere (Fig. 8). Asyn-chronous execution through a temporal plan graph lets each arm run at its own speed limit, which raised the peak tracking error of the adaptive controllers about two- to threefold and let two arms touch in three or four tasks. The learned policy of [14] let two arms touch in 130 to 142 tasks whatever the controller, and the barrier filter reached the time limit in most tasks, as such filters stall when the constraints of several arms cancel the goal-seeking command [20]. 
+
+E. Earned margins hold after payload changes 
+
+Since several widths separate the arms alike, we ask whether a margin read from the networks still bounds the arms once their loads change, the situation in which coverage and ac-curacy part ways. In the payload-change streams, each arm receives a new unknown payload at every leg, so from the third leg on the arms re-enter configurations that their networks covered under another load. There the arms tracked far worse MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 12 
+
+TABLE II FAILED TASKS OF THE 750 HELD -OUT TASKS (IN PARENTHESES : CONTACTS BETWEEN TWO ARMS ); BOLD : ZERO CONTACTS BETWEEN ARMS ; †: 
+
+> SUCCESS DIFFERS FROM OURS
+
+(H OLM -ADJUSTED p < 0.05 )Coordination PID RBF [28] ARC [29] SOA [10] SORNN (ours) 
+
+Along SORPN paths (ours) 
+
+Earned margins (ours) margins need the credit of the SORNN 2 ( 0)Coverage margins 2 ( 0)Widest fixed margin, 13.5 mm [6] 106 † (42) 2 ( 0) 2 ( 0) 5 ( 0) 2 ( 0)Zero margins [5] 137 † (72) 3 (2) 3 (2) 4 (3) 2 (1) 
+
+Along prioritized RRT-Connect paths [3] 
+
+Coverage margins 3 ( 0)
+
+Along RRT-Connect plans [2] 
+
+Synchronous, 1 cm clearance 60 † (29) 1 (1) 1 (1) 2 (2) 1 (1) Synchronous, no clearance 67 † (42) 3 (3) 4 (4) 8 (7) 3 (3) Asynchronous (TPG), 1 cm [18] 153 † (65) 4 (3) 5 (4) 5 (4) 4 (3) 
+
+Learned or reactive 
+
+Learned policy [14] 258 † (142) 206 † (131) 220 † (136) 164 † (131) 161 † (130) Barrier filter [19] 549 † (1) 549 † (0) 549 † (0) 557 † (0) 549 † (5) 2 0Earned margins (ours)  
+
+> 20
+
+Coverage margins  
+
+> 20
+
+Widest fixed margin, 13.5 mm  
+
+> 21
+
+Zero margins  
+
+> 30
+
+Coverage margins, RRT-Connect paths  
+
+> 11
+
+RRT-Connect, 1 cm clearance  
+
+> 33
+
+RRT-Connect, no clearance  
+
+> 43
+
+TPG, 1 cm clearance  
+
+> 161 130
+
+Learned policy  
+
+> 549 5
+
+Barrier filter       
+
+> 2 arms 3 arms 4 arms failed tasks two-arm contacts contact between two arms (full height) contact within one arm or with the mounting surface (upper half) 20 s time limit (lower half)
+
+Fig. 8. Outcome of each held-out task (columns, grouped by team size) per coordination layer, all with the SORNN; a mark is a failed task, colored by its cause. TABLE III MARGIN RULES IN THE PAYLOAD -CHANGE STREAMS ; LEG TIME RELATIVE TO OURS                                                   
+
+> Exceeded (%) Largest Leg Margins Streams Arm-arm All Legs 3–8 dev./margin time
+> All 600 streams
+> Coverage 524/600 64.11 5.50 29.2 0.98
+> Earned (ours) 510/600 80.009 0.010 3.5 –
+> First 200 streams
+> Coverage 169/200 34.55 6.12 5.0 0.98 + risk map 168/200 23.23 4.27 24.7 0.99 + risk map, earned 169/200 22.05 2.78 29.5 0.99 + risk map, floor 171/200 20.56 0.75 8.5 1.00
+> Earned (ours) 169/200 20.011 0.011 3.5 –
+
+than on their first two legs, and coverage margins, which stay narrow wherever granules exist, were exceeded in 5.5% of the samples (Table III). Earned margins, in contrast, were exceeded in 0.010% of these samples, over five hundred times less often. This is because a granule loses its credit as soon as the error leaves the boundary layer, and the measured floor then widens the margin with the error (Fig. 3(b) plots the deviation, the coverage margin and the earned margin of one arm, with dotted lines at the payload changes). In return, earned margins added 2% to the leg time and completed 510 of the 600 streams, against 524 with coverage margins, while contacts between two arms ended 8 and 6 streams. Upon careful inspection, three of these eight contacts came in the first leg, before any payload change, and in six every deviation of the failing leg stayed below its margin. The contact rate thus depends on what both rules share, and what earned margins change is the meaning of a margin: after a load change it still bounds the deviation, as premise (a) of the safety theorem asks. Finally, we also present results over the first 200 streams, which compare earned margins with three partial variants (Table III, lower part). We observe that each addition lowers the exceedances, but only together do they bring them near zero. The risk map alone lowered them by 29%, because the networks then hold fewer granules and their coverage margins MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 13 
+
+stay wider. Adding earned coverage without the floor lowered them by another third, since a margin then widens no further than the widest margin, which the larger errors exceed. The floor without earned coverage lowered them sixfold, but it lags the error between periodic reclassifications, because without a credit to withdraw nothing triggers an earlier one. Together, the two brought the exceedances to 0.011% at the leg time of the floor alone, since a withdrawal of credit triggers a reclassification within 20 ms and the floor then sets the margin from the error that caused it. 
+
+F. Deferred decisions remove most time-outs 
+
+Boundary cells are what our layer adds to a coordination diagram, and the live decision is how it resolves them. When boundary cells blocked the lower-ranked arm as conflicts do, the admission that Theorems 3 and 4 cover, 73 more held-out tasks reached the time limit (exact McNemar p < 10 −8). With the live decision, in contrast, a measurement admitted the lower-ranked arm in all but one of the 315 tasks in which it met a boundary cell. This is because only a measurement can resolve a boundary cell against a higher-ranked arm that has stopped, by showing that the stopped arm is clear. With either rule, all pairs of arms stayed apart. Fig. 9 follows one held-out task with four arms in which both the start and the goal conditions of the theorems fail. The frames show the payload boxes and each reference path as a tube whose radius is the final margin of its arm. The first arm goes at every step and the second and third meet only positive cells, so all three move at once. The fourth, whose path meets boundary cells against the first arm, waits at its start and again before a boundary cell until the first arm parks at its goal. It then passes the parked arm through the boundary band of Fig. 9(a), admitted by a live decision at each of its cells, while the two arms stay at least 12 mm apart. 
+
+G. Taut paths finish sooner 
+
+On the UR5 benchmark, the paths of SORPN are also taut. With exact tracking and zero margins, which isolate planning from control (Table IV), both path layers reached a similar success, and every failure was a graze of at most 1.3 mm between two links, which the distance sampling of Section VI allows. The SORPN paths, however, were nearly straight: with five to ten arms, their joint travel exceeded the straight distance by more than half in 0.9% of the tasks, against 15% along prioritized RRT-Connect (Fig. 10(a)). At the torque level, with coverage margins on both path layers, this advantage carried over and grew with the team. SORPN paths reduced the mean completion time by 13% on the held-out tasks and by 23% with five to ten arms, and where RRT-Connect detoured they finished in a median of 70% of its time (Fig. 10(b), over the tasks whose time changed by more than 1%, the last group from the workcell of Section VII-J). Most other tasks tie, because both planners keep the straight segment where it is free. In a ten-arm row layout, for example, two arms bent by RRT-Connect travel about 2 rad more than their straight joint distance, whereas the chains of SORPN leave them almost straight (Fig. 5(b)). We further tested SORPN on the dense layouts, where all goals share one zone and the arms crowd. There the gain was largest: SORPN paths completed 263 tasks against 251 (exact McNemar p = 0 .004 ) and finished 25% sooner. Taut paths also pass closer to the other arms, as in 21 held-out tasks with two arms within 10 mm against 13 along RRT-Connect, and the margins of Section VII-D absorb these closer passes. Because SORPN plans one agent at a time, it also planned ten arms faster than RRT-Connect in the joint space of all arms, and somewhat slower than prioritized RRT-Connect (Fig. 7(b)). 
+
+H. The SORNN trades accuracy for locality 
+
+RBF and ARC reach their accuracy with wide Gaussian kernels, whereas the SORNN keeps narrow granules, because its granules must localize the coverage and the credit that set the margins. As a result, along the same centralized RRT-Connect plans, RBF tracked most closely, with a median peak error 16% below that of the SORNN, and ARC least closely among the three, while SOA matched the SORNN in the median but exceeded 10 mrad in about a third of the tasks. The risk map adds to this trade: with earned margins, the networks ended the held-out tasks with 31% fewer granules, at a slightly larger peak error. Fig. 11 follows the shoulder of the most loaded arm in one held-out task, with shaded bands where its SORNN inserts granules. While the SORNN grows its first granules, its error rises above those of RBF, ARC and SOA, so narrow granules cost a transient where the arm enters an uncovered region, and PID lags far behind all four. Removing parts of the network, with coverage margins, shows where its accuracy comes from. Removing the radius term quadrupled the median peak error, and freezing the network at its first granule multiplied it by 3.6 and lost 13 tasks, so the robust term and growth carry most of the accuracy. Starting new granules at zero weight raised the error by 16%, and the IT2 and Lingras networks, which grow the same granules but apply no robust term, tracked with two and almost five times the error of the SORNN. 
+
+I. The theorems in practice 
+
+The start and goal conditions of Theorems 3 and 4, checked offline with the widest margins, held in three quarters of the held-out tasks, and our method completed all of these tasks but one, which ended in a contact within one arm. It also completed all but one of the other tasks, with all pairs of arms apart. For premise (a) of the safety theorem, the closest recorded quantity, the deviation against the margin in force, exceeded the margin in 5 of about 845,000 samples across the held-out, scale and dense sets, by at most 29%, because a margin that the arm has not earned stays wide and the measured floor widens it as soon as the error grows. The bounded floor of Theorem 4 is the premise that failed. In two dense layouts that coverage margins completed, peak errors of 14 and 26 mrad widened the margins beyond the widest one, and a waiting arm reached the time limit. The 15 time-outs of the Panda benchmark share this cause. These two layouts are the only tasks of the three UR5 sets whose MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 14 (1) t = 0.0 s (2) t = 0.7 s (3) t = 1.3 s (4) t = 2.1 s       
+
+> 020 40 60 80 100 120 140
+
+sample k of arm 1 (rank 1)  
+
+> 020 40 60
+> sample  l of arm 4 (rank 4)
+> (1) (2) (3) (4)
+
+(a) Rough coordination diagram and executed progress            
+
+> positive became positive boundary negative 0.00 0.25 0.50 0.75 1.00 1.25 1.50 1.75 2.00
+
+time (s)    
+
+> arm 4 arm 3 arm 2 arm 1 (1) (2) (3) (4)
+
+(b) Decisions of the arms, highest rank on top    
+
+> go defer: live decision accepted wait at goal
+
+Fig. 9. Execution of a four-arm held-out task: frames in time order, (a) coordination diagram of arms 1 and 4 with the executed progress, and (b) decision of each arm over time. TABLE IV PATH LAYERS WITH EXACT TRACKING AND ZERO MARGINS : SUCCESS (%) PER TEAM SIZE , CONTACTS , MEDIAN TIME TO THE GOALS AND JOINT TRAVEL OVER THE STRAIGHT DISTANCE ; BOLD : BEST SUCCESS 
+
+Benchmark [14] Scale set Arms 2 3 4 5 6 7 8 9 10 Cont. Time (s) Travel 
+
+Zero margins, exact tracking 
+
+SORPN paths (ours) 100 100 98.7 97.0 100 98.0 98.0 97.0 97.0 14 1.28 1.01 Prioritized RRT-Connect paths [3] 100 100 100 99.0 100 99.0 100 97.0 97.0 8 1.40 1.19 RRT-Connect, no clearance [2] 98.7 100 100 100 100 100 100 95.0 95.0 3 1.34 1.94 Learned policy [14] 89.7 77.8 51.3 54.0 45.0 36.0 31.0 14.0 8.0 437 1.45 1.18 Barrier filter [19] 50.0 19.4 1.3 1.0 0 0 0 0 0 7 1.98 0.97 1.05 1.25 1.5 1.75 2
+
+executed travel / straight distance 
+
+> 010 20 30 40 50 60
+> tasks above (%)
+
+(a) Detours     
+
+> 2-4 arms 5-10 arms dense work-cell 0.2 0.3 0.4 0.6 0.8 11.4
+> time ratio, SORPN / RRT-Connect
+> 84% tied 52% tied 32% tied 72% tied
+
+(b) Completion 
+
+> SORPN paths RRT-Connect paths 2-4 arms, benchmark 5-10 arms dense layouts
+
+Fig. 10. Paths of SORPN (blue) and prioritized RRT-Connect (orange): (a) joint travel over the straight distance and (b) completion time. 
+
+outcome the margin rule changed. Earned margins thus trade a little liveness for validity where the errors outgrow the widest margin, a trade that we believe suits workcells, since a time-out leaves the arms apart. 
+
+J. Bottle relay on a ceiling workcell 
+
+The physical ceiling workcell relays bottles from a counter through arms 4, 3 and 2, one arm moving at a time. We ask whether our planner and coordination layer let its arms work together, on the physical cell and, with earned margins and deferred decisions, for all four arms in its model, although the load of an arm changes at every hand-over. A cycle brings one bottle of unknown mass into the line in two phases of simultaneous motion. Between the phases the bottles change hands with the arms at rest, and at two hand-overs the grippers come closer than the smallest sum of two margins, so that only a deferred decision can admit them. The waypoints are poses taught on the workcell or points on a taught approach, and in the model a third hand-over passes each bottle on to arm 1, so that all four arms move at once. On the physical workcell, with arm 1 parked, the relay ran to completion (Fig. 12(a)). Before each move, our planner and MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 15 −2 −1          
+
+> q2 (rad)  enlarged in (g) −3 03peak 76 mrad −3 03−3 03−3 030.0 0.5 1.0 1.5 2.0 2.5 3.0 3.5 4.0
+
+time (s) 
+
+> −3 03−4 −2 024
+> e2 (mrad)
+
+(g)    
+
+> 0.0 0.2 0.4 0.6
+
+time (s) 
+
+> 010 20 30
+> granules  N of the SORNN
+
+(h) (a) (b) PID 
+
+(c) RBF 
+
+(d) ARC 
+
+(e) SOA 
+
+(f) SORNN (ours) 
+
+> e2 (mrad)
+
+reference PID RBF ARC SOA SORNN (ours) SORNN inserts granules 
+
+Fig. 11. Tracking along one centralized RRT-Connect plan, arm carrying 2.9 kg: (a) shoulder reference (dashed) and responses, (b)–(f) error of each controller, (g) first 0.6 s, and (h) granules of the SORNN. (a) 1. phase A  
+
+> arm 4 arm 3
+
+2. hand-over 1 
+
+> arm 4 arm 3 arm 2
+
+3. phase B  
+
+> arm 4 arm 3 arm 2
+
+4. hand-over 2 
+
+> arm 3 arm 2
+> 01
+> angle (rad)
+
+(b) tracking in phase A      
+
+> arm 2 (j2) arm 3 (j1) arm 4 (j1) reference
+> 048waits 1.1 s arm 2
+> 048
+> tracking error (mrad)
+> arm 3
+> 04812
+
+time (s)   
+
+> 048waits 2.3 s arm 4
+> 025 50 75 100
+> closest two arms (mm)  phase A 23.1 30.7 phase B 23.5
+
+(c) clearance: planned (dashed), measured      
+
+> 0510 0510
+
+time in the phase (s)         
+
+> −4 04
+> meas.  − plan (mm)
+> S1 S2 A0 ARBB1 T1 T2 T3
+> 02468
+> tracking error (mrad)
+> setup cycle teardown peak RMS arm 2 arm 3 arm 4
+
+(d) every coordinated move 
+
+Fig. 12. Relay on the physical ceiling workcell, arm 1 parked: (a) frames of the run, (b) tracking in phase A, (c) hull-model distance of the closest two arms at the planned and measured joint angles, and (d) error per move. 
+
+coordination layer planned it on the cell’s computer within about a second and coordinated it in the model, and the arms’ own position controllers executed the resulting references at the speed of the cell’s existing program, 0.16 rad/s. Three taught poses were adjusted on the cell before the run, the last centimeters of each hand-over were a short scripted move, and an operator confirmed each grip. In phases A and B all three arms moved at once, and in phase A the coordination layer held arm 2 at its start and stopped arm 4 before hand-over 1, as planned. As a result, the two phases took 41% and 36% of the time that the same motions take one after the other. The coordinated plans transferred to the physical arms. Over the planned moves, the tracking error peaked at 8.2 mrad (Fig. 12(b),(d)), and the measured angles trailed the reference MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 16                                                                                                                                                      
+
+> TABLE V MODEL OF THE CEILING WORKCELL : 200 RANDOM TASKS (FAILURES BY CAUSE ,TIME TO THE GOALS ,JOINT TRAVEL ,TASKS CLOSER THAN 5MM )AND
+> 20 RELAY RUNS OF 12 CYCLES
+> Random tasks Relay Coordination Ctrl. Done Arm-arm Limit No plan Reach (s) Travel <5 mm Runs Cycle (s) Min. (mm) <5 mm
+> Along SORPN paths (ours)
+> Earned margins (ours) SORNN 199 0102.20 1.03 10 20 5.47 6.1 0/240 Coverage margins SORNN 199 0102.18 1.03 10 20 5.42 5.5 0/240 Boundary cells wait, coverage margins SORNN 160 040 02.04 1.03 90–––Widest fixed margin, 13.5 mm [6] SORNN 199 0102.23 1.03 10 20 5.83 6.4 0/240 RBF 199 0102.22 1.03 10 20 5.80 7.9 0/240 Zero margins [5] SORNN 199 1001.88 1.03 24 13 4.95 0.5 156/165 RBF 200 0001.88 1.03 25 20 4.92 3.8 240/240
+> Along prioritized RRT-Connect paths [3]
+> Coverage margins SORNN 199 0103.01 1.24 11 20 8.89 5.7 0/240
+> Along RRT-Connect plans [2]
+> Synchronous, 1 cm clearance SORNN 200 0002.62 1.46 220 9.28 0.9 33/240 Synchronous, no clearance SORNN 198 0022.53 1.44 40 15 8.94 0.0 110/187 14812
+> cycle
+> 10 12 14
+> margin (mm)  widest fixed earned (ours)
+> (a)
+> 14812
+> cycle
+> 5.0 5.5 6.0
+> cycle time (s)  widest fixed earned (ours) zero (RBF)
+> (b)
+> Fig. 13. Relay of all four arms in the model: (a) margin and (b) cycle time per cycle, means over 20 runs.
+
+by about 25 ms in every arm, a delay that explains most of the error (dashed in Fig. 12(b)) and leaves the relative timing of the arms intact. The distance between the closest two arms, evaluated in the hull model at the measured joint angles, therefore stayed within 1.6 mm of the planned distance whenever the arms were closer than 40 mm (Fig. 12(c)). In Fig. 12(d), S1–S2 and T1–T3 are the setup and teardown moves and A0, R and B1 the moves of arm 4 alone, and the shaded bands in (b) and (d) mark the motion of all three arms. For ease of analysis and conciseness, we present the relay results of the model averaged over its 20 runs (Table V and Fig. 13). Our method completed every run with about a third of the motion time per cycle that moving one arm at a time along the same paths takes. The deferred decisions are what let two grippers meet: when boundary cells waited, the arms stopped short of every hand-over, and with zero margins two grippers touched in 7 of the 20 runs. With coverage margins on both path layers, SORPN paths also took 39% less time per cycle than prioritized RRT-Connect paths. The margins narrowed as the arms earned them (Fig. 13(a)), more slowly than coverage margins, because a granule earns credit only while its arm tracks inside the boundary layer and every hand-over brings a new bottle. RBF tracked these arms more closely, at a fifth of the peak error of the SORNN, but with the widest fixed margin its cycles took about as long as those of the SORNN. A cycle with earned margins took 6% less time than with the widest fixed margin and 1% more than with coverage margins, and every deviation stayed below its earned margin. On the 200 random tasks of the model, our method com-pleted 199 without a contact, one fewer than centralized RRT-Connect. In the remaining task, the live decision kept refusing a boundary cell until the time limit. These results follow a similar pattern to those of the UR5 arms: with coverage margins on both path layers, the arms reached their goals 28% sooner along SORPN paths than along prioritized RRT-Connect paths, and 17% sooner than along centralized RRT-Connect plans with 1 cm clearance. VIII. C ONCLUSION 
+
+This work introduced margins that each arm of a multi-arm workcell earns in closed loop. A self-organizing rough neural network in each torque loop learns an interval of the torque that its model misses and earns credit where its arm tracks accurately, and a rough coordination diagram turns the resulting margins into go, wait or defer decisions along the taut paths of a self-organizing rough path network. Through our results, we showed that earned margins still bound the arms after their payloads change, exceeded in 0.01% of the samples of payload-change streams against 5.5% for coverage margins, and that they turn most contacts of executed collision-free plans into completed tasks, from 28 contacts to 5 on the Panda benchmark of [4]. We also showed that our planner scales to ten arms, outperforming each baseline within 60 s from six arms on, that deferred decisions remove most time-outs, and that taut paths finish tasks 13 to 25% sooner than prioritized RRT-Connect paths. On a physical ceiling workcell, three arms executed our coordinated plans together under their own position controllers, and in its model all four arms relayed bottles in a third of the serial cycle time. APPENDIX APROOFS 
+
+A. Proof of Theorem 1 Proof. We drop the arm index, write d for the number of joints, and take the weights of Assumption 1, the weight errors MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 17 
+
+and the function V of Theorem 1. With the control (5), (2) becomes M˙s+Cs = F−Ks −u, where u = η+ ⊙y+η− ⊙y.Since ˙M − 2C is skew symmetric and the ideal weights are constant, 
+
+˙V = s⊤(F − u) − s⊤Ks −∑︂ 
+
+> j
+
+1
+
+γj∑︂ k(︁ 
+
+˜wkj ˙wkj + ˜ wkj ˙wkj )︁ .
+
+Let y⋆j =∑︁ k μkw⋆kj + (1 − c)ρ0,j and y⋆j =∑︁ k μkw⋆kj −
+
+(1 − c)ρ0,j be the ideal bounds, so that yj = y⋆j − μ⊤ ˜wj and 
+
+yj = y⋆j − μ⊤ ˜wj . For joint j,
+
+sj (Fj − uj ) = sj η+ 
+
+> j
+
+μ⊤ ˜wj + sj η− 
+
+> j
+
+μ⊤ ˜wj
+
++ sj η+ 
+
+> j
+
+(Fj − y⋆j ) + sj η− 
+
+> j
+
+(Fj − y⋆j ).
+
+By Assumption 1, Fj − y⋆j ≤ εa and Fj − y⋆j ≥ − εa, while both differences are bounded in magnitude by Bj , the width of the ideal interval plus εa. If sj > 0, the third term is at most |sj |εa and the fourth is at most sj η− 
+
+> j
+
+Bj . Since s η −(s) = 
+
+s/ (1 + e2s/ϵ ) ≤ s e −2s/ϵ ≤ ϵ/ (2 e) for s > 0, the fourth term is at most Bj ϵj /(2 e). The case sj < 0 is symmetric. With the laws (6), the parameter terms of ˙V equal 
+
+−∑︂ 
+
+> k
+
+μksj(︁ η+ 
+
+> j
+
+˜wkj + η− 
+
+> j
+
+˜wkj )︁ + κ∑︂ 
+
+> k
+
+μk ωkj (ω⋆kj − ωkj ),
+
+where ωkj = wkj − wkj and ω⋆kj = w⋆kj − w⋆kj ≥ 0. The first sum cancels the first two terms of sj (Fj − uj ) exactly, and the second is at most κ
+
+> 4
+
+∑︁ k(ω⋆kj )2 because μk ≤ 1 and 
+
+ω(ω⋆ − ω) ≤ (ω⋆)2/4. The projection onto the convex set 
+
+{w ≤ w, |wkj |, |wkj | ≤ wmax ,j }, which contains the ideal weights, does not increase the parameter part of V . Summing over the joints and using ∑︁ j |sj | ≤ √d∥s∥ gives (8). Every estimate and every ideal weight lies in 
+
+[−wmax ,j , w max ,j ], so each weight error is at most 2wmax ,j 
+
+in magnitude and the parameter part of V is at most 
+
+P = 4∑︁ j N w 2max ,j /γ j for N granules. By (8), ˙V < 0
+
+whenever ∥s∥ > ρ s =(︁ √dε a +√︁ dε 2 
+
+> a
+
++ 4 kmin c0)︁ /(2 kmin ).Let λmin , λ max bound the eigenvalues of M. If 
+
+V > 12 λmax ρ2 
+
+> s
+
++ P , then 12 s⊤Ms > 12 λmax ρ2
+
+> s
+
+, so ∥s∥ > ρ s
+
+and V decreases. Hence V enters the set {V ≤ 12 λmax ρ2 
+
+> s
+
++P }
+
+in finite time and stays there, where 12 λmin ∥s∥2 ≤ V gives the ultimate bound ∥s∥ ≤ √︁ (λmax ρ2 
+
+> s
+
++ 2 P )/λ min . If εa = 0 ,then ˙V ≤ − kmin ∥s∥2+c0, and integrating over [t0, t 0+T ] with 
+
+V ≥ 0 gives kmin ∫︁ t0+Tt0 ∥s∥2 ≤ V (t0)+ c0T . By the argument above, V never exceeds ¯V = max {V (0) , 12 λmax ρ2 
+
+> s
+
++ P },since it decreases whenever it lies above the second term, so V (t0) ≤ ¯V for every t0, and the mean of ∥s∥2 over any interval of length T is at most ¯V / (kmin T ) + c0/k min .
+
+B. Proof of Theorem 2 Proof. (i) Every new center is farther than dmin from every existing one and lies in the compact set Ω, so the centers form a dmin -separated set and their number is at most the packing number ¯N .(ii) Let c− = c(z) be the coverage at the insertion input z
+
+just before the insertion ( c− = 0 for the first granule). The new granule has μnew (z) = 1 , so 1 − c+(z) = (1 − c−(z))(1 −
+
+μnew (z)) = 0 , and the change of the upper output at z is 
+
+μnew (z)(1 − c−)ρ0 − (1 − c−)ρ0 = 0. The lower output is treated in the same way. The torque (5) depends on the network only through y, y and is therefore continuous at the insertion state. The state s is continuous, and the ideal weights of the new structure may differ from those of the old one. Since all estimated and ideal weights are bounded by wmax ,j and at most ¯N granules exist, the parameter part of V changes by at most J = 4 ¯N∑︁ j w2max ,j /γ j .(iii) Between two insertions Theorem 1 applies. There are at most ¯N insertions, each followed by a jump of V of at most J,so V stays bounded over the whole run and the conclusions of Theorem 1 hold after the last insertion. The risk map decides only whether an insertion that the coverage and distance tests allow takes place, so (i) to (iii) hold for any risk map, and the credits (9) do not enter the closed loop (2), (5), (6). 
+
+C. Proof of Theorem 3 Proof. Let arm i belong to agent h and arm j to a lower-ranked agent o. Within the margins every collision point of arm 
+
+i lies within ρh of its position at the reference, and likewise for j, so dij (qi, qj ) ≥ dij (qri , qrj ) − ρh − ρo. While h moves between its samples k and k +1 and o between l and l +1 , the reference distance is at least Dkl by (b), so the true distance is at least Dkl − mkl , where mkl is the pair margin with which the cell was admitted. Agent o occupies its start cells from the beginning, and these are positive by (c). It enters every later sample l only when all cells (k, l ) with k ≥ kh(t)
+
+are positive with the margins of the last reclassification, by (d). Afterwards the remaining samples of h only shrink as h
+
+advances, and the admitted cells keep their class, so an agent that holds its position stays in samples whose remaining cells were positive when it entered them. By (a) the arms stay within the margins with which these cells were admitted, so every cell that the two agents can occupy at the same time satisfies 
+
+Dkl −mkl ≥ θkl ≥ 0, and dij ≥ θkl . The admission rule never constrains a higher agent by a lower one, and every pair of different agents is ranked, so all such pairs are covered. 
+
+D. Proof of Theorem 4 Proof. We argue by induction on the rank. The first agent has no higher agent, so its admissible sample is always the end of its path. Its progress l along the path, counted in samples, starts from rest, accelerates at most at the rate ¯a
+
+that the joint acceleration limit allows, up to the speed limit, and brakes along ˙l =√︁ 2¯ a(lf − l) toward its final sample 
+
+lf , which it reaches in finite time, so its reference reaches its goal in finite time. Suppose that the references of agents 
+
+1, . . . , p − 1 reach their goals by time Tp−1, and let Tf be the time after which the floor of (14) stays below the widest margin. Agent p never constrains a higher agent and never moves backwards, so the induction hypothesis is not affected by it. After max( Tp−1, T f ), every higher agent sits at its final sample and every margin is at most the widest margin, because the first term of (14) reaches the widest margin only at cβ = 0 .The cells between the final samples and every sample of agent 
+
+p are positive with the widest margins by the goal condition, and a cell that is positive with a pair margin stays positive MULTI-ARM COORDINATION WITH SELF-ORGANIZING ROUGH NEURAL NETWORKS 18 
+
+with any smaller one by (13), so these cells are positive at every later reclassification. The admissible sample of agent p
+
+is then the end of its path, which its reference reaches in finite time by the same braking argument. Coupled arms form one agent and are covered by the same argument. APPENDIX BA PRODUCTION STREAM OF ONE ARM 
+
+One arm runs 20 production cycles of about 13 s, each with two pick-and-place transfers of 0.5 to 4 kg and one 30 cm weld seam at 6 cm/s with a 1.2 kg torch, with joint noise, in five programs per controller (Fig. 4 shows one). The SORNN without layers followed the seams with an RMS deviation of 0.075 mm, against 0.177 mm for RBF, because a local granule follows the sign changes of Coulomb friction on a slow seam that a wide kernel averages out, whereas RBF tracked the transfers more closely. From the third cycle on its interval contained the residual torque of the plant in 65 to 78% of the control steps on the three large joints and in almost all steps on the wrist, and across its insertions the torque changed by less than the 99th percentile of its ordinary step-to-step changes, as Theorem 2 predicts. With attribute layers the proximal torques swung between their limits in four of the five programs. CONFLICTS OF INTEREST 
+
+The authors declare no conflicts of interest. DATA AVAILABILITY STATEMENT 
+
+The source code, every task set with the generator seeds of the generated sets, the tuning records and the per-task result records supporting this study will be made publicly available on GitHub. REFERENCES [1] S. Pellegrinelli, N. Pedrocchi, L. Molinari Tosatti, A. Fischer, and T. Tolio, “Multi-robot spot-welding cells for car-body assembly: Design and motion planning,” Robot. Comput.-Integr. Manuf. , vol. 44, p. 97, 2017. [2] J. J. Kuffner and S. M. LaValle, “RRT-connect: An efficient approach to single-query path planning,” in Proc. IEEE Int. Conf. Robot. Autom. (ICRA) , 2000, pp. 995–1001. [3] M. ˇ C´ ap, P. Nov´ ak, A. Kleiner, and M. Seleck´ y, “Prioritized planning algorithms for trajectory coordination of multiple mobile robots,” IEEE Trans. Autom. Sci. Eng. , vol. 12, no. 3, pp. 835–849, 2015. [4] Y. Shaoul, I. Mishani, M. Likhachev, and J. Li, “Accelerating search-based planning for multi-robot manipulation by leveraging online-generated experiences,” in Proc. Int. Conf. Automated Planning Schedul-ing (ICAPS) , vol. 34, 2024, arXiv:2404.00143. [5] M. ˇ C´ ap, J. Gregoire, and E. Frazzoli, “Provably safe and deadlock-free execution of multi-robot plans under delaying disturbances,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) , 2016, pp. 5113–5118. [6] S. L. Herbert, M. Chen, S. Han, S. Bansal, J. F. Fisac, and C. J. Tomlin, “FaSTrack: A modular framework for fast and guaranteed safe motion planning,” in Proc. IEEE Conf. Decis. Control (CDC) , 2017, pp. 1517– 1522. [7] Z. Yuan and M. Zhu, “Distributed safe learning and planning for multirobot systems,” IEEE Trans. Autom. Control , vol. 70, no. 12, pp. 7802–7817, 2025. [8] J. F. Fisac, A. K. Akametalu, M. N. Zeilinger, S. Kaynama, J. Gillula, and C. J. Tomlin, “A general safety framework for learning-based control in uncertain robotic systems,” IEEE Trans. Autom. Control , vol. 64, no. 7, pp. 2737–2752, 2019. [9] Y. Zhao and J. A. Farrell, “Localized adaptive bounds for online approximation based control,” in Proc. IEEE Conf. Decis. Control Eur. Control Conf. , 2005, pp. 789–795. [10] Y. Zhao and J. A. Farrell, “Self-organizing approximation-based control for higher order systems,” IEEE Trans. Neural Netw. , vol. 18, no. 4, pp. 1220–1231, 2007. [11] Z. Pawlak, “Rough sets,” Int. J. Comput. Inf. Sci. , vol. 11, no. 5, pp. 341–356, 1982. [12] P. A. O’Donnell and T. Lozano-P´ erez, “Deadlock-free and collision-free coordination of two robot manipulators,” in Proc. IEEE Int. Conf. Robot. Autom. (ICRA) , 1989, pp. 484–489. [13] Y. Yao, “Three-way decisions with probabilistic rough sets,” Inf. Sci. ,vol. 180, no. 3, pp. 341–353, 2010. [14] H. Ha, J. Xu, and S. Song, “Learning a decentralized multi-arm motion planner,” in Proc. Conf. Robot Learning (CoRL) , vol. 155, 2020, pp. 103–114. [15] M. Lai, K. Go, Z. Li, T. Kr¨ oger, S. Schaal, K. Allen, and J. Scholz, “RoboBallet: Planning for multirobot reaching with graph neural networks and reinforcement learning,” Sci. Robot. , 2025, doi: 10.1126/scirobotics.ads1204. [16] S. Quinlan and O. Khatib, “Elastic bands: Connecting path planning and control,” in Proc. IEEE Int. Conf. Robot. Autom. (ICRA) , 1993, pp. 802–807. [17] J. Schulman, Y. Duan, J. Ho, A. Lee, I. Awwal, H. Bradlow, J. Pan, S. Patil, K. Goldberg, and P. Abbeel, “Motion planning with sequential convex optimization and convex collision checking,” Int. J. Robot. Res. ,vol. 33, no. 9, pp. 1251–1270, 2014. [18] P. Huang, R. Liu, S. Aggarwal, C. Liu, and J. Li, “APEX-MR: Multi-robot asynchronous planning and execution for cooperative assembly,” in Proc. Robot.: Sci. Syst. (RSS) , 2025. [19] L. Wang, A. D. Ames, and M. Egerstedt, “Safety barrier certificates for collisions-free multirobot systems,” IEEE Trans. Robot. , vol. 33, no. 3, pp. 661–674, 2017. [20] J. S. Grover, C. Liu, and K. Sycara, “Deadlock analysis and resolution for multi-robot systems,” in Algorithmic Foundations of Robotics XIV (Proc. WAFR) , 2021, pp. 294–312. [21] J. Chen, J. Li, C. Fan, and B. C. Williams, “Scalable and safe multi-agent motion planning with nonlinear dynamics and bounded disturbances,” in 
+
+Proc. AAAI Conf. Artif. Intell. , vol. 35, no. 13, 2021, pp. 11 237–11 245. [22] T. Koller, F. Berkenkamp, M. Turchetta, and A. Krause, “Learning-based model predictive control for safe exploration,” in Proc. IEEE Conf. Decis. Control (CDC) , 2018, pp. 6059–6066. [23] J.-P. Calliess, “Conservative decision-making and inference in uncertain dynamical systems,” DPhil thesis, University of Oxford, 2014. [24] A. Dixit, L. Lindemann, S. X. Wei, M. Cleaveland, G. J. Pappas, and J. W. Burdick, “Adaptive conformal prediction for motion planning among dynamic agents,” in Proc. Learn. Dyn. Control Conf. (L4DC) ,vol. 211, 2023, pp. 300–314. [25] A. Gotovos, N. Casati, G. Hitz, and A. Krause, “Active learning for level set estimation,” in Proc. Int. Joint Conf. Artif. Intell. (IJCAI) , 2013, pp. 1344–1349. [26] A. Lederer, A. Capone, T. Beckers, J. Umlauft, and S. Hirche, “The impact of data on the stability of learning-based control,” in Proc. Learn. Dyn. Control Conf. (L4DC) , vol. 144, 2021, pp. 623–635. [27] B. Zhang, Z. Zhou, and R. Vasudevan, “Provably-safe, online system identification,” in Proc. Robot.: Sci. Syst. (RSS) , 2025. [28] R. M. Sanner and J.-J. E. Slotine, “Gaussian networks for direct adaptive control,” IEEE Trans. Neural Netw. , vol. 3, no. 6, pp. 837–863, 1992. [29] B. Yao and M. Tomizuka, “Adaptive robust control of SISO nonlinear systems in a semi-strict feedback form,” Automatica , vol. 33, no. 5, pp. 893–900, 1997. [30] J. Platt, “A resource-allocating network for function interpolation,” 
+
+Neural Comput. , vol. 3, no. 2, pp. 213–225, 1991. [31] G.-B. Huang, P. Saratchandran, and N. Sundararajan, “A generalized growing and pruning RBF (GGAP-RBF) neural network for function approximation,” IEEE Trans. Neural Netw. , vol. 16, no. 1, pp. 57–67, 2005. [32] P. Lingras, “Rough neural networks,” in Proc. Int. Conf. Inf. Process. Manage. Uncertainty Knowl.-Based Syst. (IPMU) , 1996, pp. 1445–1450. [33] C.-F. Juang and Y.-W. Tsao, “A self-evolving interval type-2 fuzzy neural network with online structure and parameter learning,” IEEE Trans. Fuzzy Syst. , vol. 16, no. 6, pp. 1411–1424, 2008. [34] E. Todorov, T. Erez, and Y. Tassa, “MuJoCo: A physics engine for model-based control,” in Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS) , 2012, pp. 5026–5033.

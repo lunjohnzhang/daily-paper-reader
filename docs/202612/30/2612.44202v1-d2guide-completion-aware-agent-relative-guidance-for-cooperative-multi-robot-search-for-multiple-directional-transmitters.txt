@@ -1,0 +1,821 @@
+Title: D^2Guide: Completion-Aware Agent-Relative Guidance for Cooperative Multi-Robot Search for Multiple Directional Transmitters
+
+URL Source: https://arxiv.org/pdf/2612.44202v1
+
+Published Time: Tue, 29 Dec 2026 06:04:54 GMT
+
+Number of Pages: 21
+
+Markdown Content:
+> Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam
+
+# D2Guide: Completion-Aware Agent-Relative Guidance for Cooperative Multi-Robot Search for Multiple Directional Transmitters ∗
+
+# Lyuzhou Ye 
+
+University of North Texas Denton, Texas, USA lyuzhouye@my.unt.edu 
+
+# Thanh Dat Le 
+
+University of North Texas Denton, Texas, USA thanhle5@my.unt.edu 
+
+# Heng Fan 
+
+University of North Texas Denton, Texas, USA heng.fan@unt.edu 
+
+# Yan Huang 
+
+University of North Texas Denton, Texas, USA yan.huang@unt.edu 
+
+## Abstract 
+
+Cooperative search for directional transmitters is difficult because narrow beams and urban obstacles make received signal strength (RSS) measurements informative only in scattered regions. Trans-mitters continue to emit after discovery, so aggregate radio maps can draw agents back to sources they have already found. We pro-pose D 2Guide, a framework that guides each agent toward likely locations of the remaining transmitters. A pretrained SymNet model estimates a shared localization belief from the team’s RSS measure-ments. When an agent confirms a transmitter, the team suppresses predictions near the confirmation position. Each agent projects the remaining belief onto a Direction-Distance Disk (D 2), where angle encodes bearing and radius encodes distance. Soft weights emphasize each location for the agents closest to it. A shared rein-forcement learning policy selects actions from these agent-specific observations. In urban simulations with four agents and oracle proximity confirmation, D 2Guide achieves 87 .72% success across three training seeds, compared with 72 .45% for proximal policy optimization (PPO) with the same training budget and the exact ag-gregate radio map. Mean episode length falls from 200.57 to 137.33 steps. In a matched comparison using one training seed, a uniformly weighted disk improves success and shortens searches relative to a resized belief map. Across three seeds, policies trained with soft weights save 12.47 steps on average over those trained with uniform weights, with no consistent gain in four-agent success. Suppression reduces revisits but can mask nearby unresolved sources. 
+
+## CCS Concepts 
+
+• Computing methodologies → Multi-agent systems .
+
+## Keywords 
+
+Cooperative multi-robot search, directional transmitter localization, multi-agent reinforcement learning, agent-relative observations 
+
+> ∗Supplementary material follows the references. Code will be available at https://github.com/GeoAICenter.
+> Proc. of the 26th International Conference on Autonomous Agents and Multiagent Systems (AAMAS 2027), M. Baldoni, F. Fang, W. Yeoh, N. Yorke-Smith (eds.), 3–7 May 2027, Hanoi, Vietnam .
+
+ACM Reference Format: 
+
+Lyuzhou Ye, Thanh Dat Le, Heng Fan, and Yan Huang. 2027. D 2Guide: Completion-Aware Agent-Relative Guidance for Cooperative Multi-Robot Search for Multiple Directional Transmitters. In Proc. of the 26th International Conference on Autonomous Agents and Multiagent Systems (AAMAS 2027), Hanoi, Vietnam, 3–7 May 2027 , IFAAMAS, 9 pages. 
+
+## 1 Introduction 
+
+Locating signal sources is a fundamental problem in wireless sens-ing, spectrum monitoring, and mobile environmental perception. Applications include unauthorized transmitter detection, radioac-tive source search, and search and rescue [5, 22, 41]. Compared with fixed sensors, mobile robots (hereafter, agents) can actively collect measurements and adapt their trajectories under limited time, energy, and sampling budgets [17, 24, 40]. We focus on di-rectional transmitters, whose narrow beams and urban blockage restrict useful source evidence to small, fragmented regions [36]. Other transmitters can further mask a weak source’s contribution. The agents share measurements, positions, and discoveries. Each chooses its own actions to help the team confirm every transmitter within a fixed search budget. Radio map estimation methods infer dense signal fields from sparse measurements and environmental context [19, 21, 32]. In RoLocMe [18], predicted radio maps guide exploration. In direc-tional, obstructed scenes, strong received-power regions need not coincide with the sources [35]. Even after an agent finds a transmit-ter, its beam remains visible on the map and can draw other agents back to the same source. A transmitter-localization map uses sparse measurements and building context to predict likely source positions across the search area. We call this map a localization belief. Each peak is a hypothesis about where a source lies. Existing methods commonly combine a local crop centered on the agent with a resized view of the entire map [18]. Applied to a localization belief, the local crop may contain no useful target cue when the predicted sources are far away. The resized global view includes those sources but compresses spatial detail and leaves the policy to infer their directions and distances relative to the agent. We propose D 2Guide, a completion-aware, agent-relative guid-ance framework for cooperative multi-agent search (Figure 1). We arXiv:2612.44202v1 [cs.RO] 28 Dec 2026 Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+use SymNet [37], pretrained with the transmitter-drop augmen-tation of SymNetPro [35], to estimate a shared localization belief from the team’s accumulated measurements. We retain SymNet’s architecture and the pretraining objective from those works and freeze its weights during policy learning. When an agent confirms a transmitter, the team records the agent’s position and masks the surrounding region of the belief map. The resulting active belief highlights the remaining hypotheses without modifying RSS mea-surements or separating the signals from individual sources. The Direction-Distance Disk (D 2) expresses this active belief relative to each agent. The bearing of a location determines its angle on the disk, and its distance determines the radius. The disk makes distant hypotheses available alongside the agent’s local ob-servations. Soft distance-based weighting scales the belief at each location according to the agent’s distance relative to the rest of the team. For example, two agents can see the same peak at different bearings, with a stronger cue for the nearer agent. Our contributions are as follows. 
+
+• We introduce shared completion-aware belief updates. A discovery by one agent suppresses nearby predictions for the entire team, even though the transmitter continues emitting. 
+
+• We develop the D 2 observation. It combines agent-relative projection and soft distance weights so each agent sees the bearing and range of distant hypotheses from its own posi-tion. 
+
+• We compare against policies using sampled RSS, estimated ra-dio maps, and exact aggregate radio maps. With four agents, D2Guide reaches 87 .72% success versus 72 .45% for budget-matched PPO with the exact map. 
+
+• We separate the effects of projection and weighting through retraining, test the use of directional cues, and examine how sharing, noise, and confirmation errors affect search. 
+
+## 2 Related Work 
+
+Early mobile localization methods used predefined paths [11, 15, 16, 25]. Single-agent reinforcement learning (RL) has been applied to in-terference localization, radiation source search, and general source localization [9, 20, 34]. Multiple agents can collect measurements in parallel. A centralized policy selects joint actions [33]. With decentralized execution, each agent selects its own action from an individual observation [2, 3, 18]. Alagha et al. [4] find that enumerating joint actions scales poorly compared with decentralized alternatives for radioactive source localization. We use independent PPO with shared parameters [28]. MAPPO can use a centralized critic [38], whereas our critic sees only its agent’s observation. Multi-agent active search also connects sensing decisions to shared beliefs. Scerri et al. [27] use distributed Bayesian filtering and entropy-based path planning to coordinate UAV teams searching for multiple RF emitters. Ghods et al. [10] develop decentralized posterior-sampling strategies for sparse targets under noisy region sensing. Igoe et al. [13] learn multi-agent sensing policies from shared belief representations. Dames et al. [7] estimate the number and locations of moving targets with a robot team. Nguyen et al. [23] plan a UAV’s path to detect and track multiple radio-tagged objects. In our setting, a transmitter remains visible to the sensors after discovery. The team must therefore track which sources it has confirmed as well as where the sources are likely to be. RoLocMe [18] uses estimated radio maps to guide exploration, and LRM-MSL [39] uses local radio maps to locate multiple sources. Our focus is how to present source-location predictions to indi-vidual agents. Polar scan matching uses raw laser ranges [8], and swarm policies encode relative neighbor observations [12]. Our disk projects a shared belief over unresolved source locations. Like Voronoi coverage [6], our weighting favors nearer agents, but a loca-tion can contribute to several agents’ disks. Suppression resembles inhibition of return in visual attention [14]. Here a confirmation triggers a persistent update for the entire team. 
+
+## 3 Method 3.1 Problem Formulation 
+
+We formulate cooperative search as a partially observable Markov decision process on an 𝐻 × 𝑊 grid of 1 m cells. Let 𝐵 denote the known building map, with 1 for buildings and 0 for free cells. The environment contains an unknown set T = {𝜏 1, . . . , 𝜏 𝐾 } of sta-tionary directional transmitters, each with its own location and antenna orientation. The simulator uses 𝐾 for termination and eval-uation. Neither the policy nor SymNet receives 𝐾 or the locations of unresolved transmitters. At time 𝑡 , each of 𝐴 agents at positions 𝑝 𝑖 𝑡 chooses one of nine actions in A. It can stay, move 5 m along either axis, or move 5 √2 m diagonally. Actions crossing a building or the map boundary are masked before action selection. We assume exact positions and discrete waypoint execution. Vehicle dynamics and inter-agent collisions are not modeled. Each agent measures aggregate RSS and cannot separate individ-ual signals. By default, agents share measurements, positions, and confirmations immediately and without loss. Agents cooperate by using this shared information to choose their own actions without explicit target assignments. 
+
+Oracle confirmation. The simulator identifies an unresolved trans-mitter when its shortest traversable distance from any agent is at most five edges on the eight-neighbor grid. Each axial or diagonal edge costs one unit. This differs from a 5 m Euclidean radius. The team records the confirming agent’s position. An episode succeeds when every source has been confirmed within the step budget. 
+
+## 3.2 Shared Belief and Completion State 
+
+Localization belief from SymNet. Let 𝑆 𝑡 and 𝑀 𝑡 denote the team’s accumulated RSS map and sampling mask. Frozen SymNet takes 𝑆 𝑡 ,the combined sampling/building mask 𝑀 𝑡 − 𝐵 , and the normalized distance to the nearest building 𝐷 ′ as inputs (Figure 1(a)). The lo-calization belief 𝑃 𝑡 = 𝑓 loc (𝑆 𝑡 , 𝑀 𝑡 − 𝐵, 𝐷 ′) is a heatmap whose peaks indicate likely transmitter locations. Its values need not be cali-brated probabilities. All belief-based variants use the same check-point. Navigation uses the full heatmap without peak extraction. Sections A–C of the supplementary material detail the benchmark, estimator, and policy. 
+
+3.2.1 Completion-Aware Active Belief. SymNet can continue to predict a transmitter’s location after the team has found it. To direct the search toward other sources, we mask a neighborhood Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Figure 1: Overview of D 2Guide. (a) Frozen SymNet estimates a localization belief from sampled RSS and building context. The shared completion record suppresses nearby predictions. (b) Each agent constructs six views, including the D 2 disk. (c) A shared policy selects each agent’s action. (d) The same distant hypothesis produces different bearings for different agents, even when both local crops omit it. 
+
+around each recorded confirmation position. Let F𝑡 be the set of confirmed transmitter identities and ˆ 𝑥 𝑘 the recorded position of the confirming agent for target 𝑘 . The active belief is ˜︁ 
+
+𝑃 𝑡 (𝑥 ) = 𝑃 𝑡 (𝑥 )(︁ 1 − 𝐶 𝑡 (𝑥 ))︁ , 𝐶 𝑡 (𝑥 ) = I[∃ 𝑘 ∈ F 𝑡 : ∥𝑥 − ˆ𝑥 𝑘 ∥2 ≤ 𝑟 𝑠 ] .
+
+A confirmation by one agent updates the active belief for the en-tire team. The RSS history is unchanged. We set 𝑟 𝑠 = 40 m, approxi-mately 2 .35 𝜎 for SymNet’s Gaussian localization targets ( 𝜎 = 17 m). 
+
+## 3.3 Agent-Relative Observations 
+
+Each agent receives a six-channel 11 × 11 observation. Each local crop contains 11 × 11 contiguous source-map pixels at 1 m spacing. Near map edges, the window is shifted inward to remain within the map. Four channels contain local crops and global resized views of the sampled RSS and the building map with the agent’s position marked. In the building views, building cells have value −1 and the observing agent’s position has value +1. Bilinear resizing can discard the single-cell position marker. The disk uses the agent’s coordinates directly. The remaining two contain a local crop of the active belief and its D 2 projection. 
+
+3.3.1 D2 Agent-Relative Direction-Distance Observation. The dis-tance 𝜌 𝑖 (𝑥 ) from agent 𝑖 to location 𝑥 sets the radial coordinate 
+
+𝑠 (𝜌 𝑖 (𝑥 )) on the disk. To compute the weight 𝜔 𝑖 (𝑥 ), we compare 
+
+𝜌 𝑖 (𝑥 ) with the distances from the other agents to 𝑥 .For agent 𝑖 at position 𝑝 𝑖 𝑡 , the distance and bearing of a global location 𝑥 are 
+
+𝜌 𝑖 (𝑥 ) = ∥𝑥 − 𝑝 𝑖 𝑡 ∥2, 𝜙 𝑖 (𝑥 ) = atan2 (︂ 𝑥 𝑦 − 𝑝 𝑖 𝑡,𝑦 , 𝑥 𝑥 − 𝑝 𝑖 𝑡,𝑥 )︂ .
+
+Distances are measured in source-map pixels, each corresponding to 1 m. At each location, we use the agents’ positions to compute a soft weight for each agent, 
+
+𝜔 𝑖 (𝑥 ) = exp (− 𝜌 𝑖 (𝑥 )/ 𝜏 𝑑 )∑︁  
+
+> 𝐴 𝑗 =1
+
+exp (︁ −𝜌 𝑗 (𝑥 )/ 𝜏 𝑑 )︁ 
+
+, 𝜏 𝑑 = 24 .
+
+The weights sum to one across the team at each location and favor nearer agents. They are applied to the D 2 channel, while the local active-belief crop remains unweighted. After computing the weights, we retain only locations within 
+
+𝑅 𝑐 = 256 m using 𝑚 𝑖 (𝑥 ) = I[𝜌 𝑖 (𝑥 ) ≤ 𝑅 𝑐 ].We map each retained location to the unit disk D = {𝑧 ∈ R2 :
+
+∥𝑧 ∥2 ≤ 1} by 
+
+Φ𝑖 (𝑥 ) = 𝑠 (𝜌 𝑖 (𝑥 )) (︁ cos 𝜙 𝑖 (𝑥 ), sin 𝜙 𝑖 (𝑥 ))︁ ,
+
+where 𝑠 (𝜌 ) = log (1+𝜌 )  
+
+> log (1+𝐷 max )
+
+and 𝐷 max = √𝐻 2 + 𝑊 2 is the map diago-nal. This radial coordinate mapping preserves bearing and allocates Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+more resolution to nearby locations. Since 𝑅 𝑐 < 𝐷 max , projected locations occupy radii up to 𝑠 (𝑅 𝑐 ) < 1. We view the source maps as piecewise-constant fields over the map domain Ω. Here 𝐵 (𝑥 ) is the building occupancy of the cell containing 𝑥 , and 𝑉 (𝑥 ) = 1 − 𝐵 (𝑥 ) indicates free space. Let 𝑤 𝑖 𝑢𝑣 (𝑥 )
+
+be the bilinear splatting weight from Φ𝑖 (𝑥 ) to pixel (𝑢, 𝑣 ) of the 11 × 11 disk image. The continuous form of the weighted projection at disk pixels with nonzero support is 
+
+𝐷 𝑖 𝑡, cont (𝑢, 𝑣 ) =
+
+∫ 
+
+> Ω
+
+𝑚 𝑖 (𝑥 )𝑤 𝑖 𝑢𝑣 (𝑥 )𝜔 𝑖 (𝑥 )˜︁ 𝑃 𝑡 (𝑥 )𝑉 (𝑥 ) 𝑑𝑥 
+
+∫ 
+
+> Ω
+
+𝑚 𝑖 (𝑥 )𝑤 𝑖 𝑢𝑣 (𝑥 ) 𝑑𝑥 .
+
+The denominator normalizes geometric support, while the numera-tor weights active belief by team-relative distance and free space. Pixels with no support or outside the disk mask are zero. To com-pute 𝐷 𝑖 𝑡 , we area-pool the active belief and free-space indicator separately to 64 × 64 grids, multiply their pooled values at each grid center and use bilinear accumulation (Supplement C). 
+
+## 3.4 Decentralized Action Selection 
+
+All agents share the same actor and critic (Figure 1(c)). We use proximal policy optimization (PPO) [31]. The network uses the convolutional encoder of RoLocMe [18], with its dueling Q output replaced by a categorical actor over nine actions and a scalar critic. Both heads take the individual agent’s observation as input. The joint action distribution factorizes as 
+
+𝜋 𝜃 (a𝑡 | o𝑡 ) =
+
+> 𝐴
+
+∏︂ 
+
+> 𝑖 =1
+
+𝜋 𝜃 (𝑎 𝑖 𝑡 | 𝑜 𝑖 𝑡 ).
+
+After the transition from 𝑡 −1 to 𝑡 , all agents receive the same sparse completion reward, 
+
+𝑟 𝑡 = 𝛽 loc (︁ |F 𝑡 | − |F 𝑡 −1 |)︁ ,
+
+where 𝛽 loc = 100 is the reward per newly confirmed transmitter. Steps with no new confirmation receive zero reward. A discount fac-tor 𝛾 = 0.99 favors earlier confirmations. Advantages are estimated from this team reward and each agent’s critic using generalized advantage estimation [30]. At test time, each agent samples its own action from the shared actor. The agents exchange the information needed to construct their observations and choose their actions locally. 
+
+## 4 Experiments 
+
+We first compare search performance across methods (RQ1). We then examine how agents use the disk (RQ2) and how suppression affects confirmed and nearby unresolved sources (RQ3). Finally, we vary measurement noise, information sharing, and confirmation reliability (RQ4) and evaluate policies with access to ground-truth source information (RQ5). 
+
+## 4.1 Dataset and Setup 
+
+Benchmark. We use the multi-transmitter directional radio map benchmark introduced with SymNetPro [35], with 𝐾 ∈ { 1, . . . , 5}
+
+directional transmitters operating in the same frequency band. Each scene covers a 256 ×256 m region at 1 m resolution. The source maps use 28 GHz transmitters with azimuth and elevation beamwidths of 20 ◦ and 10 ◦, respectively. The training, validation, and test splits contain 274, 59, and 59 disjoint building maps, with 100 transmitter configurations per building and each 𝐾 . SymNet and the policy share these splits, and test buildings are unseen by both. Initial agent positions are sampled from reachable free cells more than 50 m from the nearest transmitter. If no such cells exist, all reachable free cells are used as candidates. 
+
+Training. Policies are trained on 𝐾 ∈ { 2, 3, 4, 5} with four agents. Training and validation use an 800-step budget. We train D 2Guide, Uniform, Linear, and PPO-GT-RM for 6,500 updates with each of three independent seeds. Other policies use one seed each. The observation ablations and both PPO-GT-RM variants match the D2Guide budget of 255 environments and 128 steps per rollout, or 212.16 million environment transitions per seed. Each update uses four PPO epochs with five minibatches each. DQN-SymNet-RM, DQN-GT-RM, and MDRL-SR use 6,500, 10,000, and 20,000 updates, respectively. Rollout sizes differ across algorithms. We select the checkpoint with highest success on 2,950 fixed validation episodes. PPO samples actions and DQN acts greedily. 
+
+Evaluation. We test four-agent policies with 2, 4, 8, and 16 agents without retraining. Matched PPO-GT-RM comparisons use four agents only. The navigation policy transfers to 𝐾 = 1 without training on single-source episodes, although SymNet pretraining includes such scenes. Each team size uses 88,500 test episodes with a 400-step budget across 59 buildings, five transmitter counts, 100 configurations per count per building, and three initial deployments per configuration. Methods share the same test configurations and deployments. We report means and sample standard deviations across training seeds when available. 
+
+## 4.2 Baselines 
+
+We adapt RoLocMe and MDRL-SR to the same multi-transmitter task, action space, episode budget, and sparse completion reward. 
+
+RoLocMe [18] variants. As in D 2Guide, four channels pro-vide local and global views of sampled RSS and the building map. The building map marks only the observing agent’s position. The other two channels show a radio map. DQN-SymNet-RM retains RoLocMe’s learning algorithm. We replace its SkipNet [21] estima-tor, trained on omnidirectional transmitters, with the radio-map output of the frozen SymNet model used by D 2Guide. On single-transmitter data, separate studies report lower RMSE for SymNet than for ViT-RefineNet [37] and for ViT-RefineNet than for Skip-Net [36]. 
+
+Ground-truth radio map (GT-RM) baselines. DQN-GT-RM and PPO-GT-RM use the exact aggregate radio map, including emis-sions from confirmed transmitters. The map removes estimation error but retains source overlap. PPO-GT-RM uses the same algo-rithm, convolutional backbone, and rollout budget as D 2Guide. 
+
+MDRL-SR [2]. MDRL-SR retains its original eight map channels: local and resized self-position, visit-count, and sampled-RSS maps, together with a local building map and a resized other-agent map. Its pretrained wall-map embedding is additionally concatenated inside the policy network. 
+
+## 4.3 Evaluation Metrics 
+
+Let 𝑆 𝑒 = 1 if the team confirms all transmitters in episode 𝑒 and 
+
+𝑆 𝑒 = 0 otherwise. Let 𝑇 𝑒 denote its length in team steps. Success Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+(Succ) is the mean of 𝑆 𝑒 , and Steps is the mean of 𝑇 𝑒 , counting each failure as 400 steps. We also report mean length on successful episodes and the pooled revisit rate, Steps succ =∑︁ 𝑒 𝑆 𝑒 𝑇 𝑒 ∑︁  
+
+> 𝑒
+
+𝑆 𝑒 
+
+, Rev pool =∑︁ 𝑒 𝑅 𝑒 
+
+𝐴 ∑︁ 𝑒 𝑇 𝑒 
+
+.
+
+Here 𝑅 𝑒 counts agent-steps ending within 20 m of any confirmation position recorded before that step. Pooling gives each agent-step equal weight. Different policies may succeed on different episodes. 
+
+## 4.4 RQ1: Search Performance 
+
+D2Guide succeeds more often and takes fewer steps per episode on average than DQN-SymNet-RM, MDRL-SR, and DQN-GT-RM in all 20 combinations of team size and transmitter count (Figure 2 and Supplement C). Its success gain over the better of DQN-SymNet-RM and MDRL-SR ranges from 10.26 to 39.53 percentage points across team sizes. With four agents, D 2Guide takes 45 .1% fewer steps on average than DQN-SymNet-RM. Counting only each policy’s successful episodes, the reduction is 9 .5%. DQN-GT-RM is faster on successful four-agent episodes but succeeds less often (Table 1). 
+
+Matched PPO comparison. With four agents, D 2Guide improves success over PPO-GT-RM by 15.27 percentage points (87 .72% vs. 72 .45%) and reduces mean length by 31 .53% (137.33 vs. 200.57 steps). Both map content and representation differ. Alongside a local crop, PPO-GT-RM uses a resized power map and D 2Guide uses a disk of the active belief. Even an exact aggregate radio map retains the beams of con-firmed transmitters. We therefore retrain PPO-GT-RM with a mask on the radio map (PPO-GT-RM + R40). Before constructing the two views, we set the normalized map to zero within 40 m of each recorded confirmation position, leaving sampled RSS unchanged. In a matched run, masking reduces revisits from 8 .41% to 3 .61%, but success falls from 71 .81% to 60 .07% and mean length rises from 204.03 to 233.49 steps. A local mask can hide a nearby source while leaving a confirmed transmitter’s distant beam visible. D2Guide success increases from 70 .98% with two agents to 98 .03% with sixteen (Figure 2). With four agents and five transmitters, suc-cess is 73 .03% and mean length is 227.79 steps. With 𝐾 = 1, confir-mation ends the episode, so suppression cannot affect subsequent actions. Although the policy trains only on multiple sources, it achieves 99 .42% success in 42.61 steps on average with four agents and one source. 
+
+Peak-following planners. Two planners replan at every step using peaks in the active belief and the number of remaining sources. One sends each agent to its nearest reachable peak. The other uses one-to-one Hungarian assignment. On 17,700 four-agent, four-source episodes, they achieve 19 .59% and 19 .71% success at the validation threshold. Across three thresholds and a condition without a cutoff, Hungarian assignment performs best without a cutoff (31 .33%). D2Guide achieves 82 .61% across three seeds (84 .63% for the policy in Table 2). Both planners solve all 100 diagnostic episodes with true peaks and exact removal of confirmed sources (Supplement F). 
+
+## 4.5 RQ2: D 2 Representation and Directional Cues 
+
+We ablate the disk and suppression separately, retraining each variant with the same frozen SymNet, six-channel architecture, training budget, and reward. Local-Global Belief replaces the disk with a direct bilinear resize of the active belief to 11 × 11, without pooling or distance weighting. Uniform retains the logarithmic projection and assigns each agent weight 1 /𝐴 at every location. Linear retains soft weighting but uses 𝑠 lin (𝜌 ) = 𝜌 /𝑅 𝑐 , mapping the cutoff to the disk edge. The log and linear mappings thus differ in normalization as well as radial spacing. The no-suppression variant constructs both belief views directly from 𝑃 𝑡 .
+
+D2 vs. global resizing. With SymNet and suppression fixed, the disk improves search at every team size. This comparison com-bines the effects of agent-relative projection and soft weighting. With two agents, D 2 raises success from 58 .66% to 73 .02%, reducing failures by 34 .74%. At 𝐴 = 4, 8, 16, failures fall by 46 .66%, 49 .55%, and 53 .04%, roughly halving them although the absolute success gap narrows. Mean length falls by 17 .17–25 .77%. Searches are also shorter on average within each policy’s successful episodes (Table 2 and Supplement C.3). 
+
+Projection and weighting. In the single-seed comparison in Ta-ble 2, Uniform captures most of the four-agent success gain over resizing (79 .38% to 88 .43%) and reduces mean length from 177.79 to 146.66 steps. We retrain Log and Uniform with three matched seeds (Table 3). Soft weighting shortens four-agent searches in every pair, saving 12.47 steps on average, with no consistent gain in success. Across the two seeds available for transfer, it saves about 17% and 25% of steps with eight and sixteen agents, respectively. With two agents it saves 1 .7% on average but lowers success by 1.8 percentage points. Replacing soft weights with uniform weights only at inference reduces four-agent success from 89 .00% to 74 .66% for the D 2Guide policy in Table 2. This drop reflects sensitivity to a change in input (Supplement C.5–C.6). 
+
+Initial proximity and confirmation order. We ask whether the agent nearest a source at deployment confirms it. For each panel of Figure 3(a,b), we include four-agent episodes with identifiable confirming agents in which all policies shown find all four sources (7,050 and 8,975 episodes, Supplement G.2). A confirmation scores one if the agent was initially closest and zero otherwise. If 𝑚 agents tie for closest, a confirmation by any of them scores 1 /𝑚 . We average scores for simultaneous confirmations. For the first confirmation, mean agreement is 74 .62% and 74 .81% for D2Guide, versus 66 .62% and 68 .06% for Uniform. The gap remains 11–13 percentage points for confirmations two through four. The mean number of distinct confirming agents changes little. 
+
+Movement after a teammate’s first detection. In single-source episodes, we track agents that have yet to detect the signal when a teammate first measures positive normalized RSS at 𝑡 0. Progress toward the source is 𝑑 (𝑡 ) − 𝑑 (𝑡 + 1), where 𝑑 (𝑡 ) is the agent’s Euclidean distance to it in meters. We compare up to 𝑊 actions before and after 𝑡 0, excluding the detection step and truncating at episode boundaries and the agent’s own first detection. We require Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam D²Guide (3 seeds) DQN-SymNet-RM MDRL-SR DQN-GT-RM 
+
+(a) Success (%)    
+
+> 025 50 75 100
+> 24816
+
+Agents 
+
+(b) Mean steps    
+
+> 0100 200 300 400
+> 24816
+
+Agents 
+
+(c) Success (%)     
+
+> 025 50 75 100
+> 12345
+
+Transmitters (A = 4) 
+
+(d) Mean steps     
+
+> 0100 200 300 400
+> 12345
+
+Transmitters (A = 4) 
+
+Figure 2: Success and mean episode length by team size, averaging equally over transmitter counts (a,b), and by transmitter count with four agents (c,d). D 2Guide averages three seeds. Each baseline uses one. The matched PPO-GT-RM comparison covers four agents and is reported separately in Table 1. Table 1: Four-agent results on 88,500 test episodes. For methods trained with three seeds, we report the mean ± sample SD. Other methods use one seed. Bold marks the best value in each column. 
+
+Method Main spatial cue Succ (%) ↑ Steps ↓ Steps succ ↓
+
+D2Guide Active belief (local + D 2) 87 .72 ± 1.49 137 .33 ± 5.48 100 .56 ± 1.49 DQN-SymNet-RM † Estimated radio map 51.90 250.06 111.11 MDRL-SR Sampled RSS 35.00 337.76 222.18 PPO-GT-RM Exact aggregate radio map 72 .45 ± 0.56 200 .57 ± 3.55 124 .75 ± 3.10 PPO-GT-RM + R40 Masked aggregate radio map 60.07 233.49 122.78 DQN-GT-RM Exact aggregate radio map 60.80 214.58 95.04 
+
+> †
+
+Resuming this evaluation may have duplicated up to 63 episodes and omitted as many. Some localization and step metrics rely on rounded logs (Supplement C.3). 
+
+Table 2: Matched ablations. All variants train with four agents and the same random seed, then transfer without further training. Each pair of columns gives success (%) and mean steps over 88,500 episodes. Bold marks the best value in each column. 
+
+𝐴 = 2 𝐴 = 4 𝐴 = 8 𝐴 = 16 Variant Succ ↑ Steps ↓ Succ ↑ Steps ↓ Succ ↑ Steps ↓ Succ ↑ Steps ↓
+
+Local-Global Belief 58.66 252.61 79.38 177.79 91.42 113.69 95.93 70.44 Uniform 74.67 213.38 88.43 146.66 94.31 101.53 96.32 76.65 Linear 72.79 209.36 87.96 141.20 94.88 97.90 97.67 67.66 No suppression 56.17 259.29 80.26 174.09 93.81 104.02 97.40 74.05 D2Guide (Log) 73.02 208.86 89.00 131.96 95.67 85.80 98.09 58.35 Table 3: Four-agent disk ablations. We report the mean and sample SD over three matched training seeds. 
+
+Radius Weights Succ (%) Steps Log Uniform 88 .02 ± 0.92 149 .79 ± 3.35 Linear Soft 88 .36 ± 1.45 140 .41 ± 4.17 Log Soft 87 .72 ± 1.49 137 .33 ± 5.48 at least three actions on each side and average within agents, then across agents. Among 196 eligible agents in 69 of 200 episodes, mean progress increases after detection in all three windows (Figure 3(c)). The increase is largest over five actions ( +0.418 m per action, 95% CI 
+
+[0.076 , 0.777 ]). Over ten actions, mean progress rises from 0.589 to 0.881 m per action ( +0.292, 95% CI [− 0.039 , 0.638 ]). The intervals for ten and twenty actions include zero (Supplement G.3). Section 4.7 tests the contribution of shared information directly. Figure S1 in Supplement G shows two searches of nearly identi-cal length with different patterns of participation. In the 105-step episode, one agent confirms three of the four transmitters. In the Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam D²Guide Uniform Linear Local-Global Estimate and 95% CI 
+
+Nearest-start agreement (%) Approach speed change    
+
+> (a) Seed A, n = 7,050
+> 20 40 60 80
+> 1234
+
+Confirmation order    
+
+> (b) Seed C, n = 8,975
+> 20 40 60 80
+> 1234
+
+Confirmation order        
+
+> (c) K = 1, n = 69
+> 00.2 0.4 0.6 0.8 W = 5 +0.418
+> W = 10 +0.292
+> W = 20 +0.281
+
+Change (m/action) 
+
+Figure 3: Four-agent trajectories. (a,b) Agreement between the confirming agent and the agent closest to the source at deployment, with fractional credit for ties. Seed labels follow Supplement C.3. (c) Change in progress toward a single source after a teammate’s first detection, with up to 𝑊 actions on each side. Bars show 95% bootstrap intervals over 69 episodes. 
+
+106-step episode, each agent confirms one. In the illustrated time-out, two sources remain undetected because no agent samples their signal footprints. 
+
+Radial mapping: Log vs. Linear. Larger teams benefit most from Log. With two agents, Log and Linear differ by 0.23 percentage points in success and 0.50 steps in mean length (Table 2). At 𝐴 =
+
+4, 8, 16, Log reduces mean length by 6 .54%, 12 .36%, and 13 .76%, respectively. For these fixed four-agent policies, Log saves 9.24 steps (95% CI [7.31 , 11 .03 ], paired bootstrap over test buildings, Supplement C). Across three training seeds (Table 3), Log saves 3.08 steps on average with four agents, and Linear is faster on one seed. With eight and sixteen agents, Log is faster on all three seeds by an average of 10.40 and 10.72 steps, respectively (Supplement C). 
+
+Use of directional cues. To test whether the policy follows the direction encoded by D 2, we compare its expected displacement ¯v with the vector ¯ z from the disk center to the belief-weighted centroid, ¯v =∑︁ 
+
+> 𝑎 ∈ A
+
+𝜋 (𝑎 | 𝑜 )v𝑎 , ¯z =∑︁ 𝑢,𝑣 𝐷 𝑖 𝑡 (𝑢, 𝑣 )z𝑢𝑣 ∑︁  
+
+> 𝑢,𝑣
+
+𝐷 𝑖 𝑡 (𝑢, 𝑣 ) + 𝜖 .
+
+Here v𝑎 is the physical displacement of action 𝑎 and z𝑢𝑣 is the offset of pixel (𝑢, 𝑣 ) from the disk center. Axial and diagonal moves have lengths 5 and 5 √2 m, respectively. Staying contributes v𝑎 = 0. We use the masked policy probabilities without renormalizing over moves. The constant 𝜖 > 0 stabilizes the denominator. Alignment is the unsigned angle between the two vectors. We select 50 test configurations (ten per 𝐾 ) spanning 36 build-ings and sample four-agent decisions at 𝑡 = 0, 4, . . . , 76. Of 4,000 candidate observations, we retain those from ongoing searches in which the most probable action is a move and both the expected movement and the direction to the belief centroid are well defined (Supplement C.7). At each retained state, we rotate only the D 2 channel by 180 ◦
+
+and evaluate the policy again with the same legal-action mask. We measure both angles against the original centroid direction. For the 1,010 observations with disk peak above 0.10, mean deviation rises from 32 .98 ◦ to 129 .01 ◦. The paired increase is 96 .04 ◦ (95% CI [90 .54 ◦, 101 .38 ◦]), using 2,000 whole-episode bootstrap samples stratified by 𝐾 . The mean total-variation distance between the two action distributions is 0 .66. 
+
+## 4.6 RQ3: Completion-Aware Suppression 
+
+Suppression and revisits. Suppression benefits smaller teams most. Both the reduction in revisits and the absolute gain in success narrow as team size grows. Both policies use the same D 2 projection. With two agents, Rev pool falls from 24 .00% to 4 .53% and success rises from 56 .17% to 73 .02%. With four agents, revisits fall from 19 .76% to 5 .02%, success rises from 80 .26% to 89 .00%, and mean length drops by 24 .20%. With eight and sixteen agents, revisits fall from 13 .31% to 5 .57% and from 6 .99% to 5 .47%, respectively. 
+
+Cost for closely spaced targets. Suppression improves overall tar-get recovery but increases misses for closely spaced targets. In a post-hoc analysis of the four-agent results, we group targets by distance to the nearest other source. Among 247,800 targets in episodes with 𝐾 ≥ 2, 18 .58% have a neighbor less than 40 m away. Suppression raises the per-target miss rate (the fraction uncon-firmed at episode end) from 4 .82% to 6 .98% in this group, but lowers it from 8 .48% to 3 .54% for the remaining targets. The overall miss rate falls from 7 .80% to 4 .18%. Supplement D provides the geometric reference and full distance-stratified results. Since masks center on confirming agents, source spacing only approximates a target’s exposure to a mask. 
+
+## 4.7 RQ4: RSS Noise, Sharing, and Confirmation Errors 
+
+Measurement noise. We draw independent zero-mean Gaussian noise for each RSS measurement, including revisits, before clipping and normalization. At 4 dB standard deviation, SymNet’s mean optimal subpattern assignment (OSPA) distance [29] rises from 7.63 to 12.67 m across five sampling densities. OSPA measures error in the extracted peaks. The policy can use the entire heatmap and collect more measurements as it moves. With four agents, success falls by 0.19 percentage points and mean length increases by 8.94 steps (Table 4). With two agents, success falls by 4.37 points. Under Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Table 4: Independent RSS noise on the full test set. Each pair shows the same policy from Table 2 with clean RSS and with 4 dB noise, in that order. Mean length includes failures. 
+
+Agents Success (%) Steps D2Guide 2 73 .02 → 68 .65 208 .86 → 229 .61 4 89 .00 → 88 .81 131 .96 → 140 .90 8 95 .67 → 95 .80 85 .80 → 86 .01 16 98 .09 → 98 .01 58 .35 → 58 .47 Local-Global Belief 2 58 .66 → 58 .38 252 .61 → 260 .76 4 79 .38 → 78 .55 177 .79 → 184 .94 8 91 .42 → 90 .38 113 .69 → 119 .28 16 95 .93 → 95 .50 70 .44 → 74 .36 noise, D 2Guide retains higher success and 11 .94–27 .89% shorter mean search time than Local-Global Belief at every team size. 
+
+Stronger noise and shadowing. On a 2,950-episode four-agent subset, independent noise of 6 and 8 dB reduces success to 84 .98% and 77 .93%. We model shadowing with a static Gaussian field in dB. Offsets are fixed across visits to each cell and have correla-tion exp (− 𝑑 /ℓ) at separation 𝑑 . With correlation lengths of 13 and 37 m [1], success is 87 .05% and 88 .75% at 4 dB and 80 .58% and 83 .12% at 6 dB, compared with 89 .25% without noise under the same pro-cedure (Supplement H.4). 
+
+Partial sharing. On these 2,950 episodes, the same policy’s suc-cess rises from 66 .64% without teammate updates to 82 .58% when agents broadcast confirmations and 88 .68% with full sharing. In the first two conditions, each agent uses its own RSS history and its teammates’ starting positions. Sharing confirmations alone cuts revisits from 45 .22% to 3 .46% and mean length from 203.74 to 169.63 steps. With full sharing, agents revisit slightly more often (5 .09%), yet mean length falls further to 133.70 steps. 
+
+Delayed sharing. At each synchronization, agents exchange RSS measurements, sampling masks, positions and confirmations. Be-tween updates, each agent adds its own measurements and confir-mations and computes disk weights using the last known teammate positions. On 10,000 four-agent episodes, increasing the interval from one to 64 steps raises mean length from 130.52 to 143.38 steps and revisits from 4 .96% to 9 .55%. Success ranges from 88 .71% to 90 .13% across intervals. Updating every eight steps instead of every step changes success by −0.52 percentage points (95% CI 
+
+[− 1.33 , 0.28 ]) and mean length by +2.82 steps ( [0.40 , 5.16 ], paired bootstrap over 59 buildings, Supplement H.1). 
+
+Imperfect confirmation. On the 2,950-episode subset, we vary misses and false reports separately. At each step, the simulator makes one confirmation attempt per unresolved source in contact with at least one agent. When each attempt has a 50% chance of failure, success falls from 88 .68% to 86 .71%. Continued contact al-lows another attempt after a miss. A false report can occur at an agent’s new position only when clean normalized RSS is positive and all sources are outside the contact threshold. It places a per-manent 40 m mask there. With 1.34, 2.89, and 5.89 false reports per episode on average, success falls to 85 .73%, 83 .08%, and 78 .37%. The simulator still determines true completion (Supplement H.2). 
+
+## 4.8 RQ5: Privileged-Information Oracles 
+
+Perfect-Separation GT-RM. We use per-source ground truth to remove confirmed transmitters from both the radio map and the RSS history. We train a six-channel PPO policy on these inputs. We report this oracle separately from the matched PPO comparison because it requires each source’s individual signal. With four agents this oracle achieves 94 .59% success in 93.94 steps. D 2Guide achieves 87 .72% success without source-specific maps. 
+
+Ground-truth belief oracle. We next hold the policy fixed and vary the accuracy of the belief. From the first step, we give the D 2Guide policy in Table 2 Gaussian peaks ( 𝜎 = 17 m) at all true source positions. The RSS history and 40 m confirmation-position mask remain unchanged. Success rises from 89 .00% to 98 .02%, and mean length falls from 131.96 to 45.47 steps (Supplement E). Removing only the Gaussian peak of each confirmed source preserves nearby unresolved peaks. With aggregate RSS unchanged, success rises to 99 .19% and mean length falls to 36.24 steps. If we also remove the confirmed sources from the RSS history at every visited cell, success is 98 .98% and mean length is 37.17 steps. 
+
+## 5 Limitations and Conclusion 
+
+D2Guide guides each agent toward unresolved transmitters by pro-jecting the team’s localization belief into the agent’s frame of refer-ence and masking regions around recorded confirmation positions. With four agents, D 2Guide improves success by 15.27 percentage points over PPO-GT-RM under the same training budget and saves 63.24 steps per episode on average. With SymNet fixed, the uni-formly weighted disk retains most of the success gain over resizing. For four agents, soft weighting further shortens searches without a consistent gain in success. In four-source episodes solved by all compared policies, the confirming agent is more likely to have started closest to the source under soft weighting than under uni-form weighting. The mean number of distinct confirming agents changes little. Broadcasting confirmations alone prevents most revisits. Sharing measurements and positions as well helps the team finish searches sooner. The benefit of suppression depends on source spacing. The same mask that prevents a return to a confirmed source can hide a nearby unresolved one. With the policy fixed, exact source locations raise success from 89 .00% to 98 .02%. Removing confirmed peaks individually adds another 1.17 percentage points. Our simulator assumes known geometry, exact poses, and oracle confirmation. It omits vehicle dynamics and collisions. Periodic sharing does not model packet loss or bandwidth limits. A single RSS measurement is a poor indicator of contact. Across 590 single-source maps, only 39 .28% of cells that meet the simulator’s contact criterion have nonzero normalized RSS. At a 1% false-alarm rate, an RSS threshold detects only 10 .18% of contact cells (Supplement H.3). Practical search therefore requires contact verification and a stop-ping rule [26]. Future work will address adaptive suppression and imperfect confirmation. Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+## References 
+
+[1] 3GPP. 2020. Study on Channel Model for Frequencies from 0.5 to 100 GHz . Technical Report 38.901 V16.1.0 (Release 16). European Telecommunications Standards Institute, Sophia Antipolis, France. https://www.etsi.org/deliver/etsi_tr/138900_ 138999/138901/16.01.00_60/tr_138901v160100p.pdf [2] Ahmed Alagha, Rabeb Mizouni, Jamal Bentahar, Hadi Otrok, and Shakti Singh. 2023. Multiagent Deep Reinforcement Learning With Demonstration Cloning for Target Localization. IEEE Internet of Things Journal 10, 15 (2023), 13556–13570. [3] Ahmed Alagha, Rabeb Mizouni, Shakti Singh, Jamal Bentahar, and Hadi Otrok. 2025. Adaptive target localization under uncertainty using Multi-Agent Deep Reinforcement Learning with knowledge transfer. Internet of Things 29 (2025), 101447. doi:10.1016/j.iot.2024.101447 [4] Ahmed Alagha, Shakti Singh, Rabeb Mizouni, Jamal Bentahar, and Hadi Otrok. 2022. Target localization using multi-agent deep reinforcement learning with proximal policy optimization. Future Generation Computer Systems 136 (2022), 342–357. [5] Muhammad Atif, Rizwan Ahmad, Waqas Ahmad, Liang Zhao, and Joel J. P. C. Rodrigues. 2021. UAV-Assisted Wireless Localization for Search and Rescue. IEEE Systems Journal 15, 3 (2021), 3261–3272. doi:10.1109/JSYST.2020.3041573 [6] Jorge Cortés, Sonia Martínez, Timur Karatas, and Francesco Bullo. 2004. Cov-erage Control for Mobile Sensing Networks. IEEE Transactions on Robotics and Automation 20, 2 (2004), 243–255. doi:10.1109/TRA.2004.824698 [7] Philip Dames, Pratap Tokekar, and Vijay Kumar. 2017. Detecting, localizing, and tracking an unknown number of moving targets using a team of mobile robots. The International Journal of Robotics Research 36, 13–14 (2017), 1540–1553. doi:10.1177/0278364917709507 [8] Albert Diosi and Lindsay Kleeman. 2005. Laser Scan Matching in Polar Coordi-nates with Application to SLAM. In Proceedings of the 2005 IEEE/RSJ International Conference on Intelligent Robots and Systems . IEEE, Piscataway, NJ, USA, 3317– 3322. doi:10.1109/IROS.2005.1545181 [9] Dariush Ebrahimi, Sanaa Sharafeddine, Pin-Han Ho, and Chadi Assi. 2021. Au-tonomous UAV Trajectory for Localizing Ground Objects: A Reinforcement Learning Approach. IEEE Transactions on Mobile Computing 20, 4 (2021), 1312– 1324. [10] Ramina Ghods, Arundhati Banerjee, and Jeff Schneider. 2021. Decentralized multi-agent active search for sparse signals. In Proc. 37th Conference on Uncertainty in Artificial Intelligence (UAI) (Proceedings of Machine Learning Research, Vol. 161) .PMLR, 696–706. https://proceedings.mlr.press/v161/ghods21a.html [11] Zhen Hu, Dongbing Gu, Zhengxun Song, and Hongzuo Li. 2008. Localization in wireless sensor networks using a mobile anchor node. In 2008 IEEE/ASME International Conference on Advanced Intelligent Mechatronics . IEEE, Piscataway, NJ, USA, 602–607. doi:10.1109/AIM.2008.4601728 [12] Maximilian Hüttenrauch, Adrian Šošić, and Gerhard Neumann. 2019. Deep Rein-forcement Learning for Swarm Systems. Journal of Machine Learning Research 
+
+20, 54 (2019), 1–31. https://www.jmlr.org/papers/v20/18-476.html [13] Conor Igoe, Ramina Ghods, and Jeff Schneider. 2022. Multi-Agent Active Search: A Reinforcement Learning Approach. IEEE Robotics and Automation Letters 7, 2 (2022), 754–761. doi:10.1109/LRA.2021.3131697 [14] Laurent Itti, Christof Koch, and Ernst Niebur. 1998. A Model of Saliency-Based Visual Attention for Rapid Scene Analysis. IEEE Transactions on Pattern Analysis and Machine Intelligence 20, 11 (1998), 1254–1259. doi:10.1109/34.730558 [15] Jinfang Jiang, Guangjie Han, Huihui Xu, Lei Shu, and Mohsen Guizani. 2011. LMAT: Localization with a Mobile Anchor Node Based on Trilateration in Wireless Sensor Networks. In 2011 IEEE Global Telecommunications Confer-ence (GLOBECOM) . IEEE, Piscataway, NJ, USA, 1–6. doi:10.1109/GLOCOM.2011. 6133668 [16] Dimitrios Koutsonikolas, Saumitra M Das, and Y Charlie Hu. 2007. Path planning of mobile landmarks for localization in wireless sensor networks. Computer Communications 30, 13 (2007), 2577–2592. [17] Paul S Kudyba, Qin Lu, and Haijian Sun. 2024. Bayesian optimization for fast radio mapping and localization with an autonomous aerial drone. In IEEE 100th Vehicular Technology Conference (VTC2024-Fall) . IEEE, Piscataway, NJ, USA, 1–5. [18] Thanh Dat Le, Lyuzhou Ye, and Yan Huang. 2025. RoLocMe: A Robust Multi-agent Source Localization System with Learning-based Map Estimation. In Proc. 34th Int. Joint Conf. on Artificial Intelligence (IJCAI) . International Joint Conferences on Artificial Intelligence Organization, Montreal, Canada, 152–160. doi:10.24963/ ijcai.2025/18 [19] Ron Levie, Çağkan Yapar, Gitta Kutyniok, and Giuseppe Caire. 2021. RadioUNet: Fast radio map estimation with convolutional neural networks. IEEE Transactions on Wireless Communications 20, 6 (2021), 4001–4015. [20] Zheng Liu and Shiva Abbaszadeh. 2019. Double Q-learning for radiation source detection. Sensors 19, 4 (2019), 960. [21] William Locke, Nikita Lokhmachev, Yan Huang, and Xinrong Li. 2023. Radio Map Estimation with Deep Dual Path Autoencoders and Skip Connection Learning. In 34th IEEE Int. Symp. on Personal, Indoor and Mobile Radio Communications (PIMRC) . IEEE, Piscataway, NJ, USA, 1–6. doi:10.1109/PIMRC56721.2023.10293748 [22] Mark Morelande, Branko Ristic, and Ajith Gunatilaka. 2007. Detection and parameter estimation of multiple radioactive sources. In 2007 10th International Conference on Information Fusion . IEEE, Piscataway, NJ, USA, 1–7. doi:10.1109/ ICIF.2007.4408094 [23] Hoa Van Nguyen, Hamid Rezatofighi, Ba-Ngu Vo, and Damith C. Ranasinghe. 2019. Online UAV Path Planning for Joint Detection and Tracking of Multiple Radio-Tagged Objects. IEEE Transactions on Signal Processing 67, 20 (2019), 5365– 5379. doi:10.1109/TSP.2019.2939076 [24] Philippe Proctor, Christof Teuscher, Adam Hecht, and Marek Osiński. 2021. Prox-imal Policy Optimization for Radiation Source Search. Journal of Nuclear Engi-neering 2, 4 (2021), 368–397. doi:10.3390/jne2040029 [25] Javad Rezazadeh, Marjan Moradi, Abdul Samad Ismail, and Eryk Dutkiewicz. 2014. Superior Path Planning Mechanism for Mobile Beacon-Assisted Localization in Wireless Sensor Networks. IEEE Sensors Journal 14, 9 (2014), 3052–3064. [26] Gregory R. Romanchek and Shiva Abbaszadeh. 2021. Stopping criteria for ending autonomous, single detector radiological source searches. PLOS ONE 16, 6 (2021), e0253211. doi:10.1371/journal.pone.0253211 [27] Paul Scerri, Robin Glinton, Sean Owens, Steven Okamoto, and Katia Sycara. 2007. Locating RF emitters with large UAV teams. In Proceedings of the 6th International Joint Conference on Autonomous Agents and Multiagent Systems 
+
+(Honolulu, Hawaii) (AAMAS ’07) . Association for Computing Machinery, New York, NY, USA, Article 257, 3 pages. doi:10.1145/1329125.1329437 [28] Christian Schroeder de Witt, Tarun Gupta, Denys Makoviichuk, Viktor Makoviy-chuk, Philip H. S. Torr, Mingfei Sun, and Shimon Whiteson. 2020. Is In-dependent Learning All You Need in the StarCraft Multi-Agent Challenge? arXiv:2011.09533 [cs.AI] [29] Dominic Schuhmacher, Ba-Tuong Vo, and Ba-Ngu Vo. 2008. A Consistent Metric for Performance Evaluation of Multi-Object Filters. IEEE Transactions on Signal Processing 56, 8 (2008), 3447–3457. doi:10.1109/TSP.2008.920469 [30] John Schulman, Philipp Moritz, Sergey Levine, Michael Jordan, and Pieter Abbeel. 2016. High-Dimensional Continuous Control Using Generalized Advantage Estimation. In Proceedings of the 4th International Conference on Learning Repre-sentations (ICLR) (San Juan, Puerto Rico). https://arxiv.org/abs/1506.02438 [31] John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov. 2017. Proximal policy optimization algorithms. arXiv:1707.06347 [32] Yves Teganya and Daniel Romero. 2022. Deep Completion Autoencoders for Radio Map Estimation. IEEE Transactions on Wireless Communications 21, 3 (2022), 1710–1724. doi:10.1109/TWC.2021.3106154 [33] Helani Wickramaarachchi, Michael Kirley, and Nicholas Geard. 2024. Coopera-tive Multi-Agent Reinforcement Learning with Dynamic Target Localization: A Reward Sharing Approach. In AI 2023: Advances in Artificial Intelligence . Springer Nature Singapore, Singapore, 310–324. [34] Guangyu Wu. 2019. UAV-based interference source localization: A multimodal Q-learning approach. IEEE Access 7 (2019), 137982–137991. [35] Lyuzhou Ye, Heng Fan, and Yan Huang. 2026. SymNetPro: LOS-Aware Directional Multi-Transmitter Localization from Sparse Radio Observations. arXiv:2609.33964 [cs.IT] https://arxiv.org/abs/2609.33964 [36] Lyuzhou Ye, Thanh Dat Le, and Yan Huang. 2025. ViT-RefineNet for Directional Signal Radio Map Reconstruction from Sparse Samples. In Proceedings of the 33rd ACM International Conference on Advances in Geographic Information Systems (SIGSPATIAL ’25) . Association for Computing Machinery, New York, NY, USA, 396–406. doi:10.1145/3748636.3762750 [37] Lyuzhou Ye, Thanh Dat Le, and Yan Huang. 2026. SymNet: A Multi-Task Net-work for Joint Radio Map Reconstruction and Transmitter Localization. In 2026 IEEE/CVF Winter Conference on Applications of Computer Vision (WACV) . IEEE, Piscataway, NJ, USA, 150–159. doi:10.1109/WACV61042.2026.00023 [38] Chao Yu, Akash Velu, Eugene Vinitsky, Jiaxuan Gao, Yu Wang, Alexandre Bayen, and Yi Wu. 2022. The Surprising Effectiveness of PPO in Cooperative Multi-Agent Games. In Advances in Neural Information Processing Systems , Vol. 35. Curran Associates, Inc., Red Hook, NY, USA, 24611–24624. doi:10.52202/068431-1787 [39] Qilu Zhang, Hongying Tang, Wen Chen, Ziyi Song, and Jiang Wang. 2026. Multi-ple Source Localization via Local Radio Map Construction in Urban Environments. 
+
+IEEE Transactions on Cognitive Communications and Networking 12 (2026), 3468– 3481. doi:10.1109/TCCN.2025.3635590 [40] Yong Zhao, Bin Chen, XiangHan Wang, Zhengqiu Zhu, Yiduo Wang, Guangquan Cheng, Rui Wang, Rongxiao Wang, Ming He, and Yu Liu. 2022. A deep rein-forcement learning based searching method for source localization. Information Sciences 588 (2022), 67–81. doi:10.1016/j.ins.2021.12.041 [41] Anatolij Zubow, Suzan Bayhan, Piotr Gawłowicz, and Falko Dressler. 2020. DeepTxFinder: Multiple Transmitter Localization by Deep Learning in Crowd-sourced Spectrum Sensing. In 2020 29th International Conference on Com-puter Communications and Networks (ICCCN) . IEEE, Piscataway, NJ, USA, 1–8. doi:10.1109/ICCCN49398.2020.9209727 Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+## Supplementary Material 
+
+Sections A–C describe the benchmark, frozen estimator, policy, and retrained comparisons. Sections D and E examine target spacing and ground-truth localization. Sections F–H report planning baselines, trajectory analysis, and sensitivity to sharing, confirmation errors, and noise. 
+
+## A Benchmark and Experimental Protocol A.1 Dataset and Splits 
+
+We use the multi-transmitter directional radio-map benchmark introduced with SymNetPro [35]. Each map covers a 256 × 256 m region on a 256 ×256 grid with 1 m spacing. The training, validation, and test splits contain 274, 59, and 59 maps, respectively. The splits share no buildings. For each building and each transmitter count 
+
+𝐾 ∈ { 1, . . . , 5}, the benchmark provides 100 physical configurations, giving 137,000 training configurations and 29,500 configurations in each of the validation and test splits. For each training and validation configuration, we pretrain the localization model using ten random masks of 100 cells each. These masks are independent of the search trajectories and yield 1.37 million training examples and 295,000 validation examples. During policy training and evaluation, the frozen SymNet model receives a mask of all cells visited by the team so far. Navigation policies are trained on 𝐾 ∈ { 2, 3, 4, 5}, covering 109,600 physical training configurations. 
+
+## A.2 Propagation and Aggregate RSS 
+
+The SymNetPro benchmark [35] combines single-transmitter direc-tional radio maps from ViT-RefineNet [36]. The source maps use urban regions from OpenStreetMap and ray tracing in MATLAB RF Toolbox. Transmitters operate at 28 GHz with 1 W power and a height of 2 m. The antenna has a Gaussian radiation pattern with azimuth and elevation beamwidths of 20 ◦ and 10 ◦, respectively. Azimuths are sampled over [0, 360 ◦). Receivers are at a height of 2 m with isotropic antennas. The simulator models terrain, building heights and materials, concrete ground, and one reflection. Diffrac-tion is disabled. For each 𝐾 -transmitter scene, the benchmark samples 𝐾 single-source maps without replacement from the same building map, preserving each transmitter’s position and orientation. Let 𝑌 𝑘 (𝑥 )
+
+be the component RSS in dBm and 𝑉 𝑘 (𝑥 ) ∈ { 0, 1} its valid-support mask. The aggregate linear power is 
+
+𝑄 (𝑥 ) =
+
+> 𝐾
+
+∑︁ 
+
+> 𝑘 =1
+
+𝑉 𝑘 (𝑥 )10 𝑌 𝑘 (𝑥 )/ 10 .
+
+The aggregate RSS is 𝑌 (𝑥 ) = 10 log 10 𝑄 (𝑥 ) where any component has valid support, and 𝑃 min = −120 dBm elsewhere. For the clean-input search maps, normalization uses ¯𝑌 (𝑥 ) = 𝑌 (𝑥 ) − 𝑃 min 
+
+𝑃 max − 𝑃 min 
+
+, 𝑃 max = −5.0413 dBm .
+
+Unvisited cells in the sampled RSS map are zero. Transmitters continue to emit after confirmation, so suppression changes the belief map but leaves the physical RSS field unchanged. 
+
+## A.3 Initial Positions and Evaluation Protocol 
+
+We sample initial positions from reachable cells outside buildings and more than 50 m in Euclidean distance from every transmitter. If no such cell exists, we use all reachable cells outside buildings. At the start of each training episode, we resample the configuration and draw agent positions independently with replacement. For each validation and test episode, we sample starting positions once and use them for all methods. For validation, each of the 59 buildings contributes three con-figurations each for 𝐾 = 2 and 𝐾 = 3, and two each for 𝐾 = 4 and 
+
+𝐾 = 5. Five fixed deployments per configuration yield 59 × ( 3 + 3 + 2 + 2) × 5 = 2,950 four-agent validation episodes. For testing, we use 100 configura-tions for each building and transmitter count 𝐾 ∈ { 1, . . . , 5}, with three deployments per configuration. The number of episodes per team size is 59 × 5 × 100 × 3 = 88 ,500 .
+
+Thus each transmitter count contributes 17,700 episodes. We select checkpoints on the validation set and report performance on the held-out test set. 
+
+## A.4 Movement and Confirmation 
+
+Each agent can stay in place, move 5 m along one of four axial directions, or move 5 √2 m along one of four diagonals. We mask moves that cross a building or the map boundary. Staying is always possible. The simulator ignores collisions between agents. The simulator confirms an unresolved transmitter when the shortest traversable path to any agent spans at most 𝑑 succ = 5 edges on the eight-neighbor grid. Axial and diagonal edges each cost one unit. This distance is distinct from both Euclidean distance and the agent’s action stride. The team records the confirming agent’s position for every discovery. The set F𝑡 contains the identities of transmitters confirmed by time 𝑡 . Agents share their positions, measurements, and confirmations at every step unless otherwise specified. Neither the estimator nor the policy receives unresolved source positions. An episode succeeds when every transmitter is confirmed. Training and validation use an 800-step budget, and final testing uses 400 steps. Policies are trained with four agents and transferred without retraining to teams of 2, 8, and 16 agents. 
+
+## B Frozen SymNet Model B.1 Relation to SymNet and SymNetPro 
+
+We use SymNet [37], pretrained with the transmitter-drop augmen-tation introduced in SymNetPro [35]. SymNet takes the sampled RSS map 𝑆 𝑡 , the difference 𝑀 𝑡 − 𝐵 between the sampling mask and building occupancy, and the normalized distance to the nearest building (DNB) 𝐷 ′ computed from 𝐵 . SymNetPro omits the DNB channel and adds a line-of-sight (LOS) attention bias. Both models use the same pretraining objective and transmitter-drop augmenta-tion. During pretraining, if more than one transmitter contributes to the sampled measurements, we pair the full scene with a copy in which one such transmitter has been removed. We recompute RSS and localization targets for the remaining transmitters while keeping the building map and sampling locations fixed. Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Table S1: Localization errors in meters on clean data. SymNet is the frozen model used by D 2Guide. The published Sym-NetPro results use different peak extraction settings. Each sampling density receives equal weight in the mean.                              
+
+> SymNet SymNetPro Samples OSPA mLE OSPA mLE 100 10.84 12.51 10.84 12.78 200 8.09 7.35 8.02 7.38 300 6.94 5.73 6.83 5.72 400 6.32 5.00 6.20 4.97 500 5.95 4.59 5.81 4.55 Mean 7.63 7.04 7.54 7.08
+
+We select the epoch-5 checkpoint by validation loss and freeze it for policy training and evaluation. All variants that use the local-ization belief share this checkpoint. 
+
+## B.2 Offline Localization Quality 
+
+We evaluate the frozen model on 29,500 configurations from held-out buildings. At each sampling density (100, 200, 300, 400, or 500 sampled cells), 50 masks per configuration (IDs 0–49) yield 1,475,000 inputs. We group inputs by the number of observed transmitters, from one to five, and average the five group means with equal weight at each density. We then average these results across the five densities with equal weight. For this checkpoint, we select the peak confidence threshold that minimizes the optimal subpattern assignment (OSPA) distance on the validation set. All offline localization tests use the selected threshold of 0.30 and an 11 × 11 maximum filter. OSPA [29] combines localization and cardinality errors. We use order 𝑝 = 2 and cutoff 𝑐 = 20 m. For mean localization error (mLE), we match predictions to sources by Hungarian assignment with-out a distance cutoff and average the resulting errors per input, excluding inputs with no predictions. Table S1 compares our frozen SymNet model with published results for SymNetPro [35] under the same averaging scheme. The two models have similar mean errors on clean data. Mean OSPA is 7.63 m for SymNet and 7.54 m for SymNetPro. Mean mLE is 7.04 and 7.08 m, respectively. 
+
+## B.3 Offline SymNet Localization with Noisy RSS 
+
+We add independent Gaussian noise with a standard deviation of 4 dB to each sampled RSS value outside buildings before normaliza-tion, keeping the SymNet checkpoint and peak extraction settings fixed. Across the five sampling densities, mean OSPA increases from 7.63 to 12.67 m (66 .1%). This metric evaluates extracted peaks, while the navigation policy uses the full heatmap. Table S2 compares SymNet with an earlier evaluation of LRM-MSL [39] on the same configurations, densities, and masks. Sym-Net’s mean OSPA is 18 .8–32 .4% lower across densities. The two evaluations differ in where noise is applied and how peaks are ex-tracted. LRM-MSL adds noise only at sampled cells outside buildings with positive normalized RSS and identifies connected components 
+
+Table S2: Offline OSPA (m) under 4 dB RSS noise. Each density gives equal weight to the five groups defined by observed transmitter count. Increases are relative to the clean SymNet results in Table S1 and use unrounded values. The LRM-MSL evaluation differs in noise coverage and peak extraction.                      
+
+> Samples SymNet Increase (%) LRM-MSL 100 14.75 +36.1 18.17 200 13.16 +62.6 17.14 300 12.33 +77.7 16.79 400 11.78 +86.2 16.73 500 11.35 +90.6 16.79 Mean 12.67 +66.1 17.12
+
+at a threshold of 127 /255. SymNet uses the maximum filter and threshold from Section B.2. 
+
+## C Policy Implementation and Evaluation C.1 D2 Observation Implementation 
+
+We mark the observing agent on the building map, then resize this map and the sampled RSS map to 11 × 11 by bilinear interpolation (align_corners=False ) to obtain the two global views. For each confirmed transmitter, we suppress the frozen model’s localization heatmap within 40 m of the confirming agent’s recorded position. We retain the original sampled RSS. Let ˜︁ 𝑃 𝑡 be the active belief after suppression and 𝑉 = 1 − 𝐵 the free-space indicator on the 
+
+𝐻 × 𝑊 source map. We area-pool these fields separately to 64 × 64, obtaining ¯ 𝑃 𝑡 and ¯ 𝑉 . The source-grid centers X = {𝑥 𝑘ℓ }, expressed in original pixel coordinates, are 
+
+𝑥 𝑘ℓ =(︄ (𝑘 + 12 )𝐻 
+
+64 − 12 , (ℓ + 12 )𝑊 
+
+64 − 12)︄ ,
+
+for 𝑘, ℓ = 0, . . . , 63. For agent 𝑖 at 𝑝 𝑖 𝑡 , define 𝜌 𝑖 (𝑥 ) = ∥𝑥 − 𝑝 𝑖 𝑡 ∥2
+
+and the bearing 𝜙 𝑖 (𝑥 ) = atan2 (𝑥 𝑦 − 𝑝 𝑖 𝑡,𝑦 , 𝑥 𝑥 − 𝑝 𝑖 𝑡,𝑥 ). Shared current positions of all 𝐴 agents determine the soft distance-based weights 
+
+𝜔 𝑖 (𝑥 ) = exp (− 𝜌 𝑖 (𝑥 )/ 𝜏 𝑑 )∑︁  
+
+> 𝐴 𝑗 =1
+
+exp (− 𝜌 𝑗 (𝑥 )/ 𝜏 𝑑 ) , 𝜏 𝑑 = 24 .
+
+We measure distances in 1 m pixels of the original map, so 𝜏 𝑑 = 24 corresponds to 24 m. At inference with 2, 8, or 16 agents, the denom-inator uses the current team size and all current agent positions. The projection cutoff 𝑚 𝑖 (𝑥 ) = I[𝜌 𝑖 (𝑥 ) ≤ 𝑅 𝑐 ], with 𝑅 𝑐 = 𝐻 , is ap-plied after this softmax. Distance weights apply only to the D 2
+
+channel. The local crop of the active belief is unchanged. 
+
+Projection and bilinear aggregation. With 𝐷 max = √𝐻 2 + 𝑊 2, the normalized disk coordinates are 
+
+Φ𝑖 (𝑥 ) = log (1 + 𝜌 𝑖 (𝑥 )) 
+
+log (1 + 𝐷 max )(︁ cos 𝜙 𝑖 (𝑥 ), sin 𝜙 𝑖 (𝑥 ))︁ ,
+
+with Φ𝑖 (𝑝 𝑖 𝑡 ) = (0, 0). For output side length 𝐺 = 11, let (︁ 
+
+𝑎 𝑖 (𝑥 ), 𝑏 𝑖 (𝑥 ))︁ = 𝐺 − 12(︁ Φ𝑖 (𝑥 ) + ( 1, 1))︁ .
+
+The weight assigned to pixel (𝑢, 𝑣 ) ∈ { 0, . . . , 10 }2 is 
+
+𝑤 𝑖 𝑢𝑣 (𝑥 ) =(︁ 1 − | 𝑢 − 𝑎 𝑖 (𝑥 )| )︁ +(︁ 1 − | 𝑣 − 𝑏 𝑖 (𝑥 )| )︁ +,Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+where (ℎ)+ = max (0, ℎ ). Thus each source center contributes to at most four output pixels. The implemented observation is 
+
+𝐷 𝑖 𝑡 (𝑢, 𝑣 ) =∑︁ 𝑥 ∈ X 𝑚 𝑖 (𝑥 )𝑤 𝑖 𝑢𝑣 (𝑥 )𝜔 𝑖 (𝑥 ) ¯𝑃 𝑡 (𝑥 ) ¯𝑉 (𝑥 )
+
+max {︁∑︁ 𝑥 ∈ X 𝑚 𝑖 (𝑥 )𝑤 𝑖 𝑢𝑣 (𝑥 ), 10 −8}︁ 
+
+inside the disk (𝑢 − 5)2 + ( 𝑣 − 5)2 ≤ 25, and zero outside it. The denominator accounts only for geometric support, independent of distance weights and free-space fractions. Unsupported output pixels are zero, and no further amplitude normalization is applied. Local-Global Belief uses bilinear interpolation to resize the active belief directly to 11 × 11, omitting pooling, distance weighting, and disk aggregation. 
+
+Relation to the continuous form. The continuous projection 𝐷 𝑖 𝑡, cont 
+
+in the main paper integrates over source coordinates. The radial map enters through 𝑤 𝑖 𝑢𝑣 , so no change-of-variables Jacobian is re-quired. The implemented 𝐷 𝑖 𝑡 uses pooled fields evaluated at source-grid centers. In particular, ¯ 𝑃 𝑡 ¯𝑉 is the product of separately pooled fields, which generally differs from pooling ˜︁ 𝑃 𝑡 𝑉 .
+
+## C.2 Policy Network Architecture 
+
+In D 2Guide, four channels encode the local and global views of sampled RSS and building occupancy with the observing agent’s position. The other two channels show a local crop of the active belief and the disk. The six-channel proximal policy optimization (PPO) policies use two 3 × 3 convolutions with unit stride and padding one. The first produces 32 channels, followed by layer normalization over the 11 × 11 spatial dimensions, ReLU, and 2 × 2max pooling with stride two and ceiling mode. The second produces 64 channels, followed by layer normalization over 6 × 6 and ReLU. Flattening gives a 2,304-dimensional feature vector. Separate actor and critic heads each use a 128-unit fully connected layer, layer normalization, and ReLU. Their outputs are nine action logits and a scalar value, respectively. The actor and critic both receive the individual agent’s observation, without a centralized state input. Invalid action logits are masked before constructing the categorical action distribution. 
+
+## C.3 Policy Training and Evaluation 
+
+We train D 2Guide, Linear, Uniform, and four-agent PPO-GT-RM independently with three training seeds, labeled A (20260716), B (31415), and C (27182). The matched single-seed ablations use seed A. Table S3 averages all three D 2Guide runs. Each matched PPO run uses three groups of 85 parallel environments, four agents per environment, 128-step rollouts, four PPO epochs, and five minibatches per epoch. Thus each policy update collects 32,640 environment transitions and performs 20 optimizer steps. Train-ing lasts 6,500 updates, using learning rate 2 .5 × 10 −4, discount 
+
+𝛾 = 0.99, GAE parameter 𝜆 = 0.95, clipping parameter 0.2, value coefficient 0.5, entropy coefficient 0.01, and gradient-norm clip-ping at 0.5. For PPO-GT-RM, one device simulates the three groups and averages their gradients before clipping. We use AdamW with 
+
+(𝛽 1, 𝛽 2) = (0.9, 0.999 ), 𝜖 = 10 −5 and weight decay 0.01 for these PPO-GT-RM runs. All methods use the shared completion reward 
+
+𝛽 loc = 100 per newly confirmed transmitter, with zero reward on other steps. The actor receives six 11 × 11 channels. The local and global building maps encode buildings as −1 and the observing agent’s position as +1. They omit teammates’ positions in all six-channel variants, including the radio-map and Local-Global Belief baselines. Local crops use contiguous pixels from the 1 m grid, with-out pooling or resizing. Pixel centers span offsets of −5, . . . , 5 m along each axis. At map edges, we shift the entire window inward to avoid padding. The estimator alone receives 𝑀 𝑡 − 𝐵 and 𝐷 ′ as inputs. 
+
+Model selection. Training and validation episodes last at most 800 steps. DQN uses greedy actions for validation, while PPO sam-ples actions. The number of environment transitions per update depends on rollout size. For the main policies and matched com-parisons, we evaluate on the same 2,950 validation episodes every 500 updates. Validation starts at update 500, except that records for some additional Linear and Uniform runs begin at update 3,000. When training resumes, we retain the policy and optimizer states but restart the environments and random streams. We select the checkpoint with the highest validation success rate in each run. The table lists the selected updates for the four policies trained for 6,500 updates per seed.                
+
+> Policy Seed A Seed B Seed C D2Guide 6,500 6,000 6,500 Linear 6,000 4,500 6,500 Uniform 6,500 5,500 5,500 PPO-GT-RM 6,000 6,000 6,500
+
+For seeds A, B, and C, PPO-GT-RM achieves 71 .81%, 72 .85%, and 72 .70% test success in 204.03, 196.94, and 200.74 steps on average, respectively. For seed A, we select update 5,000 for PPO-GT-RM + R40. Local-Global Belief and the variant without suppression use seed A, the same 6,500 updates, and the same rollout and PPO settings as D 2Guide. Their best checkpoints occur at updates 6,500 and 6,000, respectively. We train DQN-SymNet-RM for 6,500 updates with seed 20260711. Its best validation success is 51.02% at update 5,000. For DQN-GT-RM, MDRL-SR, and Perfect-Separation GT-RM, the training budgets are 10,000, 20,000, and 6,500 updates, respectively. Their best validation results occur at updates 9,000, 16,000, and 6,500. 
+
+Test protocol. All methods use the same configurations and initial deployments. For each team size, 29,500 configurations with three deployments each yield 88,500 episodes, equally divided among 
+
+𝐾 = 1, . . . , 5. In PPO test episodes, we sample actions with seed 40001. Each episode ends when the team confirms all transmitters or reaches 400 steps. Let 𝑁 be the number of episodes, 𝑇 𝑒 the length of episode 𝑒 , and 𝑁 succ the number of episodes in which the team confirms every transmitter by the 400-step limit. Success (Succ) is 
+
+𝑁 succ /𝑁 , while Loc is the mean fraction of transmitters confirmed per episode. We report mean episode length over all episodes (Steps) and over each policy’s successful episodes alone (Steps succ ). We compute this mean from individual episodes when available. When only aggregate results are available, we use the fact that every failed episode lasts 400 steps to obtain Steps succ =∑︁ 𝑒 𝑇 𝑒 − 400 (𝑁 − 𝑁 succ )
+
+𝑁 succ 
+
+.Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Table S3: D 2Guide performance by team size. Values are means ± sample SD over three training seeds. Steps includes all episodes, and Steps succ includes only successes.                                        
+
+> Agents Succ (%) Steps Steps succ
+> 270 .98 ±2.10 213 .72 ±4.57 137 .52 ±1.78 487 .72 ±1.49 137 .33 ±5.48 100 .56 ±1.49 895 .35 ±0.43 87 .57 ±2.55 72 .34 ±1.23 16 98 .03 ±0.09 58 .25 ±0.42 51 .39 ±0.29
+
+We compute the metrics separately for each training seed, then report their mean and sample standard deviation using 𝑛 −1 degrees of freedom. 
+
+Steps in successful episodes. For seed A, the table below reports Steps succ for each variant with available results. Each mean includes only the episodes that the corresponding policy solved.                             
+
+> Variant 𝐴 =2𝐴 =4𝐴 =8𝐴 =16 D2Guide (Log) 138.25 98.84 71.59 51.69 Local-Global Belief 148.74 120.06 86.83 56.45 Linear 138.11 105.77 81.60 59.73 No suppression 149.50 118.53 84.48 65.34
+
+Single-transmitter policy generalization. We test each team size on 17,700 episodes with one transmitter. SymNet sees such scenes during pretraining, but the navigation policy trains only on scenes with two to five transmitters. With four agents, mean success across seeds is 99 .42% (sample SD 0.20 percentage points). Mean episode length is 42 .61 ±1.57 steps overall and 40 .51 ±0.92 steps on successful episodes. Table S4 reports the four-agent main comparison and the perfect-separation oracle. DQN-GT-RM and PPO-GT-RM use the exact aggregate radio map, including emissions from confirmed transmit-ters. PPO-GT-RM + R40 masks the normalized radio map within 40 m of each recorded confirmation position without changing sam-pled RSS. The perfect-separation oracle uses per-source ground truth to remove confirmed transmitters from both its radio map and RSS history. Let 𝑅 𝑒 count the agent-steps in episode 𝑒 spent within 20 m of a confirming position recorded before that step. The pooled revisit rate is Rev pool =∑︁ 𝑒 𝑅 𝑒 /( 𝐴 ∑︁ 𝑒 𝑇 𝑒 ).
+
+Resumed evaluation of DQN-SymNet-RM. We evaluated 65,000 episodes before resuming evaluation for another 23,500. Because the environments ran asynchronously, up to 63 episodes may have been counted twice and an equal number omitted. Each episode lasts between 1 and 400 steps, so replacing 63 of the 88,500 records can change success by at most 100 (63 /88 ,500 ) < 0.08 percentage points and mean length by at most 63 × 399 /88 ,500 < 0.3 steps. These bounds apply only to the duplicated and omitted episodes. Some localization and step metrics from the first 65,000 episodes are approximate because we reconstructed them from rounded logs. 
+
+Full comparison by team size and transmitter count. Tables S5 and S6 compare four methods across all 20 combinations of team size and transmitter count. D 2Guide achieves the highest mean 
+
+Table S4: Four-agent results on 88,500 test episodes. For D2Guide and PPO-GT-RM, the second row gives the sample SD across the three seeds used for the mean above it. Other methods use one seed each.                                                   
+
+> Method Succ Loc Steps Steps succ Rev pool
+> (%) (%) (%) DQN-SymNet-RM 51.90 78.02 250.06 111.11 8.73 MDRL-SR 35.00 66.24 337.76 222.18 3.32 D2Guide 87.72 96.43 137.33 100.56 5.41
+> ±1.49 ±0.50 ±5.48 ±1.49 ±0.37 DQN-GT-RM 60.80 82.48 214.58 95.04 7.07 PPO-GT-RM 72.45 90.26 200.57 124.75 8.21
+> ±0.56 ±0.21 ±3.55 ±3.10 ±0.22 PPO-GT-RM + R40 60.07 84.98 233.49 122.78 3.61 Perfect-Separation GT-RM (oracle) 94.59 97.66 93.94 76.44 5.68
+
+success rate and takes the fewest steps on average, including fail-ures, in every combination. The matched PPO-GT-RM comparison covers four agents only (Table S4). 
+
+## C.4 Distance-Mapping Comparison and Paired Bootstrap 
+
+We compare logarithmic and linear radial mappings with seed A, identical rollout and PPO settings, and checkpoints selected inde-pendently by validation success at updates 6,500 and 6,000, respec-tively. We train both policies with four agents and evaluate them without retraining with 2, 4, 8, and 16 agents. For four agents, we pair episodes by identifier and action sampling seed, verifying iden-tical initial positions and transmitter configurations. The 88,500 pairs cover 59 held-out buildings, each with 100 configurations per transmitter count and three deployments per configuration, or 1,500 episodes per building. For each episode, the step saving is the linear policy’s episode length minus the logarithmic policy’s length. We average over all episodes, including failures at the 400-step budget. To retain depen-dence among configurations and deployments on the same building, each bootstrap replicate samples 59 buildings with replacement and includes all paired episode records from each sampled building. We use 10,000 replicates with random seed 20261004 and take the 2.5th and 97.5th percentiles as the 95% confidence interval. The mean saving is 9.24 steps [7.31, 11.03]. The relative reduction, com-puted as the mean saving divided by the linear policy’s mean length within each replicate, is 6 .54% [5.22%, 7.78%]. These intervals reflect variation across test buildings for the two fixed policies. Section C.6 compares runs across training seeds. 
+
+## C.5 Test-Time Changes to Distance-Based Weights 
+
+We hold the policy trained with seed A fixed and change only the distance weights in its D 2 observation at inference. We test uniform weights ( 𝜔 𝑖 = 1/𝐴 ), no weighting ( 𝜔 𝑖 = 1), and a lower softmax temperature ( 𝜏 𝑑 = 12). Each condition uses four agents, the same 88,500 test episodes, a 400-step limit, and the same action sampling Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Table S5: Success (%) by team size 𝐴 and transmitter count 𝐾 . Each combination uses 17,700 test episodes with a 400-step limit. Counts for four-agent DQN-SymNet-RM may differ slightly after evaluation resumed (Section C.3). We report the mean ±
+
+sample SD across three seeds for D 2Guide and one run for each baseline. All policies transfer from four agents to other team sizes without retraining. 
+
+Methods using sampled RSS Exact radio map 
+
+𝐴 𝐾 D2Guide DQN-SymNet-RM MDRL-SR DQN-GT-RM 2 1 97 .07 ± 0.52 69.93 43.95 72.25 2 84 .47 ± 2.14 38.64 19.80 46.21 3 71 .40 ± 2.43 22.85 9.05 32.67 4 58 .36 ± 3.08 15.88 4.20 25.77 5 43 .59 ± 2.49 9.97 1.85 20.18 4 1 99 .42 ± 0.20 82.40 65.36 85.69 2 94 .50 ± 0.90 61.44 44.68 67.56 3 89 .04 ± 1.57 46.50 29.66 55.87 4 82 .61 ± 2.38 38.34 20.95 49.96 5 73 .03 ± 2.49 30.82 14.35 44.93 8 1 99 .91 ± 0.07 89.99 85.78 92.34 2 98 .74 ± 0.12 77.49 73.60 82.28 3 96 .70 ± 0.35 67.95 62.72 74.50 4 93 .36 ± 0.74 61.99 55.25 71.16 5 88 .05 ± 0.86 56.89 48.03 68.41 16 1 99 .96 ± 0.02 94.29 95.64 95.84 2 99 .59 ± 0.10 87.41 91.37 90.06 3 98 .76 ± 0.03 81.88 87.48 84.99 4 97 .19 ± 0.19 78.61 84.01 83.87 5 94 .65 ± 0.28 75.84 80.35 82.34 
+
+Table S6: Mean steps per episode for the same policies and test episodes as Table S5. Each failure contributes 400 steps. We report the mean ± sample SD across three seeds for D 2Guide and one run for each baseline. As in Table S5, counts for four-agent DQN-SymNet-RM may differ slightly from 17,700 per transmitter count. 
+
+Methods using sampled RSS Exact radio map 
+
+𝐴 𝐾 D2Guide DQN-SymNet-RM MDRL-SR DQN-GT-RM 2 1 75 .34 ± 1.67 156.56 305.95 142.44 2 159 .44 ± 5.86 291.91 369.79 261.31 3 228 .58 ± 5.41 349.70 389.38 318.48 4 281 .08 ± 5.94 371.37 395.89 344.96 5 324 .15 ± 4.30 385.38 398.47 362.34 4 1 42 .61 ± 1.57 103.50 247.35 86.56 2 94 .22 ± 4.12 212.15 322.94 179.61 3 140 .06 ± 6.27 279.48 358.07 238.86 4 181 .95 ± 8.45 314.87 375.32 271.91 5 227 .79 ± 7.16 340.32 385.11 295.93 8 1 26 .95 ± 0.48 67.04 174.05 54.37 2 56 .74 ± 1.45 142.62 245.99 113.06 3 85 .45 ± 3.05 198.57 288.40 159.66 4 116 .11 ± 3.80 233.92 313.38 186.36 5 152 .57 ± 4.18 262.27 332.61 207.70 16 1 19 .63 ± 0.26 44.13 112.89 35.19 2 37 .13 ± 0.60 90.78 162.81 71.16 3 55 .44 ± 0.40 129.13 194.88 102.69 4 76 .53 ± 0.92 155.87 219.09 118.67 5 102 .51 ± 0.29 178.73 237.55 134.46 Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Table S7: Effect of changing distance weights at inference for a fixed policy. Mean steps include all 88,500 episodes per condition.                       
+
+> Weights Succ (%) Steps Soft distance, 𝜏 𝑑 =24 89.00 131.96 Uniform, 𝜔 𝑖 =1/𝐴 74.66 195.96 No weighting, 𝜔 𝑖 =172.52 191.68 Soft distance, 𝜏 𝑑 =12 88.61 134.62
+
+Table S8: Retrained variants on 88,500 test episodes per seed and team size. Each metric gives mean ± sample SD. Uniform has two seeds outside 𝐴 = 4, indicated by †.                                                                               
+
+> 𝐴 Disk Success (%) Steps 2Log, soft 70 .98 ±2.10 213 .72 ±4.57 Log, uniform †73 .83 ±1.19 215 .21 ±2.58 Linear, soft 73 .35 ±2.14 209 .87 ±3.90 4Log, soft 87 .72 ±1.49 137 .33 ±5.48 Log, uniform 88 .02 ±0.92 149 .79 ±3.35 Linear, soft 88 .36 ±1.45 140 .41 ±4.17 8Log, soft 95 .35 ±0.43 87 .57 ±2.55 Log, uniform †94 .04 ±0.39 104 .03 ±3.53 Linear, soft 95 .00 ±0.68 97 .97 ±2.24 16 Log, soft 98 .03 ±0.09 58 .25 ±0.42 Log, uniform †96 .19 ±0.17 77 .43 ±1.10 Linear, soft 97 .63 ±0.38 68 .97 ±1.46
+
+seed. The reference uses the original results at 𝜏 𝑑 = 24. SymNet, suppression, projection, and the other observation channels remain unchanged. Replacing the learned policy’s usual distance weights with uni-form weights reduces success by 14.34 percentage points. Removing weighting entirely reduces success by 16.48 points (Table S7). The two constant weights produce disks whose amplitudes differ by a factor of 𝐴 = 4. The policy is less sensitive to temperature. Halving 
+
+𝜏 𝑑 from 24 to 12 reduces success by only 0.39 percentage points and increases mean search time by 2 .01%. 
+
+## C.6 Retraining with Uniform Weights 
+
+We next train a separate policy with 𝜔 𝑖 (𝑥 ) = 1/𝐴 throughout train-ing and evaluation (Uniform). This comparison isolates the effect of favoring closer agents while allowing the policy to adapt to its in-puts. We keep the logarithmic projection, geometric normalization, local crop, suppression, and PPO settings fixed. Linear retains dis-tance weights but maps the cutoff to the disk rim. Table S8 reports results for the separately trained policies. 
+
+Within-seed comparisons. With four agents, soft weighting saves 14.70, 6.49, and 16.22 steps relative to Uniform for seeds A, B, and C, respectively. The corresponding changes in success are +0.57, −2.58, and +1.10 percentage points. The mean saving of 12.47 steps uses unrounded differences within seeds. Among successful episodes, mean lengths are 115 .75 ± 2.01 steps for Uniform and 100 .56 ± 1.49 for soft weighting. We compare transfer to other team sizes using seeds A and C, the two seeds available for both policies. With two agents, soft weighting takes 208.86 and 214.35 steps, compared with 213.38 and 217.03 for Uniform. Success falls by 1.65 and 1.91 percentage points. With eight agents, soft weighting saves 15.73 and 20.11 steps and raises success by 1.36 and 1.75 points. With sixteen agents, the corresponding savings are 18.30 and 20.41 steps and the gains are 1.77 and 2.01 points. The paired comparisons can differ from ratios of the means in Table S8, which include all available runs for each policy. Two seeds provide limited information about training variability. 
+
+Effect of radial mapping. With four agents, Log and Linear take 131.96 and 141.20 steps on average for seed A, 142.91 and 144.12 for seed B, and 137.10 and 135.90 for seed C. The building bootstrap in Section C.4 uses only seed A. With two agents, Linear achieves higher mean success in fewer steps. With eight or sixteen agents, Log takes fewer steps in all three paired runs. These comparisons leave the interaction between radial spacing and distance weighting unresolved. 
+
+## C.7 Action Alignment and Rotation of the Disk 
+
+Following the order of a prespecified subset (seed 1729), we select 50 test configurations, ten per transmitter count 𝐾 , spanning 36 held-out buildings. We use one deployment per configuration and the common action sampling seed. For four agents, sampling at 
+
+𝑡 = 0, 4, . . . , 76 gives 4,000 candidate observations before filtering. We stop sampling each episode when it ends and do not replace it. The expected displacement is the probability-weighted sum of the action vectors. Axial and diagonal moves span 5 m and 5 √2 m, respectively. Staying contributes zero displacement, and we retain the original probabilities of all legal actions. We consider only ongoing searches with at least one unresolved source. After masking illegal actions, the most probable action must be a move. All cue and policy values must be finite. We require D 2 mass above 10 −4,centroid radius above 0.25 output pixels, expected displacement magnitude above 10 −6 m, and total probability of moving above 10 −6. We form nested subsets by requiring the disk peak to exceed 0.001, 0.05, 0.10, 0.20, 0.40, or 0.60. We give each retained observation equal weight. To account for dependence within episodes, we resample whole episodes sepa-rately for each 𝐾 . The bootstrap includes all 50 episodes, even those with no eligible observations. We use 2,000 replicates (seed 2718) to compute 95% percentile intervals for the fixed policy. At each retained state, we rotate only the D 2 channel by 180 ◦
+
+and evaluate the policy again with all other channels and the legal-action mask unchanged. We select observations using the original inputs and policy, without repeating the selection after rotation. The second evaluation leaves the recorded actions and trajectories unchanged. For disk peaks above 0.10, rotating the disk changes the action distribution by 0.6564 on average in total variation distance. Ta-ble S10 reports alignment before rotation with confidence intervals for all six thresholds. Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Table S9: Effect of rotating the disk at the same state. Both an-gles are measured in degrees from the original cue direction. 
+
+Δ is the paired increase in angular deviation after rotation.                              
+
+> Peak 𝑛 Original Rotated Δ[95% CI] .001 3036 45.92 125.51 79.59 [75.78, 83.36] .05 1557 36.28 128.13 91.85 [87.50, 96.71] .10 1010 32.98 129.01 96.04 [90.54, 101.38] .20 591 30.29 122.32 92.03 [84.15, 99.72] .40 248 31.39 116.15 84.76 [72.83, 95.25] .60 107 30.03 111.93 81.90 [68.49, 95.86]
+
+Table S10: Alignment of D 2Guide with the original cue. An-gles are in degrees. Bootstrap intervals use whole episodes.               
+
+> Peak 𝑛 Angle [95% CI] .001 3036 45.92 [43.20, 48.57] .05 1557 36.28 [32.93, 39.55] .10 1010 32.98 [29.62, 36.39] .20 591 30.29 [26.28, 34.46] .40 248 31.39 [25.44, 37.49] .60 107 30.03 [22.79, 37.59]
+
+## D Post-hoc Target-Spacing Analysis D.1 Boundary-Aware Nearest-Neighbor Reference 
+
+For 𝐾 ≥ 2 independent uniform transmitter positions in Ω = [0, 𝐿 ]2,condition on one transmitter being at 𝑥 . Each of the other 𝐾 − 1positions lies outside its radius-𝑟 neighborhood with probability 1−𝑣 𝑟 (𝑥 ), where 𝑣 𝑟 (𝑥 ) = |B 𝑟 (𝑥 )∩ Ω|/| Ω|. Conditional independence and averaging over 𝑥 give 
+
+𝑞 𝐾 (𝑟 ) = 1 − 1
+
+|Ω|
+
+∫
+
+> Ω
+
+(︁ 1 − 𝑣 𝑟 (𝑥 ))︁ 𝐾 −1 𝑑𝑥 . (S1) We clip the disk at map edges and corners, preserving the target-placement domain. This uniform distribution provides a geometric reference. The benchmark itself draws from candidate locations. For 𝐿 = 256 m and 𝑟 ∈ { 20 , 40 } m, we evaluate the integral by deterministic Gauss–Legendre quadrature, partitioning the square into interior, edge, and corner regions. Table S11 compares this reference with empirical frequencies. We measure the distance from each target to its nearest neighbor. Each 𝐾 has 5,900 distinct configurations, and the three initial deployments per configuration share the same geometry. For 𝐾 = 2, 3, 4, 5, we count 35,400, 53,100, 70,800, and 88,500 target observations, respectively. Of these, 660, 1,956, 4,191, and 6,657 have a neighbor less than 20 m away, and 2,412, 7,224, 13,968, and 22,443 have one less than 40 m away. 
+
+## D.2 Matched Distance-Stratified Comparison 
+
+We train the full policy and the variant without suppression for 6,500 updates with seed A and matched rollout and PPO settings. We select each checkpoint by validation success (Section C). We pair all 88,500 four-agent test episodes across policies, using identical starting positions, the same action sampling seed, and a 400-step 
+
+Table S11: Probability (%) that a target’s nearest neighbor is at distance < 𝑟 . The reference assumes uniform placement in a square with clipping at the boundary. Observed frequen-cies use 5,900 held-out configurations per 𝐾 , each with three deployments.                          
+
+> 𝑟 =20 m 𝑟 =40 m
+> 𝐾 Reference Observed Reference Observed 21.79 1.86 6.68 6.81 33.55 3.68 12.90 13.60 45.28 5.92 18.69 19.73 56.97 7.52 24.07 25.36
+
+Table S12: Matched 𝐴 = 4 per-target miss rates (%) by nearest-neighbor distance, pooling 𝐾 = 2, . . . , 5.                          
+
+> Distance (m) Targets No suppression Full
+> [0,20 )13,464 2.97 10.40
+> [20 ,40 )32,583 5.58 5.57
+> [40 ,60 )42,006 7.04 2.96
+> [60 ,100 )75,042 8.25 3.07
+> [100 ,∞) 84,705 9.40 4.25 All 247,800 7.80 4.18
+
+budget. Excluding single-source episodes leaves 70,800 episodes and 𝑁 = 247 ,800 target observations. For transmitter 𝑗 in episode 𝑒 , define its nearest-neighbor dis-tance from the fixed geometry as 
+
+𝑑 𝑒,𝑗 = min  
+
+> 𝑘 ≠𝑗
+
+∥𝑥 𝑒,𝑗 − 𝑥 𝑒,𝑘 ∥2.
+
+Let 𝑌 (𝑝 ) 
+
+> 𝑒,𝑗
+
+equal one if policy 𝑝 leaves this transmitter unconfirmed at episode end, and zero otherwise. For a distance interval 𝐼 , the per-target miss rate is 
+
+𝑚 𝐼 𝑝 =∑︁ 𝑒,𝑗 I[𝑑 𝑒,𝑗 ∈ 𝐼 ]𝑌 (𝑝 )
+
+> 𝑒,𝑗
+
+∑︁  
+
+> 𝑒,𝑗
+
+I[𝑑 𝑒,𝑗 ∈ 𝐼 ] .
+
+Sums here cover only episodes with 𝐾 ≥ 2. Each target is counted once per episode, and the two policies share every bin’s denom-inator. Thus every target has equal weight. The located fraction assigns equal weight to each episode. Table S12 shows a higher miss rate with suppression for targets closer than 20 m, nearly equal rates in [20 , 40 ) m, and lower rates in every farther bin. Combining the two near bins, suppression raises the miss rate at 𝑑 < 40 m from 4 .82% to 6 .98%, while reducing it at 
+
+𝑑 ≥ 40 m from 8 .48% to 3 .54%. Across all eligible targets, the miss rate falls from 7 .80% to 4 .18%. 
+
+## D.3 Miss-Rate Decomposition 
+
+For a threshold 𝑟 , let ˆ︁ 𝑞 𝑟 = 𝑁 −1∑︁ 𝑒,𝑗 I[𝑑 𝑒,𝑗 < 𝑟 ]. Partitioning the same target population into near and far groups gives, for either policy, 
+
+𝑚 𝑝 =ˆ︁ 𝑞 𝑟 𝑚 <𝑟 𝑝 + ( 1 −ˆ︁ 𝑞 𝑟 )𝑚 ≥𝑟 𝑝 .Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Define the far-target benefit 𝑏 𝑟 = 𝑚 ≥𝑟  
+
+> ns
+
+− 𝑚 ≥𝑟  
+
+> sup
+
+and near-target cost 
+
+𝑐 𝑟 = 𝑚 <𝑟  
+
+> sup
+
+− 𝑚 <𝑟  
+
+> ns
+
+, where “sup” denotes the full policy and “ns” the matched no-suppression policy. Subtracting the two partitions yields the exact identity 
+
+𝑚 ns − 𝑚 sup = (1 −ˆ︁ 𝑞 𝑟 )𝑏 𝑟 −ˆ︁ 𝑞 𝑟 𝑐 𝑟 . (S2) Thus suppression has a lower aggregate miss rate precisely when the weighted far-target benefit exceeds the weighted near-target cost. The geometry gives ˆ︁ 𝑞 40 = 46 ,047 /247 ,800 = 18 .5823% and ˆ︁ 
+
+𝑞 20 = 13 ,464 /247 ,800 = 5.4334%. At 𝑟 = 40 m, suppression incurs 996 additional misses among 46,047 near-target records but avoids 9,961 misses among 201,753 far-target records. Dividing both counts by 𝑁 gives a weighted far-target benefit of 4.0198 percentage points and a near-target cost of 0.4019 percentage points, for a net miss-rate reduction of 3.6178 percentage points. This post-hoc analysis describes the fixed layouts under one training seed. Because target spacing was not experimentally varied, the decomposition does not estimate the causal effect of separation. Targets share episodes, and each configuration appears in three deployments. We report point estimates without confidence intervals. Suppression disks are centered on the agents’ positions at confirmation. Actual exposure to a mask therefore also depends on confirmation order, trajectories, and belief errors. 
+
+## E Ground-Truth Belief Oracle E.1 Fixed-Policy Protocol 
+
+We replace SymNet’s estimate with a ground-truth (GT) heatmap to measure how much the trained policy benefits from knowing the true source locations. This information is unavailable from ag-gregate RSS alone. All four conditions in Table S13 use the same fixed D 2Guide checkpoint from seed A, including the SymNet ref-erence. Table S4 averages three training seeds. We evaluate four agents on the same 88,500 test episodes with clean RSS, identical initial deployments, a 400-step limit, and the same seed for action sampling. We keep the six-channel architecture, local crops, D 2
+
+projection, distance weights, building observations, action mask, and confirmation rule fixed. 
+
+## E.2 GT Construction and Completion Updates 
+
+Following SymNet’s target construction, we place a Gaussian with 
+
+𝜎 = 17 source-map pixels (17 m) at each true source position, using the original finite-support filter and constant-zero boundaries. We take the pixelwise maximum across sources and normalize the peak to one. An empty source set gives an all-zero map. SymNet pretraining labels include only sources that contribute to sampled RSS. The oracle supplies all physical source positions from the start of the search. 
+
+GT with spatial suppression. We render all transmitters, including confirmed ones, and mask a 40 m disk around the confirming agent’s recorded position for each discovery (R40). The agent’s position can differ from the source location. Both the local crop and D 2 use the masked belief map. Sampled RSS retains emissions from all transmitters. Only the localization estimate changes relative to the SymNet reference. 
+
+Table S13: Effect of ground-truth locations on a fixed four-agent policy over 88,500 episodes. R40 masks a 40 m disk around each confirmation position. Identity deletion re-moves confirmed sources’ Gaussians before aggregation. Original RSS retains all emissions. Residual RSS omits con-firmed sources at all visited cells. Mean steps include failures.                     
+
+> Belief Update RSS Succ (%) Steps SymNet R40 Original 89.00 131.96 GT R40 Original 98.02 45.47 GT Identity deletion Original 99.19 36.24 GT Identity deletion Residual 98.98 37.17
+
+GT with source-specific removal. Instead of applying a spatial mask, we remove each confirmed transmitter’s Gaussian before the maximum and normalization operations. Thus, a nearby un-resolved source remains in the GT map even if it lies within 40 m of the confirmation position. In the first identity-deletion condi-tion, sampled RSS is unchanged. In the second, we reconstruct the RSS field by summing the linear powers of unconfirmed sources, then converting the sum to dBm and applying the usual normaliza-tion. This residual field replaces RSS values at all previously visited cells, with the visited mask unchanged, matching the source-level RSS removal used by the perfect-separation radio-map oracle in Table S4. 
+
+## E.3 Results and Interpretation 
+
+With R40 and aggregate RSS unchanged, providing the true loca-tions raises success by 9.02 percentage points and reduces mean episode length from 131.96 to 45.47 steps. Removing each confirmed source’s Gaussian instead of masking its neighborhood raises suc-cess by a further 1.17 percentage points and shortens searches to 36.24 steps. R40 takes 9.23 more steps on average (25 .5% longer). Source-specific removal preserves nearby unresolved peaks and removes the tails of confirmed peaks, consistent with the cost of spatial suppression for nearby targets in Section D. With source-specific removal, original and residual RSS yield similar success rates and search times. The oracle gives locations directly, while a radio map provides signal strengths from which locations must still be inferred. These point estimates use one trained policy and one seed for stochastic action selection. 
+
+## F Planning from Belief Peaks F.1 Extraction, Assignment and Motion 
+
+Both planners use the same frozen SymNet, team RSS history and confirmation-centered 40 m suppression as D 2Guide. They recom-pute the active heatmap after each step. An 11 × 11 maximum filter identifies local peaks. We merge plateaus, sort by descending con-fidence with deterministic row and column tie breaks, and retain at most 𝐾 − |F 𝑡 | peaks. This gives the planners access to the true number of remaining transmitters. The learned policy has no such count. Each agent’s legal moves define a graph on the lattice induced by its starting coordinates. Edges follow the same path and building checks as the simulator. An axial or diagonal move costs one action. Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Table S14: Peak-following planners on 17,700 episodes with 
+
+𝐴 = 𝐾 = 4. The default threshold is 0.30. Empty is the per-centage of decisions with no retained peaks. Explore is the percentage of agent-steps that use the fallback rule.                                              
+
+> Cutoff Plan Succ (%) Steps Empty (%) Explore (%) 0.30 A19.59 349.31 44.84 56.35 B19.71 352.39 38.39 79.90 0.15 A14.36 359.95 7.48 30.55 B28.60 330.09 7.43 64.05 0.05 A10.12 370.15 0.02 25.74 B31.24 321.51 0.02 55.50 None A10.20 370.00 0.00 25.59 B31.33 321.22 0.00 55.22 D2Guide 84.63 173.76 ——
+
+For a peak off the agent’s lattice we use the geometrically nearest reachable landing cell within 5 m of the peak. Ties favor fewer ac-tions, then row-major order. Without such a cell, that agent cannot serve the peak. Planner A selects the closest feasible peak by shortest path length independently for each agent, allowing duplicates. Planner B uses a Hungarian assignment to maximize the number of feasible matches, then minimize total action count with at most one agent per peak. Each assigned agent takes the first action on its path or stays if al-ready at its destination. Unassigned agents move toward the closest reachable unsampled cell. If all reachable cells have been sampled, they favor the least visited ones, breaking ties by path length and row-major order. 
+
+## F.2 Sensitivity to the Available Peaks 
+
+On the full four-agent, four-source test, Table S14 compares both planners with the D 2Guide policy trained with seed A. Lowering the cutoff gives Planner B more candidates for assignment. With no cutoff, at least one peak remains at every decision, yet Planner B still uses the fallback rule on 55.22% of agent-steps. A peak may be unreachable, and a single peak leaves three agents unassigned. With Planner A, multiple agents can select the same low-confidence peak. We also examine 100 fixed episodes from 59 test buildings. We take one configuration per building and a second configuration for 41 buildings, with one deployment each. With the estimated heatmap and the 40 m mask, Planners A and B solve 20 and 18 episodes, respectively. With true Gaussian peaks and the same mask, they solve 99 and 86. With true peaks and exact removal of confirmed sources, both solve all 100, averaging 36.73 and 26.86 steps, respectively. Both the accuracy of the peaks and the removal of confirmed sources affect planning. The main comparison there-fore applies to planning with the estimated belief used here. 
+
+## G Trajectory and Confirmation Analysis G.1 Representative Trajectories 
+
+Two searches of almost equal duration illustrate different ways to complete the task (Figure S1). In episode 483, agent 3 makes the first three discoveries at steps 18, 38 and 91. Agent 4 confirms the 
+
+Table S15: Agreement (%) between the confirming agent and the nearest agent at deployment, by confirmation order. The final column averages over all four confirmations in the group.                                         
+
+> Policy First Second Third Fourth All Seed A, 7,050 jointly solved episodes Local-Global 65.48 47.37 37.04 31.88 45.44 Uniform 66.62 48.33 35.90 27.09 44.48 Linear 74.97 58.81 46.34 37.33 54.36 D2Guide 74.62 59.92 47.46 40.00 55.50 Seed C, 8,975 jointly solved episodes Uniform 68.06 47.73 35.54 27.31 44.66 Linear 75.29 58.32 44.79 35.68 53.52 D2Guide 74.81 59.49 47.02 39.84 55.29
+
+last source at step 105. In episode 563, all four agents make one discovery each. The team finds three sources by step 31 but needs another 75 steps to find the fourth. In episode 68, the two missed sources illuminate small regions along the lower and right edges. No agent samples a cell within either source’s signal footprint, even in the 357 steps after the second confirmation. 
+
+Selection and reconstruction. We draw the examples from 200 recorded four-agent, four-source episodes (training seed A, action seed 40001). We rank the 172 successful episodes by duration, break-ing ties by archive ID, and select the middle pair (ranks 86 and 87). Of the 28 timeouts, we select the one with the lowest archive ID. The panels correspond to building maps 276, 281, and 78 and full-test episode IDs 49026, 50633, and 85007, respectively. The background combines the four power maps using their signal support masks (Section A.2). Lines connect successive recorded positions without smoothing. The simulator records the confirming agent directly. The figure marks the true source locations, while suppression uses the agents’ positions at confirmation. 
+
+## G.2 Who Confirms Each Source? 
+
+In the full four-source test, we identify the confirming agent from its position. Because each move changes each coordinate by zero or a multiple of 5 m, the row and column modulo five remain constant. In 13,859 of 17,700 episodes, all four agents start with distinct pairs of remainders, so the confirming position identifies a unique agent. We exclude the other deployments. The inferred identities agree with all 642 confirmations checked in 167 recorded trajectories. For each source, we identify the agents closest to it in Euclidean distance at deployment. If 𝑚 agents tie, we assign credit 1 /𝑚 when one of them confirms the source and zero otherwise. For simul-taneous confirmations, we average credits across the tied order positions. Within each training seed, we compare policies on iden-tical layouts and starts. We include only episodes in which every policy in the group confirms all four sources (Table S15). All four policies solve 7,050 episodes in common for seed A. For seed C, we omit Local-Global because no matching run is available. The remaining three policies jointly solve 8,975 episodes. These subsets let us observe all four confirmations for every policy, but exclude episodes where any compared policy fails. Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam Aggregate RSS (dBm)                                          
+
+> −120 −100 −80 −60 −40 −20 −5
+> Building
+> Agent 1 Agent 2 Agent 3 Agent 4 Start 1Confirmation order Missed 50 m
+> (a) Episode 483 105 steps
+> 1234
+> Step 118 238 391 4105
+> (b) Episode 563 106 steps
+> 1234
+> Step 19215 331 4106
+> (c) Episode 68 400 steps
+> 12
+> Step 118 243 2 unresolved
+
+Figure S1: Recorded paths on 256 × 256 m maps. The background shows the full aggregate RSS for visualization. Agents observe only sampled values. Squares mark starts. Circles mark true source locations, numbered by confirmation order and colored by agent. The steps appear below each map. Crosses mark unresolved sources. 
+
+Starting positions become less informative as the search pro-gresses. Agreement falls with confirmation order for all policies, but D 2Guide still exceeds Uniform by 11–13 percentage points for confirmations 2–4. The statistic identifies which agent confirms a source. Other agents may also have pursued it. 
+
+Participation in confirmations. Comparing just D 2Guide and Uni-form gives 10,246 jointly solved episodes for seed A and 9,806 for seed C. The two policies have similar mean numbers of distinct confirming agents, ranging from 2.779 to 2.826 for seed A and from 2.794 to 2.826 for seed C. 
+
+## G.3 Movement Around a Teammate’s First Detection 
+
+We examine 200 recorded single-source episodes with four agents using the policy trained with seed A at update 6,500. Let 𝑡 0 be the first time any agent measures positive normalized RSS. For team-mates with no positive reading through 𝑡 0, we measure progress toward the source as 𝑑 (𝑡 ) − 𝑑 (𝑡 + 1), where 𝑑 is Euclidean distance in meters. Only the analysis uses the true source position. We compare actions starting in [𝑡 0 −𝑊 , 𝑡 0) and (𝑡 0, 𝑡 0 +𝑊 ], trun-cating at episode boundaries and the agent’s first positive reading. We require at least three actions on each side. Of 200 episodes, 112 have 𝑡 0 < 3, 11 have no detection, five have no eligible teammate at 𝑡 0, and three have too few subsequent actions. The remaining 69 episodes contain 196 eligible agents. We average first within each agent and then across agents. We resample whole episodes 10,000 times (seed 20261121) to obtain percentile intervals. Across all three windows, agents make more progress toward the source after a teammate first detects its signal (Table S16). The 
+
+Table S16: Progress toward a single source in meters per ac-tion, before and after another agent first detects a signal. Changes use unrounded values. Intervals are 95% episode-cluster bootstrap intervals.                    
+
+> 𝑊 Before After Change Interval 50.458 0.877 +0.418 [0.076 ,0.777 ]
+> 10 0.589 0.881 +0.292 [− 0.039 ,0.638 ]
+> 20 0.685 0.966 +0.281 [− 0.027 ,0.599 ]
+
+increase is largest over five actions, the only window whose 95% interval lies entirely above zero. For 𝑊 = 10, the comparison covers 1,726 actions before detection and 1,769 after. This pattern is con-sistent with agents responding to a teammate’s detection, although other changes in the shared state may coincide with it. Section H.1 tests the contribution of sharing directly. 
+
+## H Fixed-Policy Stress Tests 
+
+We evaluate the four-agent D 2Guide policy trained with seed A at update 6,500. We fix the scenes, initial deployments, 400-step limit, and action sampling seed (40001). Episode lengths affect the order of random draws across parallel environments, so individual actions may use different draws across conditions. 
+
+## H.1 Periodic Updates and Partial Sharing 
+
+We test 10,000 episodes across 59 held-out buildings, with one deployment for each of 2,000 configurations per 𝐾 . Every 𝑛 steps, starting at zero, agents synchronize their RSS maps, sampling masks, Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Table S17: Periodic synchronization on 10,000 test episodes. The interval 𝑛 is measured in team steps. Revisits use the team record of previously confirmed positions.                             
+
+> 𝑛 Succ (%) Steps Steps succ Revisits (%) 189.23 130.52 98.00 4.96 888.71 133.34 99.40 5.31 16 88.79 134.52 101.00 5.99 32 89.35 136.65 105.26 6.87 48 89.69 139.39 109.44 8.01 64 90.13 143.38 115.28 9.55
+
+positions and confirmations. Between updates each agent records its own motion, measurements and discoveries. It runs SymNet and applies suppression locally, using the last known teammate positions for weighting. The simulator tracks team completion. As the interval between updates grows, searches take longer on average, including among successful episodes, and agents revisit confirmed locations more often (Table S17). For 𝑛 = 8 versus 1, a paired bootstrap over 59 buildings (10,000 draws) gives a change of 
+
+−0.52 percentage points in success (95% interval [− 1.33 , 0.28 ]) and 
+
++2.82 steps ( [0.40 , 5.16 ]). Success is slightly higher at 𝑛 = 64 than at 𝑛 = 1 (90 .13% vs. 89 .23%). When one agent confirms a source, a longer interval may give its teammates time to find a nearby source before the next update masks the area on their belief maps (Section D.2). Since agents share all four types of information together, we cannot isolate this effect. We evaluate partial sharing on 2,950 test episodes, using ten configurations per building and transmitter count with one deploy-ment each. This set excludes validation episodes and shares 1,012 configurations and 357 deployments with the periodic test. Each test uses its own full-sharing reference. Under reduced sharing, agents use their own RSS history and their teammates’ starting positions. Without further updates from teammates, success is 66.64%, mean length is 203.74 steps, and the revisit rate is 45.22%. Broadcasting confirmations alone raises success to 82.58%, shortens searches to 169.63 steps, and reduces revisits to 3.46%. With full sharing, success reaches 88.68% and mean length falls to 133.70 steps, with a revisit rate of 5.09%. Sharing confirmations prevents most revisits. The additional information available under full sharing helps the team finish searches sooner. 
+
+## H.2 Missed Contacts and False Reports 
+
+We test missed confirmations and false reports separately on the same 2,950 episodes (8,850 targets). At each step, the simulator makes one independent confirmation attempt per unresolved source in contact with at least one agent. With probability 𝑝 , the attempt fails and the team adds no mask. Continued contact allows another attempt. A false report is possible at an agent’s new position if clean normalized RSS is positive and every transmitter, including those already confirmed, is beyond the contact threshold. At each such step, the agent reports the location with probability 𝑞 , adding a permanent 40 m mask shared by the team. False reports leave the recorded RSS and the true number of confirmed sources unchanged. 
+
+Table S18: Confirmation errors on 2,950 test episodes. False reports are mean counts per episode. At each step, 𝑝 applies to each source in contact and 𝑞 to each agent meeting the false-report criteria.                                                 
+
+> Condition False reports Succ (%) Steps Reference 088.68 133.70 Miss 𝑝 =0.10 088.34 134.79 Miss 𝑝 =0.30 087.59 138.29 Miss 𝑝 =0.50 086.71 145.04 False 𝑞 =0.002 0.51 87.66 135.91 False 𝑞 =0.005 1.34 85.73 141.46 False 𝑞 =0.010 2.89 83.08 151.69 False 𝑞 =0.020 5.89 78.37 165.63
+
+We generate the perturbations using a separate random stream (seed 2026112101). Repeated contact limits the effect of missed confirmations (Ta-ble S18). False masks persist and can hide unvisited sources. In both tests, the simulator retains the true source identities and determines task completion. 
+
+## H.3 Can One RSS Reading Verify Contact? 
+
+We use the 590 single-source maps in the 2,950-episode subset. A reachable free cell meets the simulator’s contact criterion if it is within five traversable grid edges of the source. We threshold the clean RSS at each cell. Recall is the fraction of contact cells above the threshold, and the false-alarm rate is the corresponding fraction outside the contact region. Each cell counts once regardless of whether an agent visits it. Only 39.28% of contact cells have nonzero normalized RSS. At a 1% false-alarm rate, recall falls to 10.18%. A single RSS reading thus misses most contacts even in single-source scenes. With mul-tiple transmitters, aggregate power also leaves the source identity unresolved. 
+
+## H.4 Spatially Correlated Shadowing 
+
+We add a static Gaussian field in dB with correlation exp (− 𝑑 /ℓ) at distance 𝑑 . We use the correlation lengths from 3GPP TR 38.901, Table 7.5-6 [1], with ℓ = 13 m for an urban microcell street canyon (non-line-of-sight) and ℓ = 37 m for an urban macrocell (line-of-sight). These lengths are the only parameters drawn from that model. We redraw the independent component at each measure-ment in the independent and combined conditions. Combining two 4 dB components increases total variance. With independent noise, mean length rises from 140.44 steps at 4 dB to 163.59 at 6 dB and 195.67 at 8 dB. For correlation distances of 13 and 37 m, respectively, the spatial perturbation alone gives 145.41 and 135.97 steps at 4 dB and 171.91 and 160.57 steps at 6 dB. Combining the two 4 dB components gives 161.79 and 159.09 steps (Table S19). 
+
+Noise-free comparisons. With sampled actions, the original eval-uation yields 88.68% success in 133.70 steps on average. Setting the spatial noise amplitude to zero yields 89.25% success in 131.85 steps. We report both references because sampled actions can lead Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+Table S19: Search success (%) on 2,950 test episodes. The 
+
+4 + 4 dB condition combines independent noise with a static spatial field. Each evaluation procedure has its own clean reference. A dash indicates a condition we did not evaluate.                         
+
+> Noise Independent ℓ=13 m ℓ=37 m Clean 88.68 89.25 89.25 4 dB 88.51 87.05 88.75 6 dB 84.98 80.58 83.12 8 dB 77.93 ——4+4 dB —83.83 84.98
+
+to different trajectories. With greedy actions, both procedures yield identical trajectories, RSS measurements, and stopping times de-spite numerical differences in the disk values. On the same 2,950 episodes with clean RSS, PPO-GT-RM achieves 70.85%, 71.66%, and 72.81% success across seeds, averaging 71.77% in 201.90 steps. This comparison reflects differences in the information available to the policies. To isolate the effect of noise, we compare each policy with its own clean reference under the same evaluation procedure.

@@ -1,0 +1,724 @@
+Title: W3C: Learning Who-What-When Coordination for Heuristic Lifelong Multi-Agent Path Finding in Warehouse Automation
+
+URL Source: https://arxiv.org/pdf/2612.43337v1
+
+Published Time: Tue, 29 Dec 2026 04:33:36 GMT
+
+Number of Pages: 10
+
+Markdown Content:
+> Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam
+
+# W3C: Learning Who-What-When Coordination for Heuristic Lifelong Multi-Agent Path Finding in Warehouse Automation 
+
+## Yang Shen 1,2,* Zhenyi Yi 3,* Ziyi Zhao 1,2 Yingtao Ren 1,2 
+
+## Lijun Sun 4 Linrong Shi 5 Chin-Teng Lin 1,2 Yuhui Shi 3,† 
+
+> 1
+
+University of Technology Sydney, Sydney, Australia 2Australian AI Institute, Sydney, Australia 
+
+> 3
+
+Southern University of Science and Technology, Shenzhen, China 
+
+> 4
+
+Shenzhen Technology University, Shenzhen, China 5Xi’an Jiaotong University, Xi’an, China 
+
+> *
+
+Equal contribution. †Corresponding author: shiyh@sustech.edu.cn 
+
+## Abstract 
+
+Lifelong Multi-Agent Path Finding (LMAPF) requires a large fleet of agents to execute continuous task streams within strict runtime budgets. Priority-based heuristic solvers provide efficient collision avoidance, but their handcrafted priority schemes can limit through-put under congestion. Learning-based methods suffer from heavy training overhead, limited generalization, and scalability bottle-necks. Learning to adjust these priorities offers a way to improve coordination while retaining the underlying solver. We propose W3C, a learning-augmented priority-residual module for heuris-tic LMAPF solvers. W3C employs an actor-critic architecture over local interaction graphs to learn which neighboring agents influ-ence an agent, what information should be exchanged, and when agents should coordinate. W3C outputs bounded priority correc-tions, leaving low-level path planning and collision handling to the heuristic backbone. Experiments on the Amazon and Symbotic warehouse maps show that W3C-EPIBT completes 14 .60% more tasks than EPIBT overall. Zero-shot transfer of W3C without re-training or fine-tuning yields overall gains of 5 .68% for PIBT and 8.18% for WPPL. These results support priority-residual learning as a reusable coordination interface, with benefits that depend on the backbone and map. 
+
+## Keywords 
+
+Lifelong multi-agent path finding, Multi-agent coordination, Re-inforcement learning, Learning-augmented planning, Warehouse automation 
+
+ACM Reference Format: 
+
+Yang Shen, Zhenyi Yi, Ziyi Zhao, Yingtao Ren, Lijun Sun, Linrong Shi, Chin-Teng Lin, and Yuhui Shi. 2027. W3C: Learning Who-What-When Coordination for Heuristic Lifelong Multi-Agent Path Finding in Warehouse Automation. In Proc. of the 26th International Conference on Autonomous Agents and Multiagent Systems (AAMAS 2027), Hanoi, Vietnam, 3–7 May 2027 , IFAAMAS, 10 pages. 
+
+## 1 Introduction 
+
+Large fleets of mobile robots are increasingly used in warehouse automation, where the system must route many agents through 
+
+> This work is licensed under a Creative Commons Attribution Inter-national 4.0 License.
+> Proc. of the 26th International Conference on Autonomous Agents and Multiagent Systems (AAMAS 2027), M. Baldoni, F. Fang, W. Yeoh, N. Yorke-Smith (eds.), 3–7 May 2027, Hanoi, Vietnam . © 2027 International Foundation for Autonomous Agents and Multiagent Systems (www.ifaamas.org).
+
+Figure 1: A MAPF instance on a fulfillment warehouse map. The gray cells represent fixed storage shelves or obstacles that form the warehouse aisles. Filled colored circles denote the current positions of agents, while hollow circles of the same color denote their current task goals. The red box represents an agent’s field of view (FOV). 
+
+narrow aisles, storage pods, and pickup stations. This problem is naturally modeled as lifelong multi-agent path finding (LMAPF): agents repeatedly receive new goals or pickup-and-delivery tasks and must keep operating without collisions [13, 17]. Unlike clas-sical one-shot MAPF [27], where each agent is assigned one fixed goal, and the episode ends after all goals are reached, LMAPF eval-uates whether a solver can maintain high throughput over a long horizon. Therefore, LMAPF is more sensitive to local congestion, because a poor decision can reduce throughput over many sub-sequent timesteps. In other words, LMAPF requires more multi-agent coordination in large warehouse settings [8, 13]. Classical MAPF algorithms provide strong foundations for feasibility and op-timality [24], but warehouse-scale LMAPF usually requires efficient bounded-time heuristic solvers. Fig. 1 visualizes a warehouse MAPF instance using POGEMA [26]. The large number of agents sharing narrow aisles and intersections illustrates the congestion and coordination challenges. When an agent reaches its goal, it is immediately assigned a new goal and continues operating. The planner must therefore repeatedly gener-ate collision-free actions, resolve competition in limited free space, and prevent persistent blocking. The key metric is the number of arXiv:2612.43337v1 [cs.MA] 27 Dec 2026 Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+completed tasks, and the solver must make decisions within a fixed runtime budget; i.e., the objective is to maximize throughput. Priority-based methods such as PIBT [20] make local decisions quickly and can be embedded in rolling-horizon systems. Large neighborhood search (LNS) methods further improve solution qual-ity by repairing subsets of agents [11, 12]. However, these solvers still depend heavily on handcrafted priorities, tie-breaking rules, and local congestion signals. When many agents compete for the same narrow region, static or heuristic priorities can repeatedly favor the wrong agents, leading to persistent blocking. This makes priority ordering a natural control interface, i.e., priority can pre-serve the solver’s feasibility while influencing congestion behavior. Learning-based MAPF approaches train policies that react to local observations [19, 22, 32]. However, many pure learning-based MAPF solvers focus on one-shot MAPF [7]. A recent research di-rection is to augment existing LMAPF solvers with additional guid-ance to improve throughput while retaining their explicit planning mechanisms. For example, artificial potential fields (APFs) intro-duce congestion-avoidance costs into existing planners [21], while RL-RH-PP learns priority orders that guide rolling-horizon prior-itized planning [36]. These approaches highlight the potential of improving coordination through a solver’s decision interfaces. This motivates investigating how learned coordination can refine exist-ing priority preferences through a lightweight interface that can be reused across heuristic backbones. To address the above limitations, we propose Who-What-When Coordination (W3C), a graph-based coordination policy that learns bounded corrections to planner priority preferences while retaining explicit path planning and collision handling. W3C decomposes coordination into three roles: deciding which neighboring agents should matter, what information should be propagated, and when the agents should coordinate, as shown in Fig. 2. We instantiate W3C primarily on EPIBT [35] and evaluate its integration with PIBT [20], RHCR-PBS [13, 16], and WPPL [8]. (a) Fixed heuristic priority     
+
+> 1234
+> 5
+> ×
+> blocked
+> back off
+> rank-1 agent holds the junction;
+> the whole queue must back off
+> (b) + W3C priority residual
+> ×
+> 4123
+> 5
+> ▼
+> who
+> what
+> when
+> Rcomm
+> yield
+> residual defers the blocker ( dit> 0):
+> it yields to the side aisle, queue passes
+> (c) W3C only changes priorities
+> local
+> graph
+> ot
+> who
+> attention
+> what
+> message
+> when
+> gate
+> bounded
+> residual
+> dit∈[−32, 32]
+> adapter φh
+> to backbone
+> priority
+> EPIBT / PIBT / WPPL
+> paths & collisions
+> unchanged
+
+Figure 2: W3C optimizes priorities for MAPF solvers. 
+
+Our main contributions can be summarized as follows: 
+
+• We formulate W3C as a graph-based priority-residual coor-dination framework that explicitly separates who influences an agent, what information is exchanged, and when commu-nication affects future planning. 
+
+• We instantiate W3C on an EPIBT backbone and train it us-ing PPO. The resulting W3C-EPIBT solver retains EPIBT’s action planning and collision handling mechanisms while im-proving total throughput by 14 .60% over the EPIBT baseline across the evaluated settings. 
+
+• We design W3C as a lightweight add-on that interacts with a heuristic solver via its priority interface, enabling integra-tion with other priority-based solvers via a simple adapter. Evaluations on additional backbones yield overall through-put gains of 5 .68% for PIBT and 8 .18% for WPPL, but a 7 .63% decrease for RHCR-PBS, showing that the effect depends on the backbone and map layout. 
+
+## 2 Preliminaries 2.1 Problem Formulation 
+
+We consider LMAPF on an undirected grid graph 𝐺 = (𝑉 , 𝐸 ) with agents A = {1, . . . , 𝑁 }. At timestep 𝑡 , agent 𝑖 occupies vertex 𝑣 𝑡 𝑖 ∈
+
+𝑉 and has target 𝜏 𝑡 𝑖 ∈ 𝑉 . It selects an action 𝑎 𝑡 𝑖 from forward, clockwise rotation, counterclockwise rotation, or wait. A forward action moves the agent to an adjacent traversable vertex in its current orientation, whereas a rotation changes its orientation without changing its vertex. a𝑡 = (𝑎 𝑡 
+
+> 1
+
+, . . . , 𝑎 𝑡 𝑁 ) denotes the joint action. Joint actions must avoid vertex conflicts and edge swaps. The agent receives a new target when reaching its current target. Let 𝑐 Π 
+
+> 𝑖
+
+(𝑇 ) denote the number of tasks completed by agent 𝑖 over horizon 𝑇 under planner Π. The objective of LMAPF is to maximize the total throughput: max  
+
+> Π
+
+𝜌 Π (𝑇 ) = max 
+
+> Π
+
+1
+
+𝑇 
+
+> 𝑁
+
+∑︁ 
+
+> 𝑖 =1
+
+𝑐 Π 
+
+> 𝑖
+
+(𝑇 ). (1) We also define the total number of completed tasks over the evalu-ation horizon as 
+
+𝐶 Π (𝑇 ) =
+
+> 𝑁
+
+∑︁ 
+
+> 𝑖 =1
+
+𝑐 Π 
+
+> 𝑖
+
+(𝑇 ) = 𝑇 𝜌 Π (𝑇 ).
+
+For a fixed horizon 𝑇 , maximizing 𝐶 Π (𝑇 ) is equivalent to maximiz-ing 𝜌 Π (𝑇 ). Our result figures report total throughput as the mean of 𝐶 Π (𝑇 ) across evaluation seeds. Planning is online and budgeted. At timestep 𝑡 , Π observes planning state 𝑠 𝑡 and computes a joint action using the planning budget 𝐵 :
+
+a𝑡 = Π(𝑠 𝑡 ; 𝐵 ). (2) Let A𝑡 ⊆ A be the active agents. For each 𝑖 ∈ A 𝑡 , let 𝑝 𝑡 𝑖 be the priority score derived from the backbone’s priority representation, with larger values indicating earlier processing. Given observation 
+
+𝑜 𝑡 , W3C predicts network space residuals d𝑡 = (𝑑 𝑡 𝑖 )𝑖 ∈ A 𝑡 = 𝑓 𝜃 (𝑜 𝑡 ).For the backbone ℎ, an adapter 𝜙 ℎ maps the network residual to a bounded residual: 
+
+Δ𝑡 𝑖 = 𝜙 ℎ (𝑑 𝑡 𝑖 ), Δ𝑡 𝑖 ∈ [− Δmax , Δmax ]. (3) Here, Δmax > 0, and 𝛼 ℎ ≥ 0 is a fixed backbone-specific scale. The adjusted scores and their induced order are ˆ𝑝 𝑡 𝑖 = 𝑝 𝑡 𝑖 + 𝛼 ℎ Δ𝑡 𝑖 , ˆ𝜋 𝑡 = argsort ↓  
+
+> 𝑖 ∈ A 𝑡
+
+ˆ𝑝 𝑡 𝑖 . (4) Therefore, the W3C only changes the priority orders, while the backbone LMAPF solver still generates paths, handles collisions, and returns a feasible joint action a𝑡 within the budget 𝐵 .Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+## 2.2 Heuristic and Learning-Based MAPF 
+
+Optimal MAPF methods, such as CBS, resolve collisions through explicit search [24, 27], whereas warehouse LMAPF requires re-peated planning for continual task streams under tight budgets [2, 17]. Scalable approaches include priority-based local movement mechanisms, such as PIBT [20] and EPIBT [35]; priority search or rolling-horizon frameworks, such as PBS [16] and RHCR [13]; and neighborhood repair techniques, such as MAPF-LNS [11, 12] and WPPL [8]. The coordination interface is backbone-specific, in-cluding agent processing order, conflict-branch preferences, and neighborhood replanning order. W3C learns bounded corrections to the priority interface while leaving path planning and local co-ordination to the heuristic backbone planner. Learning-based MAPF methods learn local action policies through imitation and reinforcement learning [3, 14, 15, 22, 32], often with local communication [18, 19]. More recent models scale action pre-diction using large expert datasets, as in MAPF-GPT [1], or add predictive world action models as in MAPF-World [34]. CS-PIBT combines learned action preferences with PIBT collision shielding [30], while APF adds designed congestion-avoidance costs to existing planners [21]. RL-RH-PP autoregressively generates complete priority orders and passes multiple candidates to rolling-horizon prioritized planning [36]. W3C instead learns bounded priority residuals through backbone-specific adapters. 
+
+## 2.3 Multi-Agent Coordination 
+
+Differentiable communication and graph attention support learned inter-agent coordination [6, 28, 31]. Selective communication meth-ods use gating and attention to control message exchange [4, 9, 10, 25], while other approaches model causal relevance, teammates’ intentions, or target selection [5, 29, 33]. W3C adapts these ideas to priority-residual control: attention selects who contributes, a message head determines what is sent, and a soft gate controls whether and how strongly messages contribute to coordination. 
+
+## 3 W3C Coordination Framework 
+
+W3C consists of a graph-based coordination policy and a priority adapter. The priority adapter is backbone-specific because different backbones use different priority formats as inputs. At each query, the policy produces a bounded residual for each active agent, and the adapter maps these residuals to the backbone’s priority interface. The overview of the proposed W3C pipeline is summarized in Fig. 3. 
+
+## 3.1 Local Graph Observation 
+
+At a W3C query, every agent occupies one node in an interaction graph. The graph observation is 𝑜 𝑡 = (𝑋 𝑡 , 𝐸 𝑡 , 𝑀 𝑡 ), where 𝑋 𝑡 ∈
+
+R𝑁 ×22 contains agent features, 𝐸 𝑡 ∈ R𝑁 ×𝑁 ×10 is the edge feature, and 𝑀 𝑡 ∈ { 0, 1}𝑁 ×𝑁 is the binary communication mask. We denote their entries by x𝑡 𝑖 = 𝑋 𝑡 [𝑖, :], e𝑡 𝑖 𝑗 = 𝐸 𝑡 [𝑖, 𝑗, :], and 𝑚 𝑡 𝑖 𝑗 = 𝑀 𝑡 [𝑖, 𝑗 ].Inactive agents remain in the fixed-size tensors but are masked. We organize the agent features 𝑋 𝑡 ∈ R𝑁 ×22 into four groups: 1) spatial state describes each agent’s current location, goal, and goal distance; 2) priority state represents native or adapter-defined proxy priorities and ranks; 3) temporal context represents activity, waiting time, and recent residuals; and 4) system context describes the map and runtime configuration. The edge features 𝐸 𝑡 ∈ R𝑁 ×𝑁 ×10 
+
+describe pairwise interactions between agents 𝑖 and 𝑗 . They encode relative position and distance, together with differences in priority, goal distance, waiting time, etc. These relational features allow the policy to identify locally relevant interactions. Let 𝐷 𝑡 𝑖 𝑗 denote the Manhattan distance between agents 𝑖 and 𝑗 
+
+at timestep 𝑡 . The mask is one only when they are distinct active agents within the communication radius 𝑅 comm :
+
+𝑚 𝑡 𝑖 𝑗 ={︄ 1, 𝑖 ≠ 𝑗, 𝑖, 𝑗 ∈ A 𝑡 , 𝐷 𝑡 𝑖 𝑗 ≤ 𝑅 comm ,
+
+0, otherwise . (5) 
+
+## 3.2 W3C Coordination Policy 
+
+W3C learns how much each agent’s current priority should be ad-justed by the agent and its neighbors. It first encodes every agent’s state into a hidden representation. During each communication round, an agent assigns more attention to neighbors that are more relevant to its current situation (“who”). Each neighbor then gener-ates a message describing useful information (“what”) and a soft gate controlling how much of that message should be sent (“when”). The receiving agent combines the weighted messages with its own state. Starting from h0 
+
+> 𝑖
+
+= 𝑓 enc (x𝑖 ), each of the 𝐿 communication rounds computes masked attention, a message gate, and an updated receiver state, as shown in Fig. 3. 
+
+𝑐 ℓ𝑖 𝑗 = 𝑓 who ([ hℓ𝑖 , hℓ𝑗 , e𝑖 𝑗 ]) , 𝑤 ℓ𝑖 𝑗 = softmax 𝑗 :𝑚 𝑖 𝑗 =1 (𝑐 ℓ𝑖 𝑗 ). (6) 
+
+𝜸 ℓ𝑗 = 𝜎 (𝑓 when (hℓ𝑗 )) , mℓ𝑗 = 𝑓 what (hℓ𝑗 ) ⊙ 𝜸 ℓ𝑗 , (7) ¯mℓ𝑖 =∑︁  
+
+> 𝑗 :𝑚 𝑖 𝑗 =1
+
+𝑤 ℓ𝑖 𝑗 mℓ𝑗 , hℓ+1 
+
+> 𝑖
+
+= 𝑓 combine (︁ [hℓ𝑖 , ¯mℓ𝑖 ])︁ . (8) Here, 𝑤 ℓ𝑖 𝑗 denotes the attention weight, and 𝜸 ℓ𝑗 denotes the message gate. If agent 𝑖 has no valid neighbor, it simply updates from its own state with a zero incoming message by setting ¯ mℓ𝑖 = 0. Thus, 
+
+𝑓 who , 𝑓 what , and 𝑓 when implement the three coordination roles. After 𝐿 communication rounds, two actor heads produce Gauss-ian means for a raw priority correction, 𝜇 𝑑 𝑖 = 𝑓 𝑑 (h𝐿 𝑖 ), and a gate logit, 𝜇 𝑔 𝑖 = 𝑓 𝑔 (h𝐿 𝑖 ). During training, 𝑧 𝑖 and 𝑞 𝑖 are sampled around these means to encourage exploration: 
+
+𝑧 𝑖 ∼ N ( 𝜇 𝑑 𝑖 , 0.22), 𝑞 𝑖 ∼ N ( 𝜇 𝑔 𝑖 , 0.22). (9) At evaluation, we use the means directly, setting 𝑧 𝑖 = 𝜇 𝑑 𝑖 and 𝑞 𝑖 = 𝜇 𝑔 𝑖 .Applying a sigmoid to the gate logit gives 𝑔 out  
+
+> 𝑖
+
+= 𝜎 (𝑞 𝑖 ) ∈ [ 0, 1],which controls how strongly W3C should intervene. The resulting residual is centered over active agents and clipped: ˜𝑑 𝑡 𝑖 = 32 𝑔 out  
+
+> 𝑖
+
+tanh (𝑧 𝑖 ), ¯𝑑 𝑡 = 1
+
+|A 𝑡 |∑︁ 𝑗 ∈ A 𝑡 
+
+˜𝑑 𝑡 𝑗 ,𝑑 𝑡 𝑖 = clip (︂ ˜𝑑 𝑡 𝑖 − ¯𝑑 𝑡 , −32 , 32 )︂ , 𝑖 ∈ A 𝑡 .
+
+(10) Inactive agents receive 𝑑 𝑡 𝑖 = 0. Subtracting the average removes the common component of the agents’ corrections before clipping, which would not affect agents’ relative priorities. Clipping limits the magnitude of the residual adjustment. Finally, a backbone-specific adapter maps 𝑑 𝑡 𝑖 to the coordination interface of the underlying planner. We evaluate these adapters with EPIBT, PIBT, RHCR-PBS, Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam (a) W3C Pipeline: Learned Priority Residuals for Heuristic LMAPF 
+
+lifelong MAPF   
+
+> state st(agents, goals)
+
+Local Graph Obs.    
+
+> ot= ( Xt,Et,Mt)
+
+Xt 
+
+> agent feat. N×22
+
+Et 
+
+> pair feat. N×N×10
+
+Mt
+
+> comm.
+> mask
+> fenc
+
+Who–What–When Coordination 
+
+> L = 4 rounds, separate weights per round, shared across agents
+> h01
+
+W3C 
+
+> hL1
+> h02
+
+W3C 
+
+> hL2
+> h03
+
+W3C 
+
+> hL3
+> h0N
+
+W3C 
+
+> hLN
+
+··· 
+
+··· 
+
+> shared
+> final agent states { hiL}
+
+Actor 
+
+> fd
+> fg
+
+zi
+
+qi
+
+> tanh
+
+σ
+
+×             
+
+> giout
+> Train: zi∼N( μid,σa2)
+> qi∼N( μig,σa2)
+> Eval: zi=μid,qi=μig
+
+Critic 
+
+Vθ(ot) 
+
+> residual dit
+> scale and
+> clip
+
+Adapter φh
+
+EPIBT 
+
+PIBT 
+
+RHCR-PBS 
+
+WPPL      
+
+> p̂ it=pit+αhΔit
+> π̂ t
+
+Planner Π 
+
+> (heuristic backbone)
+> backbone-specific
+> priority guidance
+> path planning &
+> collision handling
+
+joint action at = Π( st; B)
+
+(b) Who–What–When Communication Round ℓ  
+
+> Dij ≤Rcomm
+
+×  
+
+> mik = 0
+> j1j2
+> j3
+> k
+
+i      
+
+> receiver ineighbour j
+> edge width ∝attention wij
+
+Who  – which neighbours matter 
+
+What  – what to send 
+
+When  – how much to send       
+
+> [hiℓ,hjℓ,eij ]fwho
+> cij ℓ
+> masked
+> softmax
+> wij ℓ
+> hjℓfwhat m̃ jℓ
+> hjℓfwhen
+
+σ γjℓ
+
+⊙ Σ   
+
+> gate
+> weighted sum [hiℓ‖m̄ iℓ]
+> fcombine
+
+hiℓ+1               
+
+> next round
+> ℓ←ℓ+ 1
+> mjℓ=γjℓ⊙m̃ jℓ,m̄ iℓ= Σ j: mij=1 wij ℓmjℓ
+> hiℓ+1 =fcombine ([ hiℓ,m̄ iℓ])
+
+(c) Paired-Rollout PPO Training 
+
+Reward R(c)    
+
+> ΔC/N−λd⟨|d|⟩−λg⟨gout ⟩
+
+Per-decision   
+
+> uk=R(c)/ Kc
+
+GAE  
+
+> Âk,R̂ k
+
+PPO  
+
+> clipped J(θ)
+
+Case c 
+
+> map, N, seed
+
+EPIBT 
+
+W3C-EPIBT   
+
+> ζk∼Pθold
+
+−
+
+C0(c)
+
+Cθ(c)          
+
+> ΔC = Cθ(c) − C0(c)
+> same map, Nand seed
+> Vθ(ok)
+> update θ
+> encoder, W3C,
+> actor, critic
+> runtime / data flow training only neighbour message ( mij = 1)
+> select one
+> Xt
+> Et,Mt
+> mjℓ
+> ⟨·⟩: mean over Kcqueries and N agents
+
+Figure 3: Overview of W3C. (a) Learned priority corrections guide a heuristic LMAPF planner, which handles path planning and collisions. (b) The who , what , and when modules determine which neighbors matter, what information to exchange, and when messages contribute. (c) Paired EPIBT and W3C-EPIBT rollouts provide the reward for PPO training. 
+
+and WPPL. The critic summarizes all final agent representations and estimates the value of the current graph state for RL updates. 
+
+## 3.3 Priority Adapters 
+
+The priority adapter is backbone-specific because the evaluated planners expose different coordination interfaces. We use one frozen checkpoint trained with EPIBT on the Amazon and Symbotic maps, without backbone-specific fine-tuning during evaluation. Its resid-uals guide priority keys in EPIBT, agent processing order in PIBT, conflict-branch exploration in RHCR-PBS, and local prioritized re-planning in WPPL. All integrations use the same 22-dimensional agent and 10-dimensional pair feature builder. PIBT observations use ranks de-rived from the native priority order, whereas RHCR-PBS and WPPL observations use a maintained proxy order initialized by agent ID. Rank and power features are constructed from these orders; PBS search-graph features and WPPL neighborhood-internal features are not included. Let 𝑏 𝑡 𝑖 denote the cached network residual used at planning timestep 𝑡 .
+
+EPIBT adapter. EPIBT assigns each agent an integer remaining-task-distance key 𝑘 𝑡 𝑖 , with smaller keys processed earlier. The adap-ter constructs a local adjusted key: ˆ𝑘 𝑡 𝑖 = 𝑘 𝑡 𝑖 + llround (𝑏 𝑡 𝑖 ), ˆ𝜋 𝑡 
+
+EPIBT = argsort ↑
+
+𝑖 ∈ A 𝑡 ( ˆ𝑘 𝑡 𝑖 , 𝑖 ). (11) Here, llround rounds to the nearest integer, with half-integer ties rounded away from zero. Agent identifiers break ties between equal adjusted keys. The adapter recomputes the adjusted rank ˆ 𝑟 𝑡 𝑖 and the correspond-ing priority power: power 𝑡 𝑖 =(︃ 𝑁 + 1 − ˆ𝑟 𝑡 𝑖 
+
+𝑁 + 1)︃ 
+
+2
+
+, 𝑖 ∈ A 𝑡 ,
+
+with zero power for inactive agents. Agents are processed in de-scending power order. The adjusted ranks and powers are supplied to EPIBT for planning. The native priority field is not overwritten. Observation features at each query use the base ranks and powers before applying the current residual; the adjusted ranks and powers are used by the planner. A positive residual increases the adjusted key and therefore tends to lower the agent’s processing priority. Under the larger-is-earlier convention of Eq. 4, 𝑝 𝑡 𝑖 = −𝑘 𝑡 𝑖 , 𝛼 ℎ = 1, and 𝜙 ℎ (𝑑 ) = − llround (𝑑 ).
+
+PIBT adapter. At each timestep, the adapter converts the native ascending priority-key order to ranks 𝑟 𝑡 𝑖 and constructs 
+
+𝑆 𝑡 𝑖 = 𝑟 𝑡 𝑖 + 𝑏 𝑡 𝑖 .
+
+Native PIBT uses these scores in ascending order to determine agent processing order within the same active or disabled group. The action preference ordering, priority inheritance, and collision handling remain unchanged. Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+RHCR-PBS adapter. The adapter maintains a proxy order 𝑂 𝑡 ,initialized by agent ID. It constructs 
+
+𝑟 𝑡 𝑖 = rank 𝑖 (𝑂 𝑡 −1), 𝑆 𝑡 𝑖 = 𝑟 𝑡 𝑖 + 𝑏 𝑡 𝑖 , 𝑂 𝑡 = stable_argsort (𝑆 𝑡 ).
+
+For a conflict between agents 𝑎 and 𝑏 , 𝑆 𝑡 𝑎 < 𝑆 𝑡 𝑏 favors the branch giving 𝑎 precedence over 𝑏 . When guidance is enabled, the adapter controls both branch generation order and child insertion order so that the preferred child is explored first by depth-first search. This replaces the native cost/conflict-based sibling ordering. Root paths, precedence constraints, and path replanning remain handled by PBS. An all-zero residual vector restores native branch ordering. 
+
+WPPL adapter. Guidance is applied within the prioritized replan-ning of each LNS neighborhood N . After the native random shuffle, let ℓ𝑡, N 
+
+> 𝑖
+
+denote agent 𝑖 ’s local rank. The adapter constructs 
+
+𝑆 𝑡, N 
+
+> 𝑖
+
+= ℓ𝑡, N 
+
+> 𝑖
+
++ 𝑏 𝑡 𝑖 
+
+and stably sorts agents by ascending score within the active/disabled groups. Equal scores preserve the shuffled order. The resulting or-der is used by the neighborhood’s prioritized path planner. Initial LaCAM2 planning and neighborhood selection remain unchanged. Across these interfaces, a positive residual tends to defer an agent or lower its precedence preference. The PBS scores represent search-branch preferences, whereas the WPPL scores represent neighborhood-local planning priorities. Residuals are refreshed every 𝑊 timesteps and reused between queries. For RHCR-PBS and WPPL, the adapter’s proxy order may continue to change between queries as cached residuals are applied. 
+
+## 3.4 Reinforcement Learning 
+
+We train W3C with proximal policy optimization (PPO) [23], using EPIBT as the backbone. To measure whether W3C improves the backbone, we run every training case twice under the same condi-tions. A paired case 𝑐 fixes the map, number of agents, and random seed. The EPIBT backbone first completes 𝐶 0 (𝑐 ) tasks; a stochastic W3C rollout then runs on the same case and completes 𝐶 𝜃 (𝑐 ) tasks. 
+
+Reward. If W3C is queried 𝐾 𝑐 times in case 𝑐 , then the episode reward is computed as 
+
+𝑅 (𝑐 ) = 𝐶 𝜃 (𝑐 ) − 𝐶 0 (𝑐 )
+
+𝑁 − 𝜆 𝑑 
+
+1
+
+𝐾 𝑐 𝑁 
+
+> 𝐾 𝑐
+
+∑︁ 
+
+> 𝑘 =1
+> 𝑁
+
+∑︁ 
+
+> 𝑖 =1
+
+|𝑑 𝑘 𝑖 |− 𝜆 𝑔 
+
+1
+
+𝐾 𝑐 𝑁 
+
+> 𝐾 𝑐
+
+∑︁ 
+
+> 𝑘 =1
+> 𝑁
+
+∑︁ 
+
+> 𝑖 =1
+
+𝑔 out  
+
+> 𝑖,𝑘
+
+.
+
+(12) The first term rewards W3C for completing more tasks than the backbone in the same case. The second term penalizes unnecessar-ily dense priority corrections, and the third discourages W3C from keeping its output gates open for every agent. We use 𝜆 𝑑 = 0.001 and 𝜆 𝑔 = 0.01 in our experiments; inactive agents contribute zero to both penalties. Because training uses fixed 𝑁 and 𝑇 , dividing by 𝑁 keeps the training reward on a comparable per-agent scale. Evaluation reports the total number of completed tasks over the fixed horizon 𝑇 , averaged across seeds. 
+
+PPO update. At the beginning of each PPO iteration, the learner copies the current actor-critic parameters to 𝜃 old and holds them fixed. Parallel rollout workers then generate paired baseline and W3C episodes, sampling the W3C latents from the behavior policy 
+
+P𝜃 old . At the 𝑘 -th W3C query, let A𝑘 be the set of active agents and let 𝜻 𝑘 = (z𝑘 , q𝑘 ) collect their sampled residual and gate latents. Conditioned on 𝑜 𝑘 , these latents are sampled independently accord-ing to Eq. (9). With fixed standard deviation 𝜎 𝑎 = 0.2, their joint log-density is 
+
+ℓ𝑘 (𝜃 ) = log P𝜃 (𝜻 𝑘 | 𝑜 𝑘 )
+
+=∑︁  
+
+> 𝑖 ∈ A 𝑘
+
+[︂ 
+
+log N(︁ 𝑧 𝑖,𝑘 ; 𝜇 𝑑 𝜃,𝑖 (𝑜 𝑘 ), 𝜎 2
+
+> 𝑎
+
+)︁ 
+
++ log N(︁ 𝑞 𝑖,𝑘 ; 𝜇 𝑔 𝜃,𝑖 (𝑜 𝑘 ), 𝜎 2
+
+> 𝑎
+
+)︁]︂ .
+
+(13) Each rollout worker stores (︁ 𝑜 𝑘 , 𝜻 𝑘 , ℓ 𝑘 (𝜃 old ), 𝑉 𝜃 old (𝑜 𝑘 ))︁ . Within an update, all collected traces are truncated to the shortest trace length 
+
+𝐾 in the batch. The episode reward is distributed uniformly over its original 𝐾 𝑐 W3C decisions, giving the per-decision reward 𝑢 (𝑐 ) 
+
+> 𝑘
+
+=
+
+𝑅 (𝑐 )/ 𝐾 𝑐 . For a retained trace, the temporal-difference residual and unnormalized GAE are 
+
+𝛿 𝑘 = 𝑢 (𝑐 ) 
+
+> 𝑘
+
++ 𝛾𝑉 𝜃 old (𝑜 𝑘 +1) − 𝑉 𝜃 old (𝑜 𝑘 ),
+
+¯𝐴 𝑘 = 
+
+> 𝐾 −𝑘
+
+∑︁ 
+
+> 𝑗 =0
+
+(𝛾𝜆 ) 𝑗 𝛿 𝑘 +𝑗 , ˆ𝑅 𝑘 = ¯𝐴 𝑘 + 𝑉 𝜃 old (𝑜 𝑘 ). (14) At a terminal boundary, the next-state value is zero; at a nonter-minal truncation boundary, it is bootstrapped from 𝑉 𝜃 old (𝑜 𝐾 +1). The advantages are normalized over all retained decisions in the batch: ˆ𝐴 𝑘 = ( ¯𝐴 𝑘 − 𝜇 ¯𝐴 )/( 𝑠 ¯𝐴 + 𝜀 𝐴 ), where 𝜇 ¯𝐴 and 𝑠 ¯𝐴 are the batch mean and standard deviation. The PPO importance ratio is computed from the joint log-densities: 
+
+𝑟 𝑘 (𝜃 ) = exp (ℓ𝑘 (𝜃 ) − ℓ𝑘 (𝜃 old )) . (15) The actor and critic are optimized for multiple epochs with 
+
+J ( 𝜃 ) = E𝑘 [︁ min (︂ 𝑟 𝑘 (𝜃 ) ˆ𝐴 𝑘 , clip (𝑟 𝑘 (𝜃 ), 1 − 𝜖, 1 + 𝜖 ) ˆ𝐴 𝑘 )︂ 
+
+− 𝑐 𝑣 (︂ 𝑉 𝜃 (𝑜 𝑘 ) − ˆ𝑅 𝑘 )︂ 
+
+> 2
+
++ 𝑐 𝐻 H (P 𝜃 (· | 𝑜 𝑘 )) ]︁ ,
+
+(16) where the expectation is over all retained decisions, 𝜖 is the PPO clipping threshold, 𝑐 𝑣 is the value-loss coefficient, and 𝑐 𝐻 is the en-tropy coefficient. The old parameters 𝜃 old remain fixed throughout the minibatch epochs. We use 𝛾 = 0.99, 𝜆 = 0.95, 𝜖 = 0.2, 𝑐 𝑣 = 0.5, and 𝑐 𝐻 = 0.01. Because the Gaussian standard deviation is fixed, the entropy term is constant with respect to the policy means. 
+
+## 4 Experimental Results 
+
+We evaluate W3C on the Amazon and Symbotic warehouse maps shown in Fig. 4. Each episode runs for 𝑇 = 800 timesteps. Evaluation uses five random seeds for each combination of map and fleet size 
+
+𝑁 ∈ { 160 , 180 , . . . , 360 }. The time budget for each solver is set to 1.0 s of CPU time. We set simulation_window = 1, i.e., only the first action is executed before the solver is called again with a planning horizon of 20 timesteps. W3C is queried every 𝑊 = 3 timesteps, and the latest priority residuals are reused between queries. For every paired comparison, both methods use the same map, initial agent Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam  
+
+> (a) Amazon (b) Symbotic
+
+Figure 4: Amazon and Symbotic warehouse maps. (a) Amazon: a 17 ×46 grid with 15 .3% obstacle density. (b) Symbotic: a 33 ×39 
+
+grid with 56 .6% obstacle density. Table 1: Average total throughput: completed tasks over 800 
+
+timesteps, averaged over 11 fleet sizes and five seeds per map.                 
+
+> Method Amazon Symbotic
+> W3C-EPIBT 99,078.0 90,591.4
+> EPIBT 86,884.9 78,616.4 PIBT 25,400.3 32,252.5 RHCR-PBS 80,772.0 81,479.7 RL-RH-PP (K=5) 89,692.2 79,513.3 WPPL 89,406.3 73,703.1 PBS 80,205.4 83,080.9
+
+positions, and the League of Robot Runners (LoRR) 1 task streams. 
+
+Evaluation metrics. For a case 𝑐 , let 𝐶 𝐴 (𝑐 ) and 𝐶 𝑅 (𝑐 ) be the num-ber of tasks completed by method 𝐴 and reference method 𝑅 , respec-tively. We report average total throughput, win/loss (W/L) counts, and the improvement ratio: 
+
+Δ% = 100 ×∑︁ 𝑐 ∈ C (𝐶 𝐴 (𝑐 ) − 𝐶 𝑅 (𝑐 )) ∑︁   
+
+> 𝑐 ∈ C
+
+𝐶 𝑅 (𝑐 ) . (17) 
+
+Implementation details. The W3C network uses a communica-tion radius of 𝑅 comm = 8, a hidden dimension of 768, a message dimension of 256, and 𝐿 = 4 communication rounds. W3C is trained with 𝑁 = 200 agents; each training update collects eight length-800 rollouts, alternating between the two maps. We train the policy using PPO with GAE. The model is optimized using Adam with a learning rate of 3 × 10 −4. All experiments were conducted on an AMD EPYC 9754 workstation equipped with eight NVIDIA GeForce RTX 4090 D GPUs. 
+
+Baselines. We compare W3C-EPIBT with six baseline configura-tions: EPIBT, PIBT, RHCR-PBS, RL-RH-PP, WPPL, and PBS. EPIBT uses the original implementation. WPPL disables map-specific weights that are incompatible with the two evaluated maps, while PBS and RHCR-PBS use their original implementations. 
+
+## 4.1 Main Results 
+
+Table 1 summarizes the mean total throughput of the seven eval-uated LMAPF solvers on Amazon and Symbotic maps. Among these configurations, W3C-EPIBT achieves the highest mean total throughput on both maps when averaged across the tested fleet sizes. The results also demonstrate that W3C improves the perfor-mance of the original EPIBT. 
+
+> 1https://www.leagueofrobotrunners.org/
+
+Across the tested fleet sizes, W3C-EPIBT completes 14 .03% more tasks than EPIBT on Amazon and 15 .23% more on Symbotic, as computed using Eq. 17. W3C-EPIBT achieves higher seed-averaged task completion than EPIBT at all map and fleet-size combinations. As shown in Fig. 5, the relative advantage generally increases with fleet size, particularly on Symbotic. At 𝑁 = 360, the gains reach 16 .60% on Amazon and 28 .40% on Symbotic. A plausible explanation is that larger fleets increase competition for shared passages, mak-ing yielding and processing order more consequential. Neighbor-conditioned priority corrections may reduce avoidable waiting by changing which agents receive precedence at these interactions. This effect may be stronger in Symbotic’s constrained aisles, where agents have fewer opportunities to avoid competing traffic. The gains at fleet sizes both below and above the training setting of 
+
+𝑁 = 200 also suggest that the local coordination policy remains useful as interaction density changes. Fig. 5 also reveals different responses to increasing fleet size across the evaluated configurations. W3C-EPIBT’s total throughput grows steadily on both maps, whereas PIBT exhibits comparatively limited growth. On Amazon, PBS and RHCR-PBS show substantial reductions in task completion at larger fleet sizes, while WPPL exhibits non-monotonic performance on both maps. These patterns suggest that increased contention and planning difficulty can offset the additional task processing capacity of a larger fleet. W3C-EPIBT continues to increase total completions as agents are added across the tested range, consistent with priority guidance that helps the backbone use that capacity more effectively. RL-RH-PP exceeds W3C-EPIBT on Amazon at 𝑁 = 340 and 𝑁 = 360, illustrating that the aggregate advantage does not outperform at every fleet size. A case study on Symbotic provides a local example of how W3C affects coordination. In a fixed-work replay, both branches share the same pre-intervention state; one branch disables all active-agent residuals for a single W3C window. Retaining the corrections changes processing order and produces less waiting and more for-ward movement within the selected local group. Because collision avoidance couples agents’ decisions, changing processing order can alter movement opportunities for several neighbors. The example illustrates how the priority interface influences execution through the existing backbone. Detailed intervention settings and all five preselected cases are reported in the supplementary material. 
+
+## 4.2 Ablation Studies 
+
+4.2.1 Component ablation. We evaluate all component variants by modifying the same trained W3C checkpoint at inference time, without retraining. Each variant uses the same EPIBT backbone, task streams, and so on. The evaluation covers both maps, with 
+
+𝑁 = 120-360 agents and 10 seeds (260 cases in total). The w/o who variant discards the learned neighbor weights, while 
+
+w/o when keeps the communication gate open. The w/o what variant uses a tiled and rescaled copy of the raw agent features as messages. As shown in Fig. 6, all three ablations consistently reduce per-formance across all fleet sizes, demonstrating that the who, what, and when components all contribute to W3C. Averaged over all fleet sizes, removing who , what , and when reduces performance by 6 .13%, 5 .79%, and 5 .28%, respectively. The largest degradation occurs at 𝑁 = 180 (close to the training setting of 𝑁 = 200). At this Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 160 200 240 280 320 360 
+
+Number of Agents 
+
+> 030,000 60,000 90,000 120,000 150,000
+> Total Throughput
+
+(a) Amazon      
+
+> 160 200 240 280 320 360
+
+Number of Agents 
+
+(b) Symbotic 
+
+> W3C-EPIBT RL-RH-PP EPIBT WPPL PIBT PBS RHCR-PBS
+
+Figure 5: Total throughput versus fleet size on (a) Amazon and (b) Symbotic. Each point is the average number of tasks completed over 800 timesteps across five random seeds. 120 160 200 240 280 320 360 
+
+Number of Agents 
+
+-10 -8 -6 -4 -2 0   
+
+> Throughput Loss (%)  W3C-EPIBT w/o When w/o What w/o Who
+
+Figure 6: W3C component ablation. 
+
+fleet size, removing when , what , and who reduces throughput by 9.47%, 9 .18%, and 9 .24%, respectively. These results show that the learned coordination mechanism generalizes to different fleet sizes. At very large fleet sizes, the performance gaps generally become smaller, which may reflect stronger movement constraints in the fixed-size maps. For example, the 17 × 46 Amazon map contains 782 cells, and 360 agents already occupy 46 .04% of the entire grid, while obstacles account for another 15 .3%. Under such high density, the agents have very limited free space, and planner behavior is increas-ingly dominated by physical occupancy and collision-avoidance constraints. Under these constraints, priority adjustments may have less scope to improve throughput. 
+
+4.2.2 Runtime window ablation. We next compare priority refresh intervals of 𝑊 ∈ { 3, 5, 10 } while keeping all other settings fixed. Table 2 shows that, relative to 𝑊 = 3, 𝑊 = 5 and 𝑊 = 10 improve throughput on Amazon by 1 .91% and 2 .76%, respectively, but reduce 
+
+Table 2: Runtime window ablation relative to 𝑊 = 3.
+
+𝑊 Overall Δ% Amazon Δ% Symbotic Δ% Win/Loss 3 0.00% 0.00% 0.00% –5 −2.41% +1.91% −7.38% 32/78 10 −5.32% +2.76% −14 .62% 31/79 it on Symbotic by 7 .38% and 14 .62%. One possible explanation is that cached priority corrections remain useful for longer on Ama-zon, whereas changing local conflicts in Symbotic’s constrained aisles may make these corrections less effective before the next refresh. These results indicate map-dependent effects of the refresh interval. We retain 𝑊 = 3 as the shared default, which achieves the highest aggregate throughput among the tested intervals, while map-specific tuning or adaptive refresh schedules may further im-prove performance. 
+
+## 4.3 Zero-Shot Transfer Across Heuristic Backbones 
+
+We evaluate whether a coordination policy trained with EPIBT can be reused with other heuristic backbones. We apply the same frozen W3C checkpoint to PIBT, RHCR-PBS, and WPPL, without additional policy training or fine-tuning. The backbone-specific adapters in Sec. 3.3 map its residuals to agent processing order, conflict-branch exploration, and local prioritized replanning, re-spectively. Evaluation covers both warehouse maps, with fleet sizes ranging from 𝑁 = 160 to 360, 800 timestep episodes, and five seeds Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 160 200 240 280 320 360 
+
+Number of Agents 
+
+> 030,000 60,000 90,000 120,000 150,000
+> Total Throughput
+
+(a) Amazon      
+
+> 160 200 240 280 320 360
+
+Number of Agents 
+
+(b) Symbotic 
+
+> EPIBT EPIBT + W3C PIBT PIBT + W3C RHCR-PBS RHCR-PBS + W3C WPPL WPPL + W3C
+
+Figure 7: Total completed tasks with and without W3C on (a) Amazon and (b) Symbotic. Each point averages five seeds over 
+
+800 timesteps. Each backbone and its W3C variant share a color and marker; solid lines denote the baseline and dashed lines denote the W3C variant. EPIBT is the training backbone. 
+
+per setting. Both maps were used during training; zero-shot here refers to transfer to new backbones. 
+
+Table 3: Relative change ratios in completed tasks for the zero-shot transfer configurations. Positive values indicate higher task completion.             
+
+> Backbone Amazon Symbotic Overall PIBT +12 .48% +0.31% +5.68% RHCR-PBS +0.31% −15 .51% −7.63% WPPL +4.93% +12 .11% +8.18%
+
+PIBT with W3C completes 5 .68% more tasks overall. The in-crease is concentrated on Amazon, where task completion rises by 12 .48% and the seed-averaged result exceeds the baseline at every tested fleet size. On Symbotic, the aggregate change is only +0.31%, with small increases and decreases across fleet sizes. The reason could be that narrow aisles leave limited scope for processing-order adjustments to improve PIBT, whose action preference and priority-inheritance rules remain unchanged. For WPPL, the observed gains are concentrated at larger fleet sizes. Task completion increases by 4 .93% on Amazon and 12 .11% on Symbotic, yielding an overall increase of 8 .18%. Although the W3C variant completes fewer tasks at smaller fleet sizes on both maps, it exceeds the baseline as fleet size grows. At 𝑁 = 360, the increases reach 55 .50% on Amazon and 60 .18% on Symbotic. At higher densi-ties, the order of prioritized replanning may have greater influence on resolving coupled path conflicts. At lower densities, perturbing the native randomized order may offer little coordination benefit and occasionally reduce replanning quality. RHCR-PBS exhibits contrasting transfer outcomes across the two maps. The aggregate change is +0.31% on Amazon but −15 .51% on Symbotic, giving an overall reduction of 7 .63%. Figure 7 shows higher task completion on Amazon at 𝑁 ≥ 320, but pronounced reductions on Symbotic over the same fleet-size range. One possible explanation is that conflict resolution becomes more demanding in densely constrained Symbotic. The additional computation and re-source demand introduced by W3C may then make the integration more sensitive to execution constraints, offsetting benefits from priority guidance. The study demonstrates that one frozen coordination policy can be integrated with multiple heuristic backbones without retraining. Integrating W3C introduces additional computation and resource demand through feature construction, communication, neural in-ference, and adapter execution. 
+
+## 5 Conclusion 
+
+This paper presented W3C, a learning-augmented coordination framework for heuristic lifelong multi-agent path finding. Its lo-cal graph policy learns who should influence an agent, what in-formation should be exchanged, and when messages should con-tribute to coordination. Bounded priority residuals are mapped to backbone-specific coordination interfaces, while the heuristic solvers remain responsible for path planning and collision handling. Across the evaluated maps and fleet sizes, W3C-EPIBT completes 14 .60% more tasks than EPIBT overall. Inference-time component ablations support the contributions of learned attention, messages, Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+and gating across the tested fleet sizes, while the runtime-window study highlights sensitivity to the priority refresh interval. The same frozen checkpoint is reused with PIBT, RHCR-PBS, and WPPL without additional training. Under the evaluated configurations, total task completion increases by 5 .68% for PIBT and 8 .18% for WPPL, whereas RHCR-PBS exhibits an overall reduction of 7 .63%. These findings support priority-residual learning as a reusable coordination interface for heuristic LMAPF, although its effective-ness depends on the backbone and map. Evaluation was limited to two warehouse layouts used during training, so generalization to unseen layouts remains an open question. Future work will explore adaptive priority refresh intervals, reduce coordination overhead, and evaluate transfer across a wider range of solvers and layouts. 
+
+## References 
+
+[1] Anton Andreychuk, Konstantin S. Yakovlev, Aleksandr Panov, and Alexey Skryn-nik. 2025. MAPF-GPT: Imitation Learning for Multi-Agent Pathfinding at Scale. In Thirty-Ninth AAAI Conference on Artificial Intelligence, Thirty-Seventh Confer-ence on Innovative Applications of Artificial Intelligence, Fifteenth Symposium on Educational Advances in Artificial Intelligence, AAAI 2025, Philadelphia, PA, USA, February 25 - March 4, 2025 , Toby Walsh, Julie Shah, and Zico Kolter (Eds.). AAAI Press, 23126–23134. doi:10.1609/AAAI.V39I22.34477 [2] Shao-Hung Chan, Zhe Chen, Teng Guo, Han Zhang, Yue Zhang, Daniel Harabor, Sven Koenig, Cathy Wu, and Jingjin Yu. 2024. The League of Robot Runners Competition: Goals, Designs, and Implementation. In ICAPS 2024 System Demon-strations Track . https://openreview.net/forum?id=mPmCnEHTvJ [3] Mehul Damani, Zhiyao Luo, Emerson Wenzel, and Guillaume Sartoretti. 2021. PRIMAL2: Pathfinding via Reinforcement and Imitation Multi-Agent Learning– Lifelong. IEEE Robotics and Automation Letters 6, 2 (2021), 2666–2673. doi:10. 1109/lra.2021.3062803 [4] Abhishek Das, Théophile Gervet, Joshua Romoff, Dhruv Batra, Devi Parikh, Mike Rabbat, and Joelle Pineau. 2019. TarMAC: Targeted Multi-Agent Com-munication. In Proceedings of the 36th International Conference on Machine Learning (Proceedings of Machine Learning Research, Vol. 97) . PMLR, 1538–1546. https://proceedings.mlr.press/v97/das19a.html [5] Ziluo Ding, Tiejun Huang, and Zongqing Lu. 2020. Learning Individually Inferred Communication for Multi-Agent Cooperation. In Advances in Neural Information Processing Systems , Vol. 33. 22069–22079. https://papers.nips.cc/paper/2020/hash/ fb2fcd534b0ff3bbed73cc51df620323-Abstract.html [6] Jakob N. Foerster, Yannis M. Assael, Nando de Freitas, and Shimon White-son. 2016. Learning to Communicate with Deep Multi-Agent Rein-forcement Learning. In Advances in Neural Information Processing Systems ,Vol. 29. 2137–2145. https://papers.nips.cc/paper_files/paper/2016/hash/ c7635bfd99248a2cdef8249ef7bfbef4-Abstract.html [7] Jianqi Gao, Yanjie Li, Xinyi Li, Kejian Yan, Ke Lin, and Xinyu Wu. 2024. A Review of Graph-Based Multi-Agent Pathfinding Solvers: From Classical to Beyond Classical. Knowledge-Based Systems 283 (2024), 111121. doi:10.1016/j.knosys.2023. 111121 [8] He Jiang, Yulun Zhang, Rishi Veerapaneni, and Jiaoyang Li. 2024. Scaling Lifelong Multi-Agent Path Finding to More Realistic Settings: Research Challenges and Opportunities. Proceedings of the International Symposium on Combinatorial Search 17, 1 (2024), 234–242. doi:10.1609/socs.v17i1.31565 [9] Jiechuan Jiang and Zongqing Lu. 2018. Learning Attentional Commu-nication for Multi-Agent Cooperation. In Advances in Neural Informa-tion Processing Systems , Vol. 31. https://papers.nips.cc/paper/2018/hash/ 6a8018b3a00b69c008601b8becae392b-Abstract.html [10] Daewoo Kim, Sangwoo Moon, David Hostallero, Wan Ju Kang, Taeyoung Lee, Kyunghwan Son, and Yung Yi. 2019. Learning to Schedule Communication in Multi-Agent Reinforcement Learning. In International Conference on Learning Representations . https://openreview.net/forum?id=SJxu5iR9KQ [11] Jiaoyang Li, Zhe Chen, Daniel Harabor, Peter J. Stuckey, and Sven Koenig. 2021. Anytime Multi-Agent Path Finding via Large Neighborhood Search. In Proceed-ings of the Thirtieth International Joint Conference on Artificial Intelligence . Inter-national Joint Conferences on Artificial Intelligence Organization, 4127–4135. doi:10.24963/ijcai.2021/568 [12] Jiaoyang Li, Zhe Chen, Daniel Harabor, Peter J. Stuckey, and Sven Koenig. 2022. MAPF-LNS2: Fast Repairing for Multi-Agent Path Finding via Large Neighbor-hood Search. Proceedings of the AAAI Conference on Artificial Intelligence 36, 9 (2022), 10256–10265. doi:10.1609/aaai.v36i9.21266 [13] Jiaoyang Li, Andrew Tinka, Scott Kiesel, Joseph W. Durham, T. K. Satish Kumar, and Sven Koenig. 2021. Lifelong Multi-Agent Path Finding in Large-Scale Ware-houses. Proceedings of the AAAI Conference on Artificial Intelligence 35, 13 (2021), 11272–11281. doi:10.1609/aaai.v35i13.17344 [14] Qingbiao Li, Fernando Gama, Alejandro Ribeiro, and Amanda Prorok. 2020. Graph Neural Networks for Decentralized Multi-Robot Path Planning. In 2020 IEEE/RSJ International Conference on Intelligent Robots and Systems . IEEE, 11785–11792. doi:10.1109/iros45743.2020.9341668 [15] Qingbiao Li, Weizhe Lin, Zhe Liu, and Amanda Prorok. 2021. Message-Aware Graph Attention Networks for Large-Scale Multi-Robot Path Planning. IEEE Robotics and Automation Letters 6, 3 (2021), 5533–5540. doi:10.1109/lra.2021. 3077863 [16] Hang Ma, Daniel Harabor, Peter J. Stuckey, Jiaoyang Li, and Sven Koenig. 2019. Searching with Consistent Prioritization for Multi-Agent Path Finding. Proceed-ings of the AAAI Conference on Artificial Intelligence 33, 01 (2019), 7643–7650. doi:10.1609/aaai.v33i01.33017643 [17] Hang Ma, Jiaoyang Li, T. K. Satish Kumar, and Sven Koenig. 2017. Lifelong Multi-Agent Path Finding for Online Pickup and Delivery Tasks. In Proceedings of the 16th Conference on Autonomous Agents and MultiAgent Systems . International Foundation for Autonomous Agents and Multiagent Systems, 837–845. doi:10. 65109/tnmo6004 [18] Ziyuan Ma, Yudong Luo, and Hang Ma. 2021. Distributed Heuristic Multi-Agent Path Finding with Communication. In 2021 IEEE International Conference on Robotics and Automation . IEEE, 8699–8705. doi:10.1109/icra48506.2021.9560748 [19] Ziyuan Ma, Yudong Luo, and Jia Pan. 2022. Learning Selective Communication for Multi-Agent Path Finding. IEEE Robotics and Automation Letters 7, 2 (2022), 1455–1462. doi:10.1109/lra.2021.3139145 [20] Keisuke Okumura, Manao Machida, Xavier Défago, and Yasumasa Tamura. 2019. Priority Inheritance with Backtracking for Iterative Multi-Agent Path Finding. In 
+
+Proceedings of the Twenty-Eighth International Joint Conference on Artificial Intel-ligence . International Joint Conferences on Artificial Intelligence Organization, 535–542. doi:10.24963/ijcai.2019/76 [21] Arseni Pertzovskiy, Roni Stern, Ariel Felner, and Roie Zivan. 2026. Enhancing Lifelong Multi-Agent Path-finding by Using Artificial Potential Fields. In Pro-ceedings International Conference on Automated Planning and Scheduling, ICAPS ,Vol. 36. Association for the Advancement of Artificial Intelligence, 409–414. doi:10.1609/icaps.v36i1.42855 [22] Guillaume Sartoretti, Justin Kerr, Yunfei Shi, Glenn Wagner, T. K. Satish Kumar, Sven Koenig, and Howie Choset. 2019. PRIMAL: Pathfinding via Reinforcement and Imitation Multi-Agent Learning. IEEE Robotics and Automation Letters 4, 3 (2019), 2378–2385. doi:10.1109/lra.2019.2903261 [23] John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov. 2017. Proximal Policy Optimization Algorithms. arXiv:1707.06347 [cs.LG] doi:10. 48550/arxiv.1707.06347 [24] Guni Sharon, Roni Stern, Ariel Felner, and Nathan R. Sturtevant. 2015. Conflict-Based Search for Optimal Multi-Agent Pathfinding. Artificial Intelligence 219 (2015), 40–66. doi:10.1016/j.artint.2014.11.006 [25] Amanpreet Singh, Tushar Jain, and Sainbayar Sukhbaatar. 2019. Learning When to Communicate at Scale in Multiagent Cooperative and Competitive Tasks. In 
+
+International Conference on Learning Representations . https://openreview.net/ forum?id=rye7knCqK7 [26] Alexey Skrynnik, Anton Andreychuk, Konstantin S. Yakovlev, and Aleksandr I. Panov. 2022. POGEMA: Partially Observable Grid Environment for Multiple Agents. In Proceedings of the 2022 Workshop on Pathfinding Research and Applica-tions at ICAPS . arXiv:2206.10944 [cs.MA] doi:10.48550/arxiv.2206.10944 [27] Roni Stern, Nathan R. Sturtevant, Ariel Felner, Sven Koenig, Hang Ma, Thayne T. Walker, Jiaoyang Li, Dor Atzmon, Liron Cohen, T. K. Satish Kumar, Roman Barták, and Eli Boyarski. 2019. Multi-Agent Pathfinding: Definitions, Variants, and Benchmarks. Proceedings of the International Symposium on Combinatorial Search 10, 1 (2019), 151–158. doi:10.1609/socs.v10i1.18510 [28] Sainbayar Sukhbaatar, Arthur Szlam, and Rob Fergus. 2016. Learning Multiagent Communication with Backpropagation. In Advances in Neural Information Pro-cessing Systems , Vol. 29. 2244–2252. https://papers.nips.cc/paper_files/paper/ 2016/hash/55b1927fdafef39c48e5b73b5d61ea60-Abstract.html [29] Lijun Sun, Yijun Yang, Qiqi Duan, Yuhui Shi, Chao Lyu, Yu-Cheng Chang, Chin-Teng Lin, and Yang Shen. 2025. Multi-Agent Coordination across Diverse Appli-cations: A Survey. arXiv:2502.14743 [cs.MA] doi:10.48550/arxiv.2502.14743 [30] Rishi Veerapaneni, Arthur Jakobsson, Kevin Ren, Samuel Kim, Jiaoyang Li, and Maxim Likhachev. 2025. Work Smarter Not Harder: Simple Imitation Learning with CS-PIBT Outperforms Large-Scale Imitation Learning for MAPF. In 2025 IEEE International Conference on Robotics and Automation . IEEE, 10229–10236. doi:10.1109/icra55743.2025.11128836 [31] Petar Veličković, Guillem Cucurull, Arantxa Casanova, Adriana Romero, Pietro Liò, and Yoshua Bengio. 2018. Graph Attention Networks. In International Confer-ence on Learning Representations . https://openreview.net/forum?id=rJXMpikCZ [32] Yutong Wang, Bairan Xiang, Shinan Huang, and Guillaume Sartoretti. 2023. SCRIMP: Scalable Communication for Reinforcement- and Imitation-Learning-Based Multi-Agent Pathfinding. In 2023 IEEE/RSJ International Conference on Intelligent Robots and Systems . IEEE, 9301–9308. doi:10.1109/iros55552.2023. 10342305 Research Paper Track AAMAS 2027, 3–7 May 2027, Hanoi, Vietnam 
+
+[33] Yuanfei Wang, Fangwei Zhong, Jing Xu, and Yizhou Wang. 2022. ToM2C: Target-Oriented Multi-Agent Communication and Cooperation with Theory of Mind. In 
+
+International Conference on Learning Representations . https://openreview.net/ forum?id=2t7CkQXNpuq [34] Zhanjiang Yang, Yang Shen, Yueming Li, Meng Li, and Lijun Sun. 2025. MAPF-World: Action World Model for Multi-Agent Path Finding. arXiv preprint arXiv:2508.12087 (2025). [35] Egor Yukhnevich and Anton Andreychuk. 2026. Enhancing PIBT via Multi-Action Operations. Proceedings of the AAAI Conference on Artificial Intelligence 40, 35 (2026), 29865–29873. doi:10.1609/aaai.v40i35.40233 [36] Han Zheng, Yining Ma, Brandon Araki, Jingkai Chen, and Cathy Wu. 2026. Learning-Guided Prioritized Planning for Lifelong Multi-Agent Path Finding in Warehouse Automation. Journal of Artificial Intelligence Research 85 (2026). Article 28, 44 pages. doi:10.1613/jair.1.20611
