@@ -1,0 +1,1304 @@
+Title: Khronos-2: Lifelong Spatio-Temporal Metric-Semantic SLAM with Bounded Memory
+
+URL Source: https://arxiv.org/pdf/2612.41628v1
+
+Published Time: Tue, 29 Dec 2026 01:22:30 GMT
+
+Number of Pages: 29
+
+Markdown Content:
+# Khronos-2: Lifelong Spatio-Temporal Metric-Semantic SLAM with Bounded Memory     
+
+> The International Journal of Robotics Research XX(X):1–29 ©The Author(s) 0000 Reprints and permission: sagepub.co.uk/journalsPermissions.nav DOI: 10.1177/ToBeAssigned www.sagepub.com/
+
+SAGE 
+
+## Marcus Abate 1, Nathan Hughes 1, Yun Chang 1, Lukas Rosenberger Schmid 2†, and Luca Carlone 1†
+
+Abstract 
+
+Robots in dynamic environments must maintain an up-to-date belief about the scene and its evolution over time. Keeping such a belief consistent is difficult due to moving entities, such as people, and to changes between visits. Our previous work introduced the Spatio-temporal Metric-semantic SLAM (SMS) problem and Khronos , a real-time system that unifies short-term dynamics and long-term changes. Khronos optimizes a dense history of the scene online from locally consistent fragments, so its map and optimization grow with the duration of operation. We present Khronos-2, a system for SMS whose map is bounded by the spatial extent of the scene rather than the duration of operation. To this end, we propose an approximate marginalization of the robot poses out of the deformation graph. For a translation-only model of the graph, we prove that this marginalization is exact and in closed form. We also prove that the coupling between control points decays exponentially with the time between their observations, so the graph can be built without forming the dense marginal. We develop a lifelong mapping module that registers revisits in the archived map, corrects drift in place without the robot trajectory, and fuses redundant geometry while preserving evidence of change. Our evaluation spans simulation and wheeled, legged, and handheld platforms with RGB-D and lidar sensors, indoors and outdoors. Khronos-2 matches or exceeds Khronos on nearly all metrics of our prior work, and reduces map size by 84.9% at accuracy matching the unfused map over nearly one hour of revisits. 
+
+Keywords 
+
+SLAM, metric-semantic mapping, dense mapping, dynamic environments, long-term mapping, change detection 
+
+## 1 Introduction 
+
+A robot that operates in environments with humans present needs a model of the scene that both represents its current state and tracks its evolution over time. Such a 4D history of the scene is crucial for applications ranging from household and service robotics to construction, manufacturing, and warehouse monitoring. Building this representation is challenging for three reasons: (i) people and other agents move while the robot observes them (short-term dynamics), (ii) objects are rearranged while the robot is away (long-term changes), and (iii) the history grows unbounded while the robot is operating. While metric-semantic SLAM systems (Rosinol et al. 2021; Hughes et al. 2024) build semantically annotated geometric representations of the current scene in real time, they generally assume that the scene itself does not change. Dynamic SLAM and mapping methods (Qiu et al. 2022; Song et al. 2022; Schmid et al. 2023) detect, reject, or track moving objects and address difficulty (i). Long-term change detection (Schmid et al. 2022; Qian et al. 2023) finds what changed while the robot was away and addresses difficulty (ii). However, the two bodies of literature have remained largely disconnected. To unify them, our previous work (Schmid et al. 2024) introduced the Spatio-temporal Metric-semantic SLAM 
+
+(SMS) problem, which aims at building a dense metric-semantic model of the world at all times incrementally as the robot navigates the scene. There, we factorize the SMS problem based on spatio-temporal local consistency. This factorization disentangles the effects of sensing noise, state estimation errors, short-term dynamics, and long-term changes. Short-term dynamics include people and agents moving in view of the robot, while long-term changes are scene changes that happen outside the view of the robot. This factorization gave rise to Khronos , the first real-time metric-semantic system capable of building a spatio-temporal map while unifying the treatment of short-term dynamics and long-term changes. However, the compute and memory of Khronos and most other dense mapping systems grow indefinitely with the duration of operation, as they keep every object fragment and every patch of background surface. For lifelong operation, this growth becomes intractable. For instance, a robot that patrols the same building for weeks accumulates unbounded duplicate copies of the same surfaces, while the information content of the scene itself is bounded by its spatial extent. The principle that a map should scale with the area of exploration instead of the time of exploration has a long   
+
+> 1MIT SPARK Lab, Massachusetts Institute of Technology, Cambridge, MA, USA.
+> 2University of Technology Nuremberg (UTN), Nuremberg, Germany.
+> †Equal advising.
+> Corresponding author:
+> Marcus Abate, MIT SPARK Lab, Massachusetts Institute of Technology, Cambridge, MA 02139, USA. Email: mabate@mit.edu
+> Prepared using sagej.cls [Version: 2017/01/17 v1.20] arXiv:2612.41628v1 [cs.RO] 25 Dec 2026
+
+2 The International Journal of Robotics Research XX(X) time      
+
+> Dynamic-Aware Fusion Same color: same region across visits Dynamic object track Appeared object Disappeared object 00:51 22:30 50:07
+
+Figure 1. Khronos-2 builds a dense spatio-temporal map of a changing scene while fusing redundant observations, so that the map is bounded by the size of the scene instead of the duration of operation. The unfused map of an hour-long sequence (left) is stacked by observation time, with four regions colored by their repeated visits. Dynamic-aware fusion collapses each region to a single representation (right). The inset (top left) reports the map size over time, which fusion reduces by 85% . The camera views (top) show the green region at three visits, with the panda that appears at the second visit highlighted. Long-term changes (bottom center) survive fusion. The two pandas are different temporal instances of the object, detected as disappeared (red) and appeared (green) at different visits. The unchanged background around them is fused into one surface. Short-term dynamics (bottom right) are tracked geometrically throughout the scene, as for the two humans in the hallway, and their tracks are kept in the map. 
+
+history in sparse SLAM (Johannsson et al. 2013). It has also been demonstrated for dense lidar reconstruction of static scenes (Wang et al. 2022; Park et al. 2022). Similarly, map-centric systems such as ElasticFusion (Whelan et al. 2016) fuse redundant surface observations upon revisits, and lifelong mapping frameworks (Kim and Kim 2022) maintain maps across sessions. We are not aware of a system that maintains a dense metric-semantic history of a changing scene online with memory bounded by the spatial extent of the scene. This combination is fundamentally more challenging than either problem alone. Reducing duplicate geometry is only valid where the scene has 
+
+not changed, while detecting change requires comparing precisely the redundant observations that fusion seeks to remove. A lifelong mapping system must therefore couple revisit detection, registration, change detection, and fusion into a single mechanism. Additionally, it must perform all of these steps incrementally and in real time. In this paper, we address these challenges from the theory to the system. First, we propose an approximate marginalization of the robot pose chain out of the deformation graph, which corrects drift without the robot trajectory. We prove that it is exact and in closed form for a translation-only model of the graph. We also show that the resulting dependencies between map points decay exponentially with their separation in time. This decay yields a calibrated rule for which dependencies can be neglected. *
+
+Second, we design a lifelong mapping module in five steps. The module first detects that archived regions of the map were observed during disjoint periods of time ( temporal island detection ). It then registers those visits against each other to estimate the accumulated drift ( island registration ). It corrects the drift with a compact deformation graph that is rebuilt at each event without retaining the robot trajectory (global deformation ). It accepts only registrations that agree with the rest of the map ( confidence check ). Finally, it merges redundant geometry while keeping the surface that the visits do not share ( fusion and reconciliation ). We package these methods into Khronos-2 , a dynamic-aware spatio-temporal metric-semantic mapping system (Fig. 1). We make the following contributions: • We formalize the SMS problem and its fragment-based factorization, first presented in our previous work (Schmid et al. 2024). • We propose an approximate marginalization of the robot pose chain for deformation graphs, which we prove exact and closed-form under a translation-only isotropic model. For that model, we (i) derive the exact fill-in information between map control   
+
+> ∗ElasticFusion (Whelan et al. 2016) also deforms its map without a pose graph. However, its deformation graph couples map points by a fixed rule, which links each node to its four neighbors in time with user-provided weights. As a result, the information of the odometry never enters it. Our result derives this coupling from the discarded pose chain, which determines how strongly two points are tied, how fast the tie decays with their separation in time, and where it can be cut.
+> Prepared using sagej.cls Abate et al. 3
+
+points at O(1) cost per pair with separate observation windows, (ii) prove that fill-in decays exponentially with the time gap between observations, and (iii) obtain a guaranteed temporal cutoff beyond which any coupling can be neglected. • We present Khronos-2 , an open-source spatio-temporal metric-semantic mapping system whose map is bounded by the spatial extent of the scene rather than the duration of operation. Its lifelong mapping module couples temporal island detection, island registration, global deformation, and fusion with reconciliation to correct drift and remove redundant geometry while preserving evidence of change. • We evaluate our approach across diverse simulated and real environments, indoors and outdoors, with RGB-D cameras and a 360-degree lidar on wheeled, legged, and handheld platforms, and over sequences of close to one hour and more than a kilometer. Khronos-2 matches or exceeds Khronos on nearly all spatio-temporal mapping metrics of the conference benchmark, with up to three times the change precision. It reduces map size by up to 84 .9% under repeated revisits at accuracy matching the unfused reconstruction. We further validate the marginalization against the dense marginal, for the translation-only model and for the SE (3) deformation graph of the system. 
+
+Novelty with respect to previous work (Schmid et al. 2024). This paper brings to maturity our previous work on Khronos (Schmid et al. 2024) and provides several novel contributions. We retain the SMS problem formulation and its fragment-based factorization (Secs. 3 and 4, condensed from Schmid et al. 2024), which remain the foundation of the approach. We also retain the active window and the ray-based reconciliation component of the Khronos system, recapped in Sec. 6.1 and within the last step of Sec. 6.2. The experiments of Secs. 7.2 and 7.3 are also retained from the conference version, and we add the results of Khronos-2 to the simulated benchmark. The remainder of the paper is new and includes (i) the pose marginalization theory (Sec. 5), (ii) the lifelong mapping module (Sec. 6.2), and (iii) the experimental evaluation on new long-duration sequences. This evaluation includes memory-scalability and sparsification studies that have no counterpart in the conference version. 
+
+## 2 Related Work 
+
+Metric-semantic SLAM. The goal of metric-semantic SLAM is to build a semantically annotated 3D map during online robot operation. Voxel-based methods (Grinvald et al. 2019; Narita et al. 2019; Shi et al. 2022) incrementally fuse noisy detections into the map. However, their rigid grid structure makes them susceptible to state estimation drift. Alternatively, object-level SLAM methods (McCormac et al. 2018) and the related landmark-based methods (Bowman et al. 2017; Michael et al. 2022) refine the state estimate and maintain semantic information about objects in the scene. To achieve global consistency of the map, other representations such as surfels (Chen et al. 2019), meshes (Rosinol et al. 2021), or submap-based methods (Reijgwart et al. 2020; Zhan et al. 2021; Chen et al. 2018) have been proposed. Gaussian-splatting SLAM (Matsuki et al. 2024; Yan et al. 2024) optimizes an explicit set of 3D Gaussians as the map, while submap-based systems align the outputs of feed-forward reconstruction networks (Wang et al. 2025, 2026; Maggio et al. 2025). Both build dense maps from RGB or RGB-D video, but need a GPU. On an embedded GPU such as the Jetson Thor, the submap-based systems run at a few frames per second (Maggio and Carlone 2026; Maggio et al. 2026). The methods above generally make the simplifying assumption that the world is static. 
+
+Dynamic SLAM. To address this limitation, a large body of work has emerged, which can be grouped into two main categories. First, sparse SLAM methods focus on improving state estimation performance (Cui and Ma 2019; Brasch et al. 2018; Yu et al. 2018; Song et al. 2022; Yu et al. 2021; Bescos et al. 2018), typically by removing or down-weighting dynamic objects and features (Yu et al. 2018; Song et al. 2022; Yu et al. 2021; Krishna et al. 2023). Recent learned dense SLAM systems reach the same goal without semantic segmentation, using a feed-forward reconstruction model to mask moving regions (Zhong et al. 2026) or per-pixel uncertainty to down-weight them in bundle adjustment (Li et al. 2026). Alternatively, dynamic entities such as cars (Bescos et al. 2021; Henein et al. 2020), humans (Henning et al. 2022), or articulated agents (Qiu et al. 2022) can be integrated into the estimation problem (Morris et al. 2026), leading to improved state estimates if good motion priors for these entities are available. Second, simultaneous tracking and reconstruction approaches (R¨ unz and Agapito 2017; Long et al. 2021; Strecke and Stueckler 2019; Xu et al. 2019; Ren et al. 2022; Hachiuma et al. 2019; Xu et al. 2022) are able to generate dense models of single (Long et al. 2021) or multiple (R¨ unz and Agapito 2017; Strecke and Stueckler 2019; Xu et al. 2019; Ren et al. 2022; Hachiuma et al. 2019; Xu et al. 2022) rigid objects moving in front of the camera. However, these approaches are often limited to small indoor scenes with a handful of objects. Dynablox (Schmid et al. 2023) and similar approaches (Mersch et al. 2023) can simultaneously perform motion detection and dense background reconstruction in larger scenes. Nonetheless, these methods often rely on detecting motion against a static background and may not generalize well to long-term changes in the scene. 
+
+Change Detection. Identifying long-term changes is traditionally addressed in a multi-session scenario, where two observations of the static scene before and after changes occurred are compared (Langer et al. 2020; Fehr et al. 2017; Park et al. 2021; Zhu et al. 2024). In particular, Bore et al. (2019) detect and also track general long-term dynamic objects using a filtered probabilistic motion model. Recently, online approaches to semantically consistent volumetric mapping in changing scenes have emerged (Schmid et al. 2022). Panoptic Mapping (Schmid et al. 2022) leverages semantic consistency of foreground objects and background classes to maintain a volumetric map in changing scenes. Fu et al. (2022b) also detect object-level changes with local registration and volumetric object descriptors, as   
+
+> Prepared using sagej.cls 4The International Journal of Robotics Research XX(X)
+
+well as neural object models (Fu et al. 2022a). Recently, POCD (Qian et al. 2022) detects object-level long-term changes in a volumetric object map given the robot poses, and POV-SLAM (Qian et al. 2023) extends it into an object-aware factor-graph SLAM formulation that tracks and reconstructs those changes. More recent methods raise the fidelity of the map in changing scenes. GaME (Yugay et al. 2026) updates a Gaussian-splatting map as geometry appears and disappears, O-SCD (Galappaththige et al. 2026) detects changes against a Gaussian reference in real time, and Argos (Xu et al. 2026) predicts change masks in a single forward pass of a geometric foundation model. At the object level, OASIS-Map (Oh et al. 2026) classifies per-object changes across visits, while LT-Mem (Lee et al. 2026) keeps a volatility-aware memory of tracked object instances that is updated after each session. However, these recent methods either assume drift-free poses, compare against a pre-built reference map, or keep only sparse object states. None of them addresses the growth of the map over repeated visits. 
+
+Spatio-temporal Mapping. Few works combine short-term and long-term dynamics. Changing-SLAM (Soares et al. 2023) does so for sparse keypoint SLAM. It detects and tracks short-term dynamic objects with a velocity-thresholded filter, and infers long-term changes with arecursive Bayesian persistence filter. Its dynamic points are removed from the estimation, and do not contribute to a representation of the scene and its evolution. More recently, spatio-temporal scene graphs (Behrens et al. 2025; Yan et al. 2025; Giberna et al. 2025; Saavedra-Ruiz et al. 2026; Zhao et al. 2026; Catalano et al. 2026) track changes and dynamic entities at the level of graph nodes, and object-level memories keep per-object histories across visits (Lee et al. 2026; Banwasi et al. 2026). Similarly, 4D implicit representations (Zhong et al. 2024) model short-term dynamics in a dense lidar map. However, none of these methods fuse dense geometry online with drift correction across revisits, or bound the memory of a dense map. In contrast, our previous work was the first to generate a dense spatio-temporal metric-semantic map in real time. 
+
+Lifelong Mapping and Map Maintenance. Reduced pose graphs (Johannsson et al. 2013) keep a sparse SLAM map that scales with the area of exploration instead of the time of operation. RTAB-Map (Labb´ e and Michaud 2013, 2019) keeps only recent and frequently revisited nodes of its pose graph in a working memory, and moves the rest to a long-term memory on disk. This bounds the online update time, while the stored graph and the local grids attached to its nodes still grow with the time of operation. For dense maps, map-centric systems fuse redundant surface upon revisits. For instance, ElasticFusion (Whelan et al. 2016) and its lidar counterpart (Park et al. 2022) register the active surfel map against its inactive part, and correct drift through an embedded deformation graph (Sumner et al. 2007). Submap-based mapping (Reijgwart et al. 2020) instead re-aligns rigid submaps after loop closure. Elastic lidar reconstruction (Wang et al. 2022) also fuses overlapping submaps, so that in static scenes its memory scales with the size of the environment, independently of the duration of exploration. Separately, lifelong mapping frameworks such as LT-mapper (Kim and Kim 2022) and its successor ELite (Gil et al. 2025) align sessions via place recognition, and maintain static and change maps offline. SLIM (Yu et al. 2025) keeps a lightweight lidar map bounded across sessions by sparsifying its poses. The systems above either do not model scene change, or handle change offline between sessions. Panoptic Mapping (Schmid et al. 2022) couples change detection and submap fusion during online operation. It freezes and retains inactive submaps, and compares them against overlapping active ones to label them persistent or absent. In contrast, Khronos-2 maintains a dense metric-semantic history of a changing scene online and incrementally, in a map bounded by the spatial extent of the scene. 
+
+Graph Sparsification and Marginalization. Controlling the density of the SLAM problem by marginalizing variables is commonplace in filter-based SLAM methods (Walter et al. 2007). Alternatively, measurement-sparsification-based methods keep all variables and retain the subset of edges that maximizes algebraic connectivity (Doherty et al. 2022). Marginalization densifies the graph, so sparse surrogates are recovered from the dense marginal. Existing methods project it onto a Chow-Liu tree (Carlevaris-Bianco et al. 2014) or recover Kullback-Leibler (KL) optimal factors on a chosen topology (Mazuran et al. 2014, 2016), optionally constrained to be conservative (Vial et al. 2011). Others minimize an ℓ1-regularized KL divergence that also selects the topology (Huang et al. 2013). These methods all form the dense marginal numerically, and their optimality holds only for the chosen topology or penalty. Recent long-term backends use nonlinear factor recovery to sparsify poses (Jiang and Shen 2024; Yu et al. 2025). Under regular observation conditions, Frese (2005) proved that the fill-in between map variables decays exponentially in the number of robot poses between their observations. This approximate sparsity was observed empirically in sparse information filters (Thrun et al. 2004). In contrast, we derive the fill-in of the marginalized pose chain in exact closed form for a translation-only isotropic model, and we obtain the topology from a calibrated time-decay bound. Additionally, we apply this result to deformation graphs over continuously fused map geometry. There, neither the poses nor the dense marginal can be kept, so the marginal must be rebuilt from the observation times alone at every fusion event. 
+
+## 3 Problem Statement 
+
+To define the Spatio-temporal Metric-semantic SLAM (SMS) problem, we consider a scene that is composed of objects Oi ∈ O . The entire background of the scene is also represented as an object OBG ∈ O . We denote the state of each object i at time t as Oti :
+
+Oti = {Ωti, T tW O i , L i}, (1) where Ωti denotes its surface, T tW O i its pose with respect to the world frame W , and Li the semantic label of Oi, at discrete time t = 0 , 1, . . . , T . The background object OBG 
+
+is constant for all times t. We denote the robot poses X as: 
+
+X = {Xt}t=0 ,...,T , Xt = T tW R . (2) In the following, we omit the index and/or time step of an indexed variable to refer to all existing indices and/or time  
+
+> Prepared using sagej.cls
+
+Abate et al. 5
+
+steps, e.g.: 
+
+Oi = {Oti }t=0 ,...,T , O = {Oti }t=0 ,...,T Oi∈O . (3) At each time t, the robot observes a volume V t which gives rise to measurements Ztj :
+
+Ztj = {Ωtj , T tRZ j , L tj }, (4) 
+
+Ztj ∼ Oti ⊕ ηO if Oti ∈ V t, (5) where Ωtj is a surface measurement (e.g., from an RGB-D camera or a lidar), T tRZ j is the pose of the object surface with respect to the robot frame R at time t, and Ltj the observed semantic label of the surface. We summarize all measurement noise in the operation ⊕ ηO , which covers inaccurate surfaces, missed or hallucinated measurements, and wrong semantic labels. The robot also measures its odometry: 
+
+Φt ∼(︁ Xt−1)︁ −1 Xt ⊞ ηΦ, (6) where ⊞ denotes a perturbation of a pose on SE (3) by the measurement noise ηΦ. The goal of the SMS problem is to build a spatio-temporal understanding of the scene in real time. In other words, at each current time T , we estimate the state of the scene at all previous times t ≤ T . This can be posed as a maximum-a-posteriori (MAP) estimation problem for each T :
+
+O⋆, X ⋆ = arg max 
+
+> O,X
+
+P(O, X |Z, Φ) . (7) The size of problem (7) grows with the duration of operation T , since every time step adds a robot pose, an odometry measurement, and new observations. For lifelong operation, we further require that memory and computation per time step do not grow with T . They may grow only with the size of the observed volume ⋃︁ t≤T V t and the number of changes in the scene. 
+
+## 4 Fragments and Factorization 
+
+We recap the fragment-based factorization of the SMS problem from our prior work (Schmid et al. 2024) and show how its terms grow with the duration of operation, which motivates the marginalization of the robot poses (Sec. 5) and the fusion of fragments (Sec. 6.2). 
+
+## 4.1 Fragment-Based Factorization 
+
+The MAP estimate in (7) is hard to compute for two reasons. First, since the number of objects as well as their attributes can change, there is a large number of unknown variables and comparatively fewer measurements. Second, sensing noise, imperfect state estimation, moving objects, and scene changes make all variables interdependent. Intuitively, a disagreement between the current measurement and the map belief can originate from any of these four sources. The problem therefore has to keep all observations in memory, and scales poorly with space and time. To overcome these challenges, we proposed a factorization of the above problem based on the key idea of spatio-temporal local consistency . We call a set of observations 
+
+locally consistent if, over any interval shorter than a window     
+
+> Φ1
+> Φ2
+> X0X1
+> X2
+> Xn
+> Xn+1
+> Xn+2
+> Z0
+> jZ1
+> j
+> Z2
+> j
+> Znj
+> Zn+1
+> j
+> Zn+2
+> j
+> Oi
+> Yk
+> Yk+1
+> Oi
+> Yk
+> Yk+1
+> WTW Y k
+> TW Y k+1
+> Figure 2. Fragments in our formulation. (Left) The measurements
+
+Ztj of an object Oi form one fragment Yk as long as local consistency holds. Once it breaks, later measurements form a new fragment Yk+1 , which the drift of the estimated trajectory displaces from the true one (dotted). (Right) Given their world poses TW Y , the fragments are placed in the world frame W and assemble into the object. 
+
+length δ, the odometry drift and the change of the observed objects both stay below fixed thresholds (Appendix B). The central idea of our approach is to decouple the dependencies in problem (7) by introducing a set of latent variables Y , the object fragments , which serve as intermediaries between Z and O. Each object fragment can be thought of as a partial view of an object, constructed by collecting multiple locally consistent surface measurements over a short time interval. This interval is a fragment of time, which we call the fragment’s temporal window . We define 
+
+Y as the minimal partitioning of the observations Z (5) of 
+
+O such that local consistency holds within the observations of each Yk. Practically, this amounts to breaking each Oi
+
+into sequences of timestamps, the fragments, where the time between consecutive observations Z is < δ , as illustrated in Fig. 2 (left). We define the properties of a fragment Yk,expressed in the robot frame R at a reference time t of its temporal window, as: 
+
+Yk = {Ωk, T RY k , L k}, (8) where Ωk denotes its surface, TRY k its pose with respect to the robot frame R, and Lk its semantic label, analogous to (1). The pose of a fragment in the world frame then follows as TW Y k = Xt · TRY k . Each true object O is thus a collection of fragments Y . However, all observations Z
+
+are in the robot frame R, whereas the goal is to estimate O
+
+in W . As X relates the W and R frames, this introduces a strong global coupling between Z, X and O. The fragments resolve this coupling, since they carry all information of the measurements Z about the objects and the poses. The derivation of Schmid et al. (2024), recapped with its assumptions in Appendix B, then yields: 
+
+P(O, X, Y, A |Z, Φ) = ∏︂ 
+
+> i
+
+P(Oi|Y, A, X )
+
+⏞ ⏟⏟ ⏞
+
+> Fragment reconciliation
+
+P(X, A |Y, Φ) 
+
+⏞ ⏟⏟ ⏞
+
+> SLAM
+
+∏︂ k
+
+P(Yk| ¯Zk, ¯Φk)
+
+⏞ ⏟⏟ ⏞
+
+> Local estimation
+
+. (9) where ¯Zk ⊆ Z and ¯Φk ⊆ Φ are the measurements and odometry in the temporal window of Yk, and A denotes the associations of fragments to objects. The local estimation term confines sensing noise to each fragment and its own  
+
+> Prepared using sagej.cls
+
+6 The International Journal of Robotics Research XX(X) 
+
+measurements. It captures all short-term dynamics (Looper et al. 2023), which the robot observes as continuous motion. The remaining two terms form the global part of the problem. The SLAM term is a landmark-based SLAM problem with the fragments as landmarks. The fragment reconciliation term assembles the history of each object from its fragments, which the robot poses place in the world (Fig. 2, right). It also uses the free space observed around them, the evidence that an object was absent in between. The global part captures all long-term changes, which happen while the robot does not observe an object and appear as abrupt differences between its fragments. Under the assumptions of Appendix B, (9) serves as a surrogate for (7). 
+
+## 4.2 Growth with Time and Pose Marginalization 
+
+The factorization (9) also shows which parts of the problem grow with the duration of operation. We discard the measurements ¯Zk once a fragment is estimated. The local estimation term therefore grows only when the robot observes or re-observes part of the scene. The objects in the reconciliation term are bounded by the spatial extent of the scene and the changes it undergoes. An object that does not change between two times is a single variable, as is OBG .However, the robot poses X grow with every time step and appear in both the reconciliation and the SLAM terms. The fragments Y grow with every revisit of the same surface. We therefore fuse the fragments and marginalize the poses. A formulation bounded by the observed volume, as required in Sec. 3, cannot retain the poses. However, dropping them would discard the odometry, which constrains the relative observations of the objects and background. Instead, we marginalize them to remove their variables and growth from the problem, but retain as much of their information as possible. We first confine the poses to the SLAM term by factoring them out of the reconciliation term ∏︁  
+
+> i
+
+P(Oi|Y, A, X ). Reconciliation needs the world pose of each fragment, TW Y k = Xt · TRY k , and the viewpoints from which it was observed, but not the trajectory itself. We therefore add the world poses of all fragments TW Y to the variables of the global part. Since TW Y is a function of X
+
+and Y , this does not alter the problem, and the chain rule gives: 
+
+P(O, X, T W Y , A |Y, Φ) = 
+
+P(O|X, T W Y , A, Y, Φ) P(X, T W Y , A |Y, Φ) . (10) The first factor still conditions on the poses, but both of their uses are now covered elsewhere. The world poses TW Y 
+
+give the placement, and each fragment stores the viewpoints as the origins of its absence-evidence rays (Sec. 6.2.5). Hence, given the fragments, their world poses, and their associations, the objects are conditionally independent of the robot poses and of the odometry: 
+
+P(O|X, T W Y , A, Y, Φ) = P(O|TW Y , A, Y )=∏︂ 
+
+> i
+
+P(Oi|TW Y , A, Y ), (11) where the last step is the factorization over objects of (9). The poses now appear in the SLAM term P(X, T W Y , A |Y, Φ) 
+
+only, so integrating (10) over X acts on this term alone. Multiplying by the local term of (9) yields 
+
+P(O, T W Y , Y, A |Z, Φ) = ∏︂ 
+
+> i
+
+P(Oi|Y, T W Y , A )
+
+×∫︂ P(X, T W Y , A |Y, Φ) d X
+
+⏞ ⏟⏟ ⏞
+
+> Pose-marginalized SLAM
+
+∏︂ k
+
+P(Yk| ¯Zk, ¯Φk). (12) The trajectory itself is gone, but its information is retained in the marginalized SLAM term. Its size no longer depends on 
+
+T if we represent it with a fixed number of parameters per variable. Fusing fragments does not alter the structure of (12). Two fragments of the same unchanged surface become one once local consistency between them is verified (Sec. 6.2). Since the poses that related them are no longer available, we rebuild the marginalized SLAM term at every fusion event from the observation times that the fused surface retains (Sec. 5). 
+
+## 5 Pose Marginalization 
+
+In this section, we approximate the pose-marginalized SLAM term of (12) for the deformation graph of Khronos-2, and compute it exactly for a translation-only model of that graph. More formally, this term is 
+
+P(TW Y , A |Y, Φ) = ∫︂ P(X, T W Y , A |Y, Φ) d X, (13) where TW Y denotes the world poses of all fragments. We encode the right-hand side of (13) as an embedded deformation graph (Sumner et al. 2007; Rosinol et al. 2021) over control points sampled from the fragments (Sec. 6.2). Every fragment is anchored to its nearest control points, so 
+
+TW Y is a function of the control points. The graph models how the fragments move when the robot poses are corrected. We do not estimate the associations A jointly with TW Y . The confidence check arbitrates the candidate registrations of the background after the graph is solved, and the reconciliation of Sec. 6.2 then associates the objects. This decoupling is a modeling choice, which trades the joint estimation of TW Y 
+
+and A for separate steps that are tractable at every fusion event (Sec. 6.2). Marginalizing the robot poses removes them from this graph. What remains is a distribution over the control points, in which the poses enter only through the dependencies they induce between the points they observe. We first set up the factor graph and reduce the marginal to one fill-in coupling Γij per pair of control points (Sec. 5.1). We then compute Γij in closed form at O(1) cost per pair (Sec. 5.2). Finally, we show that Γij decays exponentially with the time separating the observations of the two points (Sec. 5.3). The decay rate is set by the information of the odometry and observation factors. The bound yields a calibrated threshold below which we neglect couplings. In Sec. 5.4, we apply the result to the deployed graph. 
+
+## 5.1 Marginalization Problem Setup 
+
+The problem at a fusion event consists of n robot poses and 
+
+N control points pi ∈ R3. The poses are indexed by s =1, . . . , n in time order and have positions xs ∈ R3. Poses and control points are connected by three kinds of factors  
+
+> Prepared using sagej.cls
+
+Abate et al. 7Wi         
+
+> pi
+> Mesh Control Points PM
+> ΩBG
+> Robot Poses X
+> Odometry λodom Observation λobs Deformation λdef
+> Figure 3. The pre-marginalization problem at a fusion event. Odometry factors link the robot poses
+
+xs, and deformation factors link the mesh control points pi on the background surface ΩBG . Observation factors tie each pose to the control points it sees. The poses that see pi form its contiguous pose window Wi of length mi.
+
+(Fig. 3). Odometry factors with information λodom connect consecutive positions into the pose chain . Observation factors with information λobs connect each position xs to the control points it observes. Deformation factors with information λdef connect mesh-neighboring control points. We write k(s) for the number of control points that pose 
+
+s observes, and call it the observation degree of s. Each observation factor anchors the position to the map, so a position with large k(s) is held in place by the surface it sees. We call a pose with k(s) ≥ 1 anchored . A position with 
+
+k(s) = 0 , which occurs whenever the robot looks away from the mapped surface, is held only by its odometry. Nothing anchors it to the map, so the positions before and after it stay as correlated as if it were not there. In Sec. 5.3, k(s) sets the rate at which the couplings between control points decay with time. Each control point i is observed from a contiguous pose window Wi = [ si, e i] of length mi, the poses within the temporal window of its fragment that see it. Fig. 4a shows this factor graph for a real fusion event, and Fig. 4b shows the marginalized graph over control points alone that we compute in this section. In the marginalized graph, the discarded poses reappear as fill-in couplings between the control points they observed. We consider a model with the following two assumptions: 
+
+Assumption 1. Translation-only residuals. Observation factors depend only on translations. The residual is 
+
+robs (xs, pi) = xs − pi + zsi , where zsi is the measured offset from xs to pi, so the Jacobians are ±I3. Odometry and deformation factors have the same form between consecutive positions and between neighboring control points. 
+
+Assumption 2. Isotropic information. All factor covari-ances are scalar multiples of I3, so the information values 
+
+λodom , λobs and λdef above are scalars multiplied by I3, one value per factor type as in the deployed graph. 
+
+We make both assumptions for tractability. Without them, the fill-in between two control points is a full 3 × 3 block that depends on the trajectory between their observations, which the system does not keep. The scalar closed form below then no longer applies (Appendix C.1). With them, every block of the information matrix and of the marginal is a scalar multiple of I3. The fill-in is then one scalar per pair of control points. This is also the form the deployed graph consumes, since each of its edges measures the position of one control point relative to another with isotropic noise. The assumptions neglect rotational uncertainty in three places. Within a fragment, local consistency (Appendix B) makes the surface a rigid reconstruction, so a control point carries no orientation uncertainty of its own. Between visits, the island registration (Sec. 6.2.2) measures the relative rotation directly, and the model neglects only the information that the odometry carries about this same rotation. What remains is the rotational drift of the chain, whose effect on a control point grows with its distance from the poses that observe it. We quantify these effects against the SE (3) marginal in Sec. 7.6. Under this model, the Jacobians are constant and the problem is linear. With the Gaussian noise of Assumption 2, the joint density is Gaussian with the information matrix (14) below. Marginalizing the poses gives a Gaussian with the Schur complement (16) as information. The marginalized term is therefore represented by one scalar per pair of control points, independent of the number of poses, as required in Sec. 4. Its dependencies follow from the observation windows of the control points alone, so the deformation graph carries the information of the odometry without robot poses as variables. Let X stack the n positions xs and P the N control points 
+
+pi. Ordering the variables as [X, P ], the information matrix of this problem has the block form 
+
+Λ =[︃ ΛXX ΛXP 
+
+Λ⊤ 
+
+> XP
+
+ΛP P ]︃ . (14) Each factor has Jacobians ±I3, so it adds its information to the diagonal entries of the two variables it connects and subtracts it from the entry between them. Pose s touches two odometry factors and k(s) observation factors, which gives 
+
+[ΛXX ]ss = a(s) = k(s) λobs + 2 λodom ,
+
+[ΛXX ]s,s ±1 = −λodom ,
+
+[ΛXP ]si = −λobs for s ∈ Wi, (15) with a single λodom in a(1) and a(n), since the end poses have one chain neighbor, and all other entries of ΛXX and 
+
+ΛXP zero. ΛXX is tridiagonal, since the odometry chain couples only consecutive poses. Eliminating the poses as in (13) gives the Schur complement 
+
+Λ∗ 
+
+> P
+
+= ΛP P − Λ⊤ 
+
+> XP
+
+Λ−1 
+
+> XX
+
+ΛXP . (16) By (15), the off-diagonal entry (i, j ) of the second term of (16) sums the inverse entries of the chain over all pairs of poses in the two windows: 
+
+Γij = λ2
+
+> obs
+
+∑︂ s∈Wi∑︂ t∈Wj[︁ 
+
+Λ−1
+
+> XX
+
+]︁ st . (17) In the marginal, Γij is the information of a relative factor between control points i and j, which adds to the λdef that mesh neighbors already share in ΛP P . The diagonal terms are given in Appendix C.3. These couplings are the edges of the marginalized graph. The inverse of a tridiagonal matrix is dense, so every pair of control points observed from the same chain receives one  
+
+> Prepared using sagej.cls
+
+8 The International Journal of Robotics Research XX(X) Poses + odometry Pose–CP (observation) CP–CP (mesh)          
+
+> (a) Fill-in Γ ij ≥εCP–CP (mesh) (b) 050 100 150 200 250
+> Pose index s
+> 0510
+> k(s)
+> (c) Figure 4. Factor-graph structure of a real pre-marginalization problem, exported at a fusion event of the uHumans2 office sequence (
+
+n = 250 poses, N = 174 control points; top-down view). (a) The problem before marginalization, with robot poses and the odometry chain (black), pose–control-point observation factors (orange), and control-point mesh factors (blue). (b) The graph after exact pose marginalization. The information the poses carried reappears as fill-in couplings Γij (purple, shown at ϵ = 10 −6)alongside the unchanged mesh factors (blue). The fill-in is temporally local (Theorem 2). Only 176 of the ∼13 ,400 possible non-mesh couplings exceed ϵ, and they concentrate where the robot lingered or revisited. (c) The observation degree k(s), which drives the decay rate. 
+
+and the marginal couples all N (N − 1) /2 pairs. We rebuild the deformation graph from scratch at every fusion event, so it must stay sparse and we must neglect most of these couplings. We next show that Γij can be computed cheaply and when it is small enough to neglect. 
+
+## 5.2 Closed-Form Fill-In Per Pair 
+
+The inverse of a tridiagonal matrix has a classical closed form in terms of continuant polynomials (Usmani 1994; Hakopian and Manukyan 2022). With the diagonal entries 
+
+a(s) of ΛXX from (15), we define the forward and backward recurrences: 
+
+θ(s) = a(s) θ(s − 1) − λ2 
+
+> odom
+
+θ(s − 2) ,ϕ(s) = a(s) ϕ(s + 1) − λ2 
+
+> odom
+
+ϕ(s + 2) , (18) initialized as θ(0) = 1 , θ(1) = a(1) and ϕ(n+1) = 1 ,
+
+ϕ(n) = a(n). Each entry of the inverse is then, for s ≤ t:[︁ 
+
+Λ−1
+
+> XX
+
+]︁ st = λ t−s 
+
+> odom
+
+θ(s − 1) ϕ(t + 1) 
+
+θ(n) . (19) The continuant θ(s) is the determinant of the leading 
+
+s × s block of ΛXX over the poses 1 to s, so θ(n) is the determinant of the whole chain (Appendix C.2). The continuant ϕ(s) is the determinant of the trailing block over the poses s to n. Divided by the variance of pose s, the entry is a product of one factor λodom /˜a(u) per pose u =
+
+s+1 , . . . , t . Here ˜a(u) = ϕ(u)/ϕ (u+1) is the information that pose u retains once the poses after it are marginalized. Each factor is below one whenever ˜a(u) > λ odom , which holds once pose u or a later pose observes a control point. Hence, the correlation shrinks with every pose between the two. The factored form of (19) also makes the fill-in fast to compute. For control points with non-overlapping windows, the double sum in (17) separates into per-point quantities: 
+
+Γij = λ2
+
+> obs
+
+θ(n) Θi Ψj , (20) 
+
+Θi =∑︂ 
+
+> s∈Wi
+
+λ−s 
+
+> odom
+
+θ(s−1) , Ψj =∑︂ 
+
+> t∈Wj
+
+λt 
+
+> odom
+
+ϕ(t+1) .
+
+The continuants θ and ϕ of (18) take one forward and one backward pass over the chain, O(n) in total. The quantities 
+
+Θi and Ψj take one sum per control point. Every fill-in entry (20) then costs O(1) . Overlapping windows require the direct sum at O(mimj ), which Appendix C.3 handles together with the diagonal terms of (16). The factored form (20) assumes that each control point has a single contiguous window, and so does the ordering of windows in Theorem 2 below. A control point on a fragment that an earlier fusion event merged violates this, since it was observed on several visits and carries one window per visit. We therefore treat each window as a separate virtual control point. The fill-in between two real points is then the sum of (17) over all pairs of their virtual points. The sum is exact, since (17) is linear in the two pose sets, and the pose set of a real point is the union of those of its virtual points. Pairs of virtual points of the same real point vanish, since a relative factor between a point and itself carries no information. The degree k(s) is unchanged, since the windows of one point are disjoint in time.  
+
+> Prepared using sagej.cls
+
+Abate et al. 9
+
+## 5.3 Exponential Decay and a Calibrated Threshold 
+
+The fill-in (20) is never exactly zero, but it decays quickly with the number of poses between the two windows. We want a bound of the form Γij ≤ B e −∆t/τ with a time constant τ that is computable from the chain, and we obtain it in three steps. First, we remove the poses that observe no control point (Lemma 1), which leaves the marginal unchanged. The weakest anchored pose sets the rate for the whole chain, and these poses are not anchored at all. Second, the diagonal a(s) varies with k(s) along the chain. We bound the chain by a uniform one, which has the smallest diagonal and the largest odometry information of the contracted chain at every pose. Its inverse has a geometric closed form (Lemma 4, Appendix C.5), which gives the rate 
+
+ˆρ per odometry factor (21). Third, we convert the rate from factors to time (Theorem 2) and solve the bound for ∆t to obtain the threshold (Corollary 3). λodom bl br λodom                    
+
+> k(3) = 0
+> 1122334455
+> ΛXX
+> a1−λ
+> −λa2−bl
+> −bla3−br
+> −bra4−λ
+> −λa5
+> (a) λodom bcλodom
+> 11224455
+> ΛXX
+> a1−λ
+> −λa0
+> 2−bc
+> −bca0
+> 4−λ
+> −λa5(b) Figure 5. Chain contraction (Lemma 1). (a) Pose 3 observes no control point, so its row and column of
+
+ΛXX hold only the odometry factors bl and br (λ denotes λodom ). (b) Marginalizing it removes that row and column and composes the two factors into one of information bc = blbr /(bl + br ) between poses 2 and 4. Their diagonals reduce to a′  
+
+> 2and
+
+a′
+
+> 4, and all other entries are untouched.
+
+Unobserved poses come in strings, and we remove them one at a time (Fig. 5). 
+
+Lemma 1. Chain contraction. Marginalizing an interior pose with k(s) = 0 and adjacent odometry factors of information bl, b r yields exactly the chain with that pose removed and the two factors composed into one of information bc = blbr /(bl + br ).
+
+This is the composition of two odometry factors, whose covariances add. The closed form (19) extends to the contracted chain with per-factor information bj , where 
+
+b2 
+
+> j
+
+replaces λ2 
+
+> odom
+
+in (18) and the product of the factor information between s and t replaces λ t−s 
+
+> odom
+
+(Appendix C.4). Therefore, the factored computation of Sec. 5.2 is unaffected. Since marginalization is associative, applying it to every unobserved pose first leaves the final marginal (16) unchanged. On the contracted chain, every pose satisfies 
+
+k(s) ≥ 1. Let ac 
+
+> min
+
+be its minimum diagonal and bmax its maximum odometry-factor information. A composed factor is weaker than either factor it replaces. The odometry information therefore varies along the contracted chain and 
+
+bmax ≤ λodom . If the chain satisfies the anchoring condition 
+
+ac 
+
+> min
+
+> 2bmax , we can define: 
+
+ˆρ = 2bmax 
+
+ac 
+
+> min
+
++√︁ (ac
+
+> min
+
+)2 − 4b2max 
+
+< 1. (21) The anchoring condition requires the total information at every pose to exceed twice that of the strongest odometry factor on the chain. Every pose is then anchored to the map strongly enough that the correlation shrinks at every step along the chain. A pose held by its odometry alone has 
+
+a(s) = bl + br ≤ 2bmax , which is the case that Lemma 1 removes. On chains without unobserved poses, it suffices that 
+
+kmin λobs > λ odom , where kmin is the smallest observation degree on the chain. On real problems we check the condition with the true minimum diagonal, which is far less conservative. At λobs = λodom , a pose that observes a single control point and keeps both of its odometry factors has 
+
+a = 3 λodom > 2λodom , so the condition holds. It fails only when a singly observed pose sits at an end of the chain or between two composed odometry factors, whose information is smaller than λodom . Where it fails, the closed form (19) remains exact for the model and we lose only the decay guarantee below. The condition holds on the majority of the fusion events of Sec. 7.6. We can now bound the fill-in between two control points with separate windows. 
+
+Theorem 2. Fill-in decays exponentially with time. Let the contracted chain satisfy the anchoring condition ac 
+
+> min
+
+>
+
+2bmax , with ˆρ as in (21) . For control points i, j whose windows do not overlap, let Wi be the earlier window ( ei <sj ) and ∆t the time between its last pose ei and the first pose 
+
+sj of Wj . Then the fill-in satisfies 
+
+Γij ≤ B(mi, m j ) e−∆t/ ˆτ , ˆτ = wmax δt 
+
+| log ˆ ρ| , (22) 
+
+where δt is the maximum period between consecutive poses and wmax is the largest number of original odometry steps composed into a single factor. The prefactor B(mi, m j ) ∝
+
+λ2 
+
+> obs
+
+mimj collects the window sums of (20) and is given in Appendix C.5. 
+
+Intuitively, each odometry factor of the contracted chain between the two windows passes on at most the fraction ˆρ of the correlation (Sec. 5.2). One factor spans at most wmax δt 
+
+of time, so a gap of ∆t contains at least ∆t/ (wmax δt ) of them. Precise odometry (large λodom ) makes the chain rigid and carries correlation far, which slows the decay. Dense observations (large k(s)λobs ) anchor the poses to the map, which speeds it up. Appendix C.5 gives the proof. We use the bound to find the time gap beyond which every fill-in entry is negligible. 
+
+Corollary 3. Sparsification threshold. Under the hypoth-esis of Theorem 2, Γij < ϵ is guaranteed whenever ∆t > 
+
+∆t∗ = ˆ τ log (︁ Bmax /ϵ )︁ , with Bmax the prefactor at the largest window size. 
+
+Together, (20) and Corollary 3 supply both the entries and the topology of the sparsified marginal without forming the dense marginal. A pair of control points receives an edge of information Γij when it exceeds ϵ, and no pair further apart in time than ∆t∗ does. Generic sparsification methods such as generic linear constraints (GLC) (Carlevaris-Bianco et al.  
+
+> Prepared using sagej.cls
+
+10 The International Journal of Robotics Research XX(X) 
+
+2014) and nonlinear factor recovery (NFR) (Mazuran et al. 2014, 2016) instead compute the dense marginal numerically first and then approximate it over a separately chosen topology. The qualitative fact that SLAM fill-in decays with distance goes back to the sparse information filters of Thrun et al. (2004) and the proof of Frese (2005). Our closed form gives the quantitative version, with the entries themselves and a time constant for their decay. 
+
+## 5.4 Application to the SE (3) Deformation Graph 
+
+The deployed deformation graph (Sec. 6.2.3) is an SE (3) 
+
+graph, in which each control point is a pose with a rotation. The graph construction of Sec. 6.2.3 rebuilds the graph over the control points at each fusion event with the formulas of this section. The information of the translational part of the edge between control points i and j is Γij , plus 
+
+λdef on mesh-neighboring pairs, and we keep an edge when this information exceeds ϵ. The rotational part of the edges and the rotation priors of the control points keep the noise model of the deployed graph. The approximation neglects (i) the rotational uncertainty of the pose chain, and (ii) the uncertainty of the control-point rotations, which act on every edge that leaves the node. In Sec. 7.6, we validate the closed form, the decay bound and the sparsification on real fusion events, and quantify the approximation against the SE (3) 
+
+marginal of the same events. 
+
+## 6 Khronos-2 
+
+This section introduces Khronos-2 , our pipeline to address the pose-marginalized problem (12) under the requirement of Sec. 3. Following the factorization, the system is composed of two parts (Fig. 6). An active window estimates fragments from the incoming observations, and a lifelong mapping module keeps the resulting map bounded and reconciles the fragments into the states of the scene at all times. The module has five sequential steps: (i) temporal island detection, (ii) island registration, (iii) global deformation, (iv) confidence check, and (v) fusion and reconciliation. The active window and the ray-based reconciliation of the last step are inherited from the conference version of this work (Schmid et al. 2024), and we recap them in Sec. 6.1 and in the last step of Sec. 6.2. The lifelong module is new (Sec. 6.2). 
+
+## 6.1 Local Estimation via an Active Window 
+
+The active window solves the local term in (9) by estimating fragments Yk from the observations Z, Φ of a short temporal window such that local consistency holds (Sec. 4). We recap its operation here and refer to Schmid et al. (2024) for the details. It has two parts: (i) reconstruction of the background and of the candidate observations, and (ii) tracking of the observations into fragments. 
+
+Reconstruction. We reconstruct the static background ΩBG 
+
+as a mesh by projective TSDF integration into a volumetric map allocated around the robot. We extract candidate observations Z from every RGB-D frame or lidar scan by semantic segmentation and by geometric motion detection following Schmid et al. (2023), which flags points that fall into previously observed free space as dynamic. Each Khronos-2 Lifelong Mapping   
+
+> Sensor Data Semantic Segments Odometry
+> Active Window
+> Object Fragments
+> Island Detection Registration Global Deformation Confidence Check Fusion & Reconciliation
+> Volumetric Local Map
+> Spatio-Temporal Global Map
+> Figure 6. Khronos-2 takes in robot odometry
+
+Φ and sensor data (RGB-D or lidar) with semantic segments as inputs Z. The active window (Sec. 6.1) estimates a local representation and object fragments Y . The lifelong mapping module (Sec. 6.2) replaces the joint optimization and reconciliation of Khronos. Its steps detect temporal islands in the spatio-temporal map, register them, deform the map globally, check the confidence of each match, fuse the redundant surface, and reconcile the object states. The module reads and rewrites both the fragments and the global map. 
+
+segment yields one measurement Ztj with its 3D points Ωtj ,its pose T tRZ j in the robot frame R, and a label Ltj . The label is an integer for closed-set semantics, or a feature vector for open-set semantics (Sec. 7.2). 
+
+Tracking. We associate observations greedily to a pool of fragment hypotheses ˆYk by volumetric IoU. Semantic observations must also match in label and dynamic ones in proximity. Every unassociated observation starts a new hypothesis. Once local consistency is broken, a hypothesis receives no further observations. It is accepted as afragment Yk if it has enough observations and, for dynamic hypotheses, enough displacement. Its observations ¯Zk are then fused into a surface, which is a TSDF mesh of adaptive resolution for static objects and a sequence of point clouds for dynamic ones. The background is tracked in the same way, and its vertices are extracted as they exit the active window. Fragments and background vertices that leave the active window are archived , and each of them carries the time interval over which it was observed. The archived map is the state on which the lifelong mapping module of Sec. 6.2 operates. 
+
+## 6.2 Lifelong Mapping 
+
+The active window builds the map in real time, but the map scales indefinitely. The lifelong mapping module must keep the map bounded , with memory and per-event computation that scale with the size of the scene and the number of changes it has undergone. The map must also be change-aware , so that it represents the scene at all past times and evidence of change is never discarded as a side effect of compression. Finally, the map must be consistent , so that drift between visits is corrected instead of stored as a second copy of the same surface. These requirements are coupled. Deduplicating revisited geometry is only valid where the scene has not changed. However, we can only detect a change by comparing the geometry of both visits, and deduplication removes one of them. Both steps presuppose consistency, since drift can push the two copies apart so far that neither redundancy nor change can be assessed. The module resolves this coupling by establishing consistency first and deciding redundancy  
+
+> Prepared using sagej.cls
+
+Abate et al. 11 Visit 1 Visit 2   
+
+> Revisited cells Candidate region
+> Figure 7. Temporal island detection. Archived vertices of two visits of the same surface are binned into coarse spatial cells. Cells that hold both visits are revisited and are grown into one candidate region, whose two vertex subsets form a fusion candidate.
+
+and change only afterwards. Temporal island detection finds surface that the map holds more than once, and island registration estimates the relative pose between the copies. 
+
+Global deformation corrects the drift between the visits on the map alone, using our approximation of the pose-marginalized term of Sec. 5. The confidence check accepts only registrations that agree with the rest of the map. Only then does fusion and reconciliation deduplicate the verified surface, preserve the surface that the visits do not share, and infer the object states. All of these steps act on the archived map of fragments and background alone and need no robot trajectory. The optimization variables are the control points of the map, and the fragments move with them. Khronos-2 runs these steps in the backend, without blocking local estimation. At a fixed frame interval, a fusion check searches the archived map for temporal islands. If any candidate passes registration, the check becomes a fusion event , which runs the remaining steps. 
+
+6.2.1 Temporal island detection. The first step identifies where the map contains the same surface more than once. Towards this goal, we detect temporal islands , i.e., areas that are close in space but far in time, as candidates for fusion. The detector bins archived vertices into coarse spatial cells (Fig. 7) and coalesces the observation stamps within each cell into visit intervals. Intervals separated by only a short gap are merged. A cell whose stamps form two or more disjoint intervals has thus been revisited. We grow revisited cells into connected candidate regions. A maximum region size prevents candidates that span the whole trajectory, and a minimum size removes noise. Each pair of visit intervals of a region then becomes one fusion candidate, which carries the two vertex subsets to be registered. The two copies of a surface must lie within the spatial binning tolerance of each other, so the drift between visits must remain moderate. For larger drift, an externally detected loop closure can enter the same optimization as a prior on the control points it corrects. 
+
+6.2.2 Island registration. A fusion candidate asserts that two subsets of the map represent the same surface (Fig. 8), and the second step registers them. The resulting relative transform estimates the drift accumulated between the two      
+
+> Start End
+> (a)
+> Once 1st 2nd 3rd
+> (b) Figure 8. Temporal islands in the office sequence. (a) The archived map of an odometric run, colored by observation window from the start of the run (purple) to its end (yellow). The map stores when the robot observed every surface. (b) The same map, colored by visit order. Gray surface is observed in one window only. Colored surface is visited two or more times. Blue marks the first visit, orange the second and red the third. Each visit is a separate temporal island, and island registration aligns the islands of one place pairwise.
+
+visits. Unlike a loop closure, it is obtained from the map geometry alone. Since both sides of the registration are dense reconstructed surface, we register each candidate pair by generalized ICP in a coarse-to-fine schedule over the two vertex subsets. We use the small gicp solver (Koide 2024), seeded on the lidar sequences by the global matcher KISS-Matcher (Lim et al. 2025). Candidates are processed in parallel within a check. Before a registration enters the global deformation of Sec. 6.2.3, it must meet three criteria: (i) its observability , (ii) the inlier ratio of the aligned clouds, and (iii) the magnitude of the transform. Observability is the smallest eigenvalue of the registration Hessian, following the degeneracy factor of Zhang et al. (2016), which is widely adopted in lidar SLAM (Tuna et al. 2024). A small eigenvalue marks a direction along which the registration can slide (Gelfand et al. 2003). Registration can nevertheless fail silently, since perceptual aliasing between repetitive structures, partial overlap, or genuinely changed geometry can produce confident but wrong alignments. The module therefore treats every registration as a hypothesis, whose validity is decided by the confidence check of Sec. 6.2.4. An incorrect fusion deletes evidence and corrupts the map irreversibly, while a skipped fusion only costs the storage of redundant observations. 
+
+6.2.3 Global deformation. The registrations estimate the drift, which the module must correct. Classically, loop closures are enforced by optimizing the robot trajectory and dragging the map along with it, which presumes that the trajectory is retained. Our third step therefore corrects the map in place (Fig. 9). At each fusion event, we build and solve a deformation graph with one node per control point, sampled at a fixed stride over the vertices of the current mesh. Fig. 10 contrasts this structure with the joint pose graph of the conference version, which retained every robot pose and every fragment as a variable indefinitely. Instead of keeping the robot poses as variables, we approximate the information of the pose chain by the closed-form fill-in Γij between every pair of control points (Sec. 5.4). We add λdef on pairs whose observation windows  
+
+> Prepared using sagej.cls
+
+12 The International Journal of Robotics Research XX(X)        
+
+> 0m≥0.5m
+> Figure 9. Global deformation at one fusion event near the end of the office sequence. Every vertex is colored by the displacement that the event applied to it. The surface of the registered visit moves rigidly by about 0.5m, while the surface of the earlier visit beside it stays in place. Away from the registered region, the correction decays along the former pose chain, which the graph encodes without any pose variable.
+
+overlap in time, and keep an edge when its total information exceeds the sparsification threshold ϵ. The ordered pose timestamps are the only per-pose state that the optimization requires between events. The viewpoints that reconciliation uses are kept as map entities (Sec. 6.2.5). Fragment poses are not variables either, since each fragment is anchored to the mesh. A static fragment moves rigidly with the local deformation, interpolated at its bounding-box center from its nearest control points, and a dynamic fragment is deformed per trajectory point. Hence, every map element follows the same deformation as the surface it rests on. The registrations of Sec. 6.2.2 enter as pairs of rigid point-measurement factors between the control points of the two aligned visits (Fig. 10b). Their covariance lies several orders of magnitude below that of the mesh edges. Since dense candidate regions would otherwise over-constrain the solver, we subsample these factors by farthest-point selection and limit their number per alignment and per event. The mesh edges are treated as known inliers, while the registration factors are candidates whose validity is decided by the optimization. We solve the resulting problem with Levenberg-Marquardt under Graduated Non-Convexity (GNC) (Yang et al. 2020) in GTSAM (Dellaert and GTSAM Contributors 2023). 
+
+6.2.4 Confidence check. The fourth step decides which registrations to trust. We check the solution of the global deformation (Sec. 6.2.3) and accept an alignment when the majority of its factors are classified as inliers. Otherwise, we cancel the alignment. A canceled alignment deletes nothing and leaves its geometry untouched. Its overlap is re-proposed at later checks and may be accepted once more information is available. Once the accepted set is fixed, we apply the solution. All mesh vertices are deformed from the optimized control points by embedded-deformation interpolation (Sumner et al. 2007) as described by Rosinol et al. (2021), and the deformed positions become the reference for subsequent events. Fragment positions are re-interpolated in the same way. The graph is then discarded, so graph construction and optimization run in bursts at fusion events. 
+
+6.2.5 Fusion and reconciliation. The fifth step fuses the verified-redundant geometry and reconciles the object states on the fused map. 
+
+Fusion. Beyond deleting duplicate surface elements, fusion must preserve geometry and provenance . The surviving surface must contain what both visits observed and stay connected internally and to the once-observed areas around it. The observation intervals of deleted elements are merged onto their survivors. Future revisit detection reads these histories, and the marginalization of Sec. 5 requires the true observation window of every retained element. A fused representative carries one window per visit, which the virtual control points of Sec. 5.2 handle. If the scene changed between two visits, the copies are distinct scene states and the spatio-temporal map must preserve both. Fusion separates the two cases by co-location using the alignment computed previously. Within the candidate region, vertices of both visits that fall into the same cell at the reconstruction resolution are collapsed onto one representative per cell. A vertex whose cell holds no counterpart is kept. Surface that is present in only one visit, which can be evidence of a change, is therefore never deleted. This includes background surface, since the segmentation does not isolate every changed surface as an object. After fusion, every spatial region of the scene retains a bounded representation per persistent scene state. The map size is therefore proportional to the extent of the scene plus the number of changes it has undergone. It does not depend on how long or how often the robot has observed the scene. Our implementation applies this fusion to the background surface, which dominates memory. Object fragments are consolidated by reconciliation instead, which merges the fragments of a persistent object into one node with a single mesh. 
+
+Change detection. Fragments contain only positive obser-vations. Evidence of absence , an observation that shows an object is not present at a given time, therefore requires a geometric verification step. We recap this step here and refer to Schmid et al. (2024) for the details. The free space that a surface observation implies is captured by a library of rays .Whenever a background vertex pv leaves the active window, we store one ray from it to the viewpoint pr from which it was observed in the middle of its observation window. The viewpoints are stored in the map and are not variables of any optimization. They are deformed together with the mesh whenever the global deformation of Sec. 6.2.3 corrects drift, so that the rays remain valid. We store the rays in coarse spatial cells and rebuild the library only after a fusion event has modified archived vertices. To detect evidence of absence or presence, we test a query point pq on the surface of a fragment against the rays of its cell (Fig. 11). A query point between the viewpoint and the vertex is evidence of absence at the time of the ray. A point near the vertex is consistent with that observation, and a point behind it was occluded. Since later deformation moves both vertices and viewpoints,  
+
+> Prepared using sagej.cls
+
+Abate et al. 13 
+
+(a) Wi Wj       
+
+> ΔtOi
+> Object Oi, carried by the deformation Absent on visit 2: change preserved
+> Mesh Control Points PM
+> ΩBG (visit 1) ΩBG (visit 2)
+> Registration Candidates
+> Γij
+> obs
+> =PMPM
+> can
+> =reg
+
+(b) Figure 10. Deformation graph structure in Khronos and Khronos-2. (a) The previous version of Khronos (Schmid et al. 2024) optimizes robot poses, fragment poses, and mesh control points jointly in a single persistent graph, where GNC classifies the candidate object associations and loop closures. In both panels, Eobs collects the observed factors and Ecan the candidate factors. (b) Khronos-2 builds a temporary graph over the mesh control points at every fusion event. The marginalized pose chains (dotted) enter as the fill-in Γij of Sec. 5, which approximates their information. The island registration of Sec. 6.2.2 supplies the candidate factors arbitrated by GNC. The bands Wi and Wj mark the marginalized poses that observed two control points. Their fill-in Γij 
+
+decays with the gap ∆t between the windows. Objects follow the deformation through their nearest control points, and surface absent on a later visit is kept as a change. 
+
+Figure 11. Deformable change detection. A pq in front of pv
+
+indicates the ray would pass through pq , and pq is thus absent. Similarly, pq near or behind pv indicates presence or an occlusion, respectively. All pr and pv can freely move, rendering the approach deformable. 
+
+a timestamp counts as evidence of absence only if a clear majority of the rays within a temporal bin agree. 
+
+Reconciliation. Reconciliation runs on the fused map with its deformed viewpoints and estimates the state of the scene at all times t < T from the fragments Y . From the timestamps of the evidence, we infer the presence of each object between its fragments. The object appeared between the latest evidence of absence before the fragment was first observed and that first observation. It disappeared between the last observation and the earliest evidence of absence after the fragment left the active window. Under a uniform prior on the time of change, the estimate with minimum expected error is the middle of each interval (Fig. 12). To compute the associations A of (9) when the robot re-observes an object, Khronos-2 associates fragments directly on the scene graph. A fragment pair becomes a candidate if both fragments carry the same semantic label, were never observed simultaneously, and have overlapping bounding boxes. Since there is no joint problem left in which to arbitrate such candidates, they are merged directly. The ray-based change detection above then estimates when the merged object was present, which yields its appearance and disappearance times. After a fusion event, the registered visits share one consistent surface, duplicate geometry is gone, and changes 
+
+Figure 12. Reconciliation. An object is visited twice, resulting in two fragments (orange and green). Fragments are associated on the scene graph (blue arrow). Even without semantic detection, geometric verification provides evidence of presence or absence. We estimate the object must have disappeared in between the last presence and first absence observation. 
+
+are kept in the object states. No optimization variable or factor persists, so the module carries forward only the archived map and the pose timestamps. 
+
+## 7 Experiments 
+
+In Secs. 7.2 and 7.3, we retain the evaluation of the conference version, in which Khronos denotes the original system, and add the Khronos-2 rows to Tab. 1. In Secs. 7.4 to 7.6, we report new results on the lifelong mapping experiments, the runtime of Khronos-2, and the validation of the pose marginalization theory. 
+
+## 7.1 Experimental Setup 
+
+Datasets. Evaluating SMS requires sequences with both short- and long-term dynamics and detailed spatio-temporal annotations. We create two such sequences in the photo-realistic simulator TESSE (Rosinol et al. 2021) by adding long-term object changes to the Apartment and Office scenes of uHumans2. The simulator provides exact ground-truth meshes, semantics, and change states. The robot moves at up to 1 m/s in both sequences. The smaller Apartment sequence (∼87 s, ∼39 m) visits a residential scene several times and contains 64 static objects, 10 dynamic objects and 6 long-term object changes. The Office sequence ( ∼217 s, ∼181 m) explores a large office scene, turns a small loop in the middle and closes a large loop when it revisits rooms near the start  
+
+> Prepared using sagej.cls
+
+14 The International Journal of Robotics Research XX(X) 
+
+pose. It contains 196 objects, 6 dynamic objects and 8 long-term object changes. The dynamic objects include people and a football bouncing around. The changing objects range from large furniture to small household items (e.g., desks, chairs, boxes, vases). Both scenes are run with ground-truth poses and with live visual-inertial odometry (VIO) from Kimera-VIO (Rosinol et al. 2020, 2021). We disable its loop closure detection, so that drift correction is left to the mapping systems. The office sequence accumulates visual-inertial drift, while the apartment sequence remains nearly drift-free. We further validate our approach in two real-world environments on two robots: (i) a Clearpath Jackal equipped with an Intel RealSense D455 RGB-D camera and (ii) a Boston Dynamics Spot. On the robot sequences, we use OneFormer (Jain et al. 2023), a transformer-based semantic segmentation network, to produce the semantic segments. We also record two sequences for this work, one indoors and one outdoors, with a handheld rig that carries a Hesai lidar, a ZED2i camera, and a Jetson computer. The lidar covers the full 360 degrees, a sensor modality that the conference version did not support. Odometry comes from DLIO (Chen et al. 2023), a direct lidar-inertial odometry (LIO) method, and semantics from EfficientViT (Cai et al. 2023) on the camera images, projected onto the lidar cloud. The hour-long zed2i indoor sequence ( ∼52 min) explores one floor of a university building and repeatedly revisits its regions. No survey-grade scan of the site exists, so the unfused final map serves as the reference for both mesh accuracy and deduplication in Sec. 7.4. The outdoor sequence ( ∼22 min) follows one loop of 1.2 km and revisits two of its segments. We use it to show that Khronos-2 runs outdoors, and report only qualitative results and the vertex reduction, since it offers few opportunities for fusion to act. 
+
+Metrics. We evaluate the ability of Khronos to reconstruct the background , model static objects , capture short-term 
+
+dynamics , and detect long-term changes. For each category, we compute the metrics L = {precision, recall, F1-score }.For the background, we consider each vertex that has a corresponding ground truth (GT) vertex within 20 cm a positive. For static and dynamic objects, we consider each object that has a corresponding GT object a positive. For changes, we consider each object that has the same change label (newly appeared, disappeared) as the corresponding GT object a positive. We measure recall with respect to all entities existing at the evaluated time t, and not only entities already observed by the robot. To evaluate a spatio-temporal map MT (t), we compute the 4D-metric over all robot times 
+
+T and belief times t up to the final time T †:
+
+L4D = 2
+
+T 2∫︂ 
+
+> T
+> 0
+
+∫︂ 
+
+> T
+> 0
+
+L(︁ MT (t))︁ dt dT. (23) For the lifelong mapping experiments of Sec. 7.4, every run reports (i) mesh accuracy and completeness at 10 cm against the ground-truth reference, (ii) the final vertex count, and (iii) the vertex reduction relative to the unfused map. Accuracy is the fraction of map vertices within 10 cm of the reference, and completeness is the fraction of reference vertices within 10 cm of the map. Before scoring, each map is rigidly aligned to the reference by ICP with correspondence rejection, so that a global offset of an internally consistent map is not penalized. These differ from the 4D background metrics of Tab. 1, which score precision and recall at 
+
+20 cm without alignment. ‡ Map size is measured by the vertex count of the background mesh, which dominates memory (Sec. 6.2.5). Since Khronos-2 processes each sequence online, with the active window and the backend in asynchronous threads, its results vary between trials. We therefore run five trials per scene and odometry source, with one configuration for both scenes. The Khronos-2 rows in Tab. 1 and in the lifelong mapping table of Sec. 7.4 report the median trial by mean F1 over the four metric groups. 
+
+Baselines. We retain the baselines of the conference ver-sion, which specialize in the individual components, since we are not aware of a directly comparable real-time dense metric-semantic spatio-temporal system. We compare against Hydra (Hughes et al. 2024), a dense, globally consis-tent metric-semantic perception pipeline, and against Dyn-ablox (Schmid et al. 2023), a simultaneous dense mapping and dynamic object detection approach. Additionally, we compare against Panoptic Mapping (Schmid et al. 2022), a method for online long-term consistent volumetric mapping. 
+
+Hardware. All new results are computed on an Intel i9-7920X CPU at 2.90 GHz (12 cores) with 125 GB of RAM. 
+
+## 7.2 Spatio-temporal Metric-semantic SLAM 
+
+Tab. 1 presents quantitative results for Khronos and the baselines on both simulated datasets. For fair comparison, all baselines and the conference results use an identical resolution of ν = 8 cm and a sensing range of r = 5 m . The Khronos-2 rows use the same range and the coarser 10 cm 
+
+resolution of the lifelong experiments (Sec. 7.4), which does not favor them. To evaluate the system components without segmentation errors, we use the ground-truth semantics of the simulator (the segmentation input is discussed below). Finally, to assess the importance of spatial consistency, we run each method with GT poses and with Kimera-VIO (Sec. 7.1). 
+
+Background Reconstruction. All methods achieve com-parable background reconstruction. A slight exception is Dynablox, which does not extract static objects from the background, resulting in higher recall in the apartment scene at a lower precision. A second exception is Panoptic Map-ping, which falsely detects previous segments of background as changed and removes them on revisits in the apartment scene, leading to low recall. Of the methods in the conference version, Khronos and Hydra perform best in the office scene with drift, which shows the value of spatial optimization. The difference in the numbers is small, since all methods see only            
+
+> †In practice, the integral is evaluated as a mean over a discrete grid of robot and belief times. Precision, recall, and F1 are computed per grid cell, and each is averaged over the cells in which it is defined: precision over cells with at least one detection, recall over cells with at least one ground-truth entity, and F1 over cells with at least one correct detection. The averaged F1 is therefore not the harmonic mean of the averaged precision and recall, and for sparse events such as changes it can exceed both. We retain this convention of the conference version, such that the Khronos-2 results remain directly comparable with the published Khronos results.
+> ‡On the zed2i indoor sequence, neither the alignment nor the 10 cm threshold favors the fused map. The alignment removes only 0.06 ◦and
+> 1.5cm, so unaligned and aligned scores coincide. At 5cm, half the deduplication resolution, the fused map still scores 98 .2% accuracy and
+> 86 .5% completeness.
+> Prepared using sagej.cls
+
+Abate et al. 15  
+
+> Table 1. 4D background reconstruction, static object, dynamic object, and change detection metrics. Higher is better for all metrics, and bold marks the best value per block. Khronos-2 values are the median trials of Sec. 7.1. All other rows are the published single runs of Schmid et al. (2024). The original system is not re-run, since the pose-graph backend it relied on has since changed.
+> †Recomputed from the original Khronos (Schmid et al. 2024) result files, since the published apartment object recall (
+
+83 .9) is inconsistent with its own precision and F1.                                                                                                                                                                                                                                                                
+
+> Scene Poses  Background [%] Objects [%] Dynamics [%] Changes [%] Method Prec. Rec. F1 Prec. Rec. F1 Prec. Rec. F1 Prec. Rec. F1 Apartment GT Hydra 94.9 83.1 87.7 91.0 28.0 42.3 ––––––Dynablox 84.6 89.1 86.2 –––48.9 95.0 61.3 –––Panoptic Mapping 95.9 56.1 70.3 94.6 49.7 64.3 –––38.2 56.1 56.1 Khronos 96.8 87.6 91.2 94.5 †60.1 †72.8 †90.4 78.6 84.1 31.3 69.1 64.6
+> Khronos-2 99.9 88.0 93.1 96.5 61.6 74.6 99.9 80.3 88.9 51.5 92.4 72.5
+> Kimera  Hydra 94.3 81.5 86.5 93.7 32.3 47.0 ––––––Dynablox 83.5 88.3 85.2 –––44.4 95.1 56.2 –––Panoptic Mapping 95.2 52.2 67.1 95.6 46.3 61.8 –––23.4 65.0 47.4 Khronos 95.4 86.7 90.1 90.7 57.1 69.2 96.4 78.5 86.3 21.3 62.9 45.6
+> Khronos-2 99.8 87.7 92.8 96.8 62.9 75.6 99.0 76.7 86.3 38.6 90.2 67.3
+> Office GT Hydra 96.8 69.4 78.0 95.6 59.1 68.8 ––––––Dynablox 85.9 73.2 76.2 –––22.6 47.2 23.0 –––Panoptic Mapping 97.5 70.8 79.0 96.3 58.0 68.7 –––33.1 32.9 60.4 Khronos 96.3 73.7 80.6 98.7 63.9 74.2 96.0 59.7 73.2 24.5 54.2 66.2
+> Khronos-2 99.1 75.3 83.0 99.2 67.0 77.0 99.0 74.1 84.6 85.4 44.4 75.1
+> Kimera  Hydra 83.7 56.8 65.2 96.9 49.6 62.1 ––––––Dynablox 70.8 56.5 60.3 –––23.2 43.1 23.5 –––Panoptic Mapping 82.6 56.9 64.8 95.9 54.9 66.3 –––9.6 33.5 38.6 Khronos 83.9 60.3 67.6 98.3 62.4 73.1 59.3 54.7 53.9 25.8 52.2 62.0
+> Khronos-2 91.0 65.6 73.9 99.2 68.9 78.3 96.8 69.4 80.7 84.7 50.5 71.8
+
+the drifting odometry until Khronos and Hydra close the loop near the end of the sequence. 
+
+Object Detection. Given the true semantic segmentation as input, the precision of detected objects is high. It is not 100%, as all approaches merge and filter the input detections. Recall differs between methods. Since Hydra segments objects from the background, it cannot capture small objects in the scene, such as the many fine items in the apartment. On the other hand, the two multi-resolution approaches Khronos and Panoptic Mapping achieve significantly higher recall in this scene. 
+
+Dynamic Objects. Dynablox is highly sensitive and achieves strong recall in the apartment scene. It also detects several false positives in this complex environment, while Khronos diminishes the effect of noisy measurements through its model of persistent dynamic objects. The office poses a more challenging scene, where Dynablox, and Khronos with Kimera poses, detect more false positives. The reduced recall can be explained in part by the nature of some of the observed motions, such as humans walking closely in front of and away from the robot. These motions prevent the free-space map from being built (Sec. 6.1) and the motion from being detected. This is a fundamental limitation of the employed motion detection cue. 
+
+Change Detection. Both methods detect many changes in these cluttered and highly dynamic scenes, among some false positives. In the small apartment scene, not many meaningful loop closures are detected, and both methods show reduced performance when operating with drifting state estimates. In the large office scene, however, spatial consistency matters for change detection. While the precision of Panoptic Mapping breaks down for imperfect state estimates in longer sequences, Khronos maintains its high performance. We attribute this to its deformable change detection (Sec. 6.2.5), which operates on the drift-corrected map. 
+
+Beliefs over time. To highlight the capability of Khronos to build spatio-temporal map beliefs, we show the change detection recall of Khronos in the office scene in Fig. 13. One axis shows the time T that has elapsed since the robot started exploring the scene. On the other axis, we show the belief about the world at time t < T , given the information obtained until T . The diagonal axis of T = t represents the real-time axis, i.e., the perceived “present” of the robot. The first change happens around 90 s , but the robot has not yet observed that object again. The robot then starts observing changes and increasing its recall, while new objects appear and disappear, decreasing the recall. Eventually, the robot closes the loop and detects several changes at the start location. Our approach then propagates this information back through time and updates the robot’s belief about earlier times. This is reflected in the belief time marginal at T =220 s , showing the robot’s estimate of the scene at different times once all data is obtained. A different way to picture this is to look at a fixed belief time t = 165 s . Here, we observe how the quality of the robot belief improves as more information is gathered, highlighted in green. Finally, the 4D-metrics (23) can be interpreted as the area under this temporal surface. 
+
+Segmentation input. The construction of the spatio-temporal map is agnostic to the input semantic or instance segmentation method. To demonstrate this, Tab. 2 compares Khronos with ground-truth semantic segmentation as the input against an open-set segmentation method. This method clusters primitive image regions given by Segment Anything (Kirillov et al. 2023) using CLIP features (Radford et al. 2021), approximately based on the logic described by Gu et al. (2024). With the open-set frontend, Khronos maintains high performance compared to ground-truth segmentation as input. The main limitation is whether the segmentation frontend detects the objects that change. The  
+
+> Prepared using sagej.cls
+
+16 The International Journal of Robotics Research XX(X)                          
+
+> Figure 13. Spatio-temporal belief about the state of the scene at different times t, given observations of the robot up to its current time T.
+> Table 2. Change detection performance with ground truth segmentation and open-set segmentation on the Apartment sequence. Results of the original Khronos, reproduced from Schmid et al. (2024).
+> Poses GT [%] Kimera [%] Semantics Prec. Rec. F1 Prec. Rec. F1 Ground truth 31.3 69.1 64.6 21.3 62.9 45.6 Open-set (Gu et al. 2024) 44.3 67.2 64.4 14.6 50.1 40.4
+
+open-set method has lower recall, since the “object-ness” of its detections is less well defined. 
+
+Khronos-2. Khronos-2 matches or exceeds the published Khronos F1 score in all 16 cases, four metric groups on two scenes with two pose sources. Recall from Sec. 7.1 that each sequence was recorded five times and the tables show the median trial. The gains in objects, dynamics, and changes stem primarily from four changes to the active window and the reconciliation since the conference version: (i) background integration excludes semantically dynamic pixels, (ii) dynamic objects must show plausible displacement, (iii) object reconstruction is race-free, and (iv) ray-based change detection was retuned and requires a minimum of evidence per window. The trial-to-trial standard deviation stays within 2 points for background and objects and within 3.4 points for dynamics. It reaches 15 points for changes, of which each scene contains only a handful. In the office scene, every F1 score improves by more than its own standard deviation. The smallest margin is a tie, in dynamic-object F1 under Kimera-VIO in the apartment scene. In the office scene with GT poses, change precision rises from 
+
+24 .5% to 85 .4% . Recall is bounded by the trajectory, which re-observes the changed location only in the final seconds. The stricter evidence rule trades up to ten points of recall for this precision. Our new backend enforces registration between revisited regions and deforms the map around them, so the map stays locally consistent without a joint optimization over all robot poses. Its additional contribution, a bounded map under revisits and drift correction, is measured in Sec. 7.4.             
+
+> Table 3. Khronos on the Jackal mezzanine sequence of Fig. 14, scored against a manual annotation of the scene. Short-term dynamics, the people and the rolling cart, are not scored, since manual labels for them were too imprecise.
+> Objects [%] Changes [%] Prec. Rec. F1 Prec. Rec. F1 86.9 97.7 90.2 87.0 66.7 93.9
+
+## 7.3 Mobile Robot Experiments 
+
+Fig. 14 shows qualitative results of the spatio-temporal map produced by Khronos on a Jackal ground robot in a mezzanine scene. In this experiment, the robot visits a common area (top right) and then moves around the hallway and through the kitchen. As it revisits the common area, a chair is removed and a cooler newly appears. The robot then performs a longer trajectory, closes the loop back in the common area and correctly detects that the cooler has disappeared again. In addition to long-term changes, the robot also correctly identifies people moving (left) and objects that are not semantically recognized, such as the cart being pushed through the scene (bottom left). In addition, we manually annotate this smaller-scale scene with all changes that were induced by the person, and present the results in Tab. 3. We further perform experiments on a Boston Dynamics Spot quadruped across the entire floor of a university building. Long-term changes to the scene are orchestrated by removing and adding objects in between robot observations. Short-term dynamics appear in the form of humans walking or moving items in view of the robot. Qualitative results are shown in Fig. 15, showing that Khronos generalizes to the legged platform and its spatio-temporal map reflects the staged changes and the people in the scene. 
+
+Generalization across sensors, platforms, and scenes. 
+
+Across all experiments, we ran Khronos and Khronos-2 in the real world on two different RGB-D cameras as well as a 360 ◦ lidar (Fig. 16, Sec. 7.4), on board a wheeled, a legged, and a handheld system, and explored different indoor and outdoor environments. In addition, we evaluated them across different simulated setups and scenes. These results demonstrate that both systems run effectively across diverse setups and scenes. 
+
+## 7.4 Lifelong Mapping Experiments 
+
+We evaluate the lifelong mapping module of Sec. 6.2 on map size and on map quality, since fusion must bound memory without degrading the reconstruction. We also report change detection over the hour-long zed2i sequence. 
+
+Memory boundedness. On the zed2i indoor sequence (Extension 1), repeated revisits keep adding vertices to the unfused map while the scene itself does not grow. As shown in Fig. 17, the unfused map grows linearly with operation time, while the fused map levels off and adds only 31k vertices over the last 20 min, against 813k without fusion. The fused map is bounded by the spatial extent of the scene. Its vertex count lies within 5% of ideal deduplication, one vertex per occupied 10 cm voxel of the final reconstruction (Sec. 6.2.5). The reduction follows the amount of revisited surface. It reaches 84 .9% on this sequence (Tab. 4), but  
+
+> Prepared using sagej.cls
+
+Abate et al. 17 0:20      
+
+> 1:52 3:35
+> 1:05 1:07
+> 2:13
+> __ Disappeared Objects __ Newly Appeared Objects __ Persistent Objects __ Dynamic Objects
+> 2:16
+
+Figure 14. Instances from the spatio-temporal map of Khronos, which represents the scene state at all times. Short-term dynamics (left) are shown in magenta against the observed human actions over the same time interval, with the current and initial bounding box around the moving points and the centroid trajectory. Both humans and inanimate objects such as a cart (bottom left) are detected. Long-term changes (right) are shown for three time instances of the same scene, the earliest at 0:20 (top right). While the robot moves through the hallways, a chair is removed and a red cooler is placed on the table. Both changes are detected when the robot revisits and closes the loop at 1:52 (bottom right). Lastly, the cooler is removed again, which the robot detects at 3:35. 
+
+Table 4. Lifelong mapping performance, measured as mesh accuracy and completeness at 10 cm, final vertex count, and vertex reduction. References and trial selection as in Sec. 7.1.                                         
+
+> Method Acc. [%] Comp. [%] Vert. [k] Red. [%]
+> Apartment
+> GT poses, unfused (Khronos) 97.7 89.4 95 –GT poses + Khronos-2 97.5 88.7 59 37.8 VIO, unfused (Khronos) 97.5 91.5 95 –VIO + Khronos-2 97.4 90.8 69 27.1
+> Office
+> GT poses, unfused (Khronos) 96.6 95.4 307 –GT poses + Khronos-2 95.2 94.4 224 27.0 VIO, unfused (Khronos) 86.2 83.5 288 –VIO + Khronos-2 85.0 80.8 205 28.6
+> zed2i Indoor
+> LIO, unfused (Khronos) Reference 2170 –LIO + Khronos-2 100.0 99.9 327 84.9
+
+only 12 .1% on the outdoor sequence, where most of the surface is seen once (Fig. 18). Fusion also stays below ideal deduplication there, likely because most candidate pairs fail to register. The reduction costs little map quality. When the odometry is accurate, which includes the apartment sequence with live VIO, accuracy and completeness stay within 1.5
+
+points of the unfused map. 
+
+Drift correction. The office rows of Tab. 4 test whether the module corrects drift under real visual-inertial odometry. Without correction, drift costs the live Kimera-VIO run about ten points against the GT-pose run, and fusion does not close this gap. The robot re-observes most places from new viewpoints, so little surface is reconstructed twice. Only 7 of 60 candidates register, as most fail the observability criterion (Sec. 6.2.2), and these correct drift only locally (Fig. 9). Across the five trials, fusion raises accuracy in two and lowers it in three, so we observe no consistent effect. The largest loss is 12 .7 points, most of which comes from one fusion event with two wrong alignments. 
+
+Change detection over an hour. The zed2i indoor sequence also serves as a hard case for change detection. Over its 52 minutes, we annotated 627 objects and 31 changes (24 appearances, 7 disappearances). Against these annotations, the final fused map scores a change precision of 6.5% ,a recall of 23 .1% , and an F1 of 10 .1% . Under the 4D protocol of Sec. 7.1, which averages over all robot and query times, the F1 falls to 7.9% . The background reaches an F1 of 98 .7% , objects are detected with a precision of 52 .7% 
+
+and a recall of 75 .5% , and every one of the 31 changed objects is among the detected objects. While the absolute F1 value is low, these metrics can be expected to be low due to the difficulty of the problem setup. Fig. 19 shows why change detection fails while object detection works. The poor change detection performance is mostly due to limitations in the evaluation protocol. It scores every object estimate separately, so an object split into several estimates raises several change flags. This highlights the reliance on object segmentation for object-based change detection methods, which we assume as input to our method. False flags are not cleared over time, so a false flag on a static object counts for every evaluation step afterwards. Such flags accumulate at about 1.7 per minute. With only 31 true changes among 1426 estimated objects, they outnumber the true positives 14 to 1. About half come from split objects and half from absence evidence raised on static objects (Sec. 6.2.5), which is an  
+
+> Prepared using sagej.cls
+
+18 The International Journal of Robotics Research XX(X) 2:18 6:30 1:21 5:26         
+
+> Spot Cam 8:45 8:50 3:09 7:19
+> __ Disappeared Objects __ Newly Appeared Objects __ Persistent Objects __ Dynamic Objects
+> Figure 15. The spatio-temporal map of an entire floor of a university building, built with a Boston Dynamics Spot quadruped. Long-term changes in the map are a chair moved to a different location (top left), two recycling bins removed (top right), and two chairs rearranged (bottom right). The Khronos reconstruction shown is from the later timestamp, with the detected objects highlighted in the image. The chairs near the window (bottom right, 3:09) are present in the map at 6:30 (top right). After the robot revisits at 7:19 (bottom right), they are marked as absent and reappear in their new pose. Short-term dynamics (bottom left) are shown with a walking human. Due to the downward-facing angle of the camera, Khronos sees only the legs of the human, which it detects.
+
+error of the detector itself. This issue is exacerbated, as each false detection is integrated twice across robot and query times in the 4D score, further reducing the absolute value. This highlights the importance of highly accurate change detection in the future to achieve strong 4D map correctness scores in long deployments. Retuning the detector does not change this. A sweep of 21 configurations over the ray tolerances, evidence thresholds and ray selection policy raises the best final-map F1 only from 10 .1% to 16% . The best configuration gains precision but loses recall. We keep the original evaluation protocol from the conference version for consistency. 
+
+## 7.5 Computation Time 
+
+Fig. 20 shows the runtime of the Khronos-2 modules on the zed2i indoor sequence, measured on the machine of Sec. 7.1. Due to our factorization (9), the active window runs in constant time at 60 .8 ± 12 .0 ms per frame (Fig. 20(a)). The scene-graph frontend assembles the scene graph from the output of the active window, and the backend holds the global map and hosts the lifelong mapping module. They run in their own threads at 143 and 101 ms per frame on average (Fig. 20(b) and (c)) and do not need to keep up with every frame. The lifelong mapping module (Fig. 20(d)) runs in bursts. The run performs 60 fusion checks (Sec. 6.2), and 54 of them become fusion events. An event takes 3.7 s on average and at most 5.0 s, rising with the size of the fused map. Fig. 21 shows the change detection and reconciliation passes on the office scene with fusion running online. The library of rays is updated incrementally in 0.18 s per pass. A rebuild from scratch takes 1.6 s and happens only after fusion modifies archived vertices. Inference on the rays followed by reconciliation takes 92 ms per pass on average and at most 
+
+181 ms. 
+
+## 7.6 Validation of Pose Marginalization 
+
+We validate the pose marginalization theory of Sec. 5on pre-marginalization problems that Khronos-2 exports at fusion time. As reference, we use GTSAM’s dense Schur-complement marginal of the same translation-only model. We check the closed form against this reference, test the decay bound, compare against sparsification baselines, and quantify the approximation against the SE (3) marginal. The exports cover 26 fusion events from four sequences, namely the office and apartment scenes under ground-truth poses and live VIO. Each event has 40 to 380 marginalized poses (see Fig. 4 for an example), and these runs use λodom = λobs =
+
+λdef = 100 .
+
+Exactness. Fig. 22 compares the closed-form marginal against the GTSAM reference on the 26 events. The two agree. In 20 of these events, some control points were observed on several visits and carry one window per visit, so the check also covers the virtual control points of Sec. 5.2. Since the closed form avoids the dense solve, it is 28 to 48 
+
+times faster than the dense marginal (Fig. 22(b)). 
+
+Decay bound. The anchoring condition of Theorem 2 holds on 24 of the 26 exported events, so the bound (22) applies to them. On these events, the bound holds for all 239 ,531  
+
+> Prepared using sagej.cls
+
+Abate et al. 19 
+
+> 2 m
+
+(a) Indoor scan 
+
+> 10 m
+
+(b) Indoor map 
+
+> 5 m
+
+(c) Outdoor scan 
+
+> 50 m
+
+(d) Outdoor map     
+
+> Floor and ground Walls and structure Objects Lidar only Trajectory
+
+Figure 16. Khronos-2 with a 360-degree lidar, seen from above with ceilings cut away. (a), (c) Single 360-degree scans with labeling for points within camera FOV. Dashed lines mark the horizontal field of view of the camera. Points in the camera image carry a semantic label (blue, orange, green), and all other points carry geometry only from lidar (gray). (b), (d) Background mesh after fusion, in color where the camera saw the surface and in gray where only the lidar did. 0 10 20 30 40 50 Time [min] 0500 1000 1500 2000 Vertices [ ×10 3]2.17M 327k 
+
+> Unfused (Khronos) Khronos-2
+
+Figure 17. Vertex count of the unfused map and of the Khronos-2 map over the zed2i indoor sequence. 
+
+control-point pairs checked, and the empirical fill-in is at most half the bound. Fifteen of them contain unobserved poses, which we contract (Lemma 1) before evaluating the bound. In 20 of the 24 events, every composed odometry factor spans at most two original steps. This gives ˆρ ≤ 0.5,so the correlation at least halves per factor and the decay time is ˆτ ≤ 2.2 s at the median pose period. Longer runs of unobserved poses in the ground-truth sequences compose weaker odometry factors spanning up to five steps, which slows the decay to ˆρ = 0 .64 and 8.5 s. At the deployed threshold ϵ = 10 −6, the bound guarantees fill-in below ϵ
+
+beyond 30 factors of the contracted chain for the median 
+
+Figure 18. Full 360-degree lidar reconstruction of the outdoor sequence by Khronos-2, seen from above. Gray surface is observed once, orange surface is merged from two visits, and blue surface is revisited but not fused. 
+
+event ( 18 to 56 across events). This many factors span at most 26 .5 s ( 19 to 53 s). For comparison, the apartment and office sequences last 87 and 217 s. The condition fails on the remaining two events. There, a pose that observes a single control point lies between two composed odometry factors, so its information does not exceed twice the strongest odometry factor on the chain. The fill-in on these two events still decays about fourfold per composed odometry factor, since the weak factors adjacent to such a pose also propagate  
+
+> Prepared using sagej.cls
+
+20 The International Journal of Robotics Research XX(X) 025 50 75 Changes (a) Current time 
+
+> False positives False negatives True positives
+
+0 10 20 30 40 50 Time [min] 025 50 75 Changes (b) Final map 
+
+> False positives False negatives True positives
+
+0 20 40 60 Changes at the final query 
+
+True positives (6) 
+
+Appeared Disappeared 
+
+False positives (87) 
+
+Appeared Disappeared 
+
+False negatives (20) 
+
+Appeared Disappeared 33  
+
+> 19 12
+
+31   
+
+> 26 30
+
+56  
+
+> 16
+
+17 3(c) Final query 
+
+> Object split into several estimates Single estimate, spurious evidence Not flagged on any estimate Flagged on another estimate
+
+Figure 19. Change detection on the zed2i indoor sequence. (a) True positives, false positives, and false negatives at the robot’s current time. (b) The same counts on the final map as a function of the query time. (c) The three counts at the final query, split by change type and by cause. Five of the 31 annotated changes share their estimated object with another annotated object and are not scored. 0.01 0.1 110 Time per frame [s]  (a) Active window 
+
+> Total Map integration Object extraction Input processing Tracking Object detection
+
+0.0001 0.001 0.01 0.1 110 Time per frame [s]  (b) Frontend 
+
+> Total Graph merge Graph compression Mesh compression Outputs
+
+0 10 20 30 40 50 Time [min] 0.0001 0.001 0.01 0.1 110 Time per frame [s]  (c) Backend   
+
+> Total Scene graph update Mesh delta copy
+
+0 10 20 30 40 50 Time [min] 01234567Time per fusion step [s] (d) Lifelong mapping 
+
+> Island detection Registration Deformation graph Mesh deformation Deduplication Other Map size
+
+0100 200 300 400 500 Map size [k vertices] 
+
+Figure 20. Runtime of the Khronos-2 modules on the zed2i indoor sequence. (a)–(c) Per-frame runtime of the active window, frontend, and backend (30 s rolling median). (d) Runtime of the lifelong mapping module per fusion event, replayed offline, and the size of the fused map (dashed). Panels (a)–(c) show the total and its main components, and panel (d) is stacked by component. 
+
+little correlation. We leave a per-factor refinement of the bound that covers this case for future work. 
+
+Comparison to sparsification baselines. Tab. 5 compares the sparsified marginals against the exact dense marginal over all 26 exported events, measured by the Kullback-Leibler (KL) divergence on the observable subspace, the directions the exact marginal constrains. At the deployed threshold ϵ = 10 −6, our closed form reaches the numerical floor of the comparison in 3.8 ms, without computing the dense marginal. Running NFR (Mazuran et al. 2014, 2016) on the same topology reaches the same floor, so its KL-optimal values offer no improvement over the closed-form entries. However, NFR on this topology requires both the dense marginal and an iterative solve. Running NFR on a uniform time-cutoff topology with the same number of edges is also nearly lossless, since both edge sets contain every temporally covisible pair of control points. These pairs carry almost all of the fill-in, so at this edge budget the topology does not separate the methods. The Chow-Liu tree of CLT-GLC (Carlevaris-Bianco et al. 2014) discards most  
+
+> Prepared using sagej.cls
+
+Abate et al. 21 0.0 0.5 1.0 1.5 2.0 2.5 3.0 3.5 Time [min] 0123Time per pass [s]  Ray hash build Change detection Reconciliation  
+
+> Figure 21. Runtime per change detection and reconciliation pass on the office scene. Tall bars are full rebuilds of the library of rays after fusion modifies the archived map. All other passes update it incrementally.
+
+of this coupling. Running NFR on the tree leaves the KL unchanged, so the tree topology is the bottleneck. Since NFR is given its topology and CLT-GLC restricts it to a tree, we also evaluate the ℓ1-regularized KL minimization of Huang et al. (2013), which selects a general sparse topology. As published, its consistency constraint leaves only edges of equal information from each control point to one reference point. Without the constraint, it infers the sparsity pattern from the dense covariance and misses the temporally local fill-in of our problem. Even with NFR values on its topology, a KL of 202 remains. Relaxed until it is nearly lossless, it keeps about twice as many edges as our marginal, so it cannot isolate the couplings that carry the information. The two naive baselines fail in opposite directions. The common heuristic assigns uniform information to all pairs within a time cutoff and ends four orders of magnitude from the exact marginal in KL. Dropping all fill-in (mesh-only) instead loses the information that the poses carried between covisible control points. The closed form stays at the numerical floor for every ϵ between 10 −10 and 10 −4, so ϵ only sets the number of edges. 
+
+SE(3) case. The deployed deformation graph is an SE (3) 
+
+graph (Sec. 5.4), so we also compare the closed form against the SE (3) marginal of the same 26 events. For each exported problem, we build its SE (3) counterpart in GTSAM. Its pose chain follows the robot trajectory and carries the translational odometry noise of the model plus a rotational noise of σrot per step. Its deformation-edge factors encode the observation and mesh terms. Every control point carries a rotation prior of 10 −3 rad, and the first pose a rotation-only prior. We eliminate every pose coordinate and every control-point rotation by Schur complement, which leaves the marginal over the control-point translations with the same three-dimensional gauge as the model. As σrot → 0 this marginal reduces to the closed form. At realistic rotational noise, the closed form stays close to the SE (3) marginal, and the edges it keeps carry nearly all of the information. We set σrot = 0 .01 rad per step, the default in the implementation of Kimera-PGMO (Rosinol et al. 2021). The closed form then differs from the SE (3) marginal by a median of 6.9% 
+
+in relative Frobenius norm ( 4.3% to 8.9% across events). The median KL divergence is 0.35 , against 3.04 without any fill-in. The sparsified and the unsparsified closed form have identical KL, so sparsification adds no loss beyond the translation-only model. Over a sweep of σrot from 10 −3 to 
+
+0.3 rad per step, the error grows from 2.6% to 9.7% and the 10 −9           
+
+> 10 −8
+> 10 −7
+> 10 −6
+> Relative error
+> (a)
+> Office GT Office VIO Apartment GT Apartment VIO
+> 50 100 150 200 250 300 350 Marginalized poses 10 0
+> 10 1
+> 10 2
+> Time [ms]
+> (b)
+> Dense marginal (GTSAM) Closed form (ours)
+> Figure 22. Closed-form pose marginalization on 26 fusion events from four sequences. (a) Relative Frobenius error of the closed-form marginal against the GTSAM dense marginal of the same translation-only model. (b) Runtime of the closed form and of the dense marginal.
+
+KL from 0.06 to 0.77 . Both saturate beyond 0.1 rad. The decay structure differs. Under SE (3) , the fill-in between two control points decays about six times more slowly in time. The rotational drift of the chain couples their translations, and the effect grows with their distance from the poses that observe them. The SE (3) marginal also keeps 3.2× as many pairs above ϵ = 10 −6 (1.6 to 4.2), and our edge set is a strict subset of these pairs on every event. However, the additional pairs carry almost no information. Truncating the SE (3) 
+
+marginal to our edge set raises the KL by 3 × 10 −4, and NFR values fitted to the dense SE (3) marginal on our edge set reach 0.004 . The approximation therefore lies in the edge values. Overall, the experiments support the pose marginalization of Sec. 5. For the translation-only model, the closed form matches the exact marginal, and the decay bound holds on every event that satisfies the anchoring condition. The sparsified closed form stays at the numerical floor of the KL in 3.8 ms, faster by several orders of magnitude than all methods but the naive heuristics that fail on KL, without the dense marginal that GLC and NFR require. For the deployed SE (3) graph, the closed form is an approximation that remains close to the exact marginal, with a median KL of 0.35 , and its sparsification adds no further loss. 
+
+## 8 Limitations 
+
+Odometry and loop closures. The lifelong mapping module requires odometry whose drift remains moderate between revisits, so that temporal islands remain detectable (Sec. 6.2). Lidar-inertial odometry satisfies this requirement throughout our experiments, and Appendix D tests the module under synthetic drift. However, under the real visual-inertial drift of the office sequence, its effect on accuracy lies within the  
+
+> Prepared using sagej.cls
+
+22 The International Journal of Robotics Research XX(X)  
+
+> Table 5. Sparsified marginals against the exact dense marginal over the 26 fusion events (medians, and KL with [min, max] where it lies above the numerical floor). Lower KL and time are better. Runtimes include prerequisites, e.g., the dense GTSAM marginal (
+
+112 ms) that CLT-GLC and NFR require. The last two columns give the KL to the translation-only and to the SE (3) reference. A dash marks methods not evaluated against the SE (3) reference.                                                                    
+
+> Method Edges Dense marg. Time [ms] KL to reference Translation-only SE (3)
+> Ours ( ϵ=10 −6)1304 Not needed 3.8 <10 −10 0.35 [0.09, 0.76] NFR (Mazuran et al. 2014, 2016), our topology 1304 Required 624 <10 −10 0.004 [ 10 −4, 0.009] NFR, time-cutoff topology 1304 Required 4277 1.7×10 −9–CLT-GLC (Carlevaris-Bianco et al. 2014) 121 Required 136 67.1 [17.8, 129] 69.3 [18.2, 132]
+> ℓ1-KL (Huang et al. 2013), as published 121 Required 128 1069 [173, 2145] –
+> ℓ1-KL, unconstrained 1304 Required 1177 399 [47.7, 750] –NFR, ℓ1topology 1304 Required 3271 202 [10.7, 392] –
+> ℓ1-KL, unconstrained, lossless 2810 Required 6674 1.0×10 −8–Uniform time cutoff 1181 Not needed 0.7 1.4×10 4[4.0×10 3,2.8×10 4]1.5×10 4[4.2×10 3,2.9×10 4]Mesh-only 1181 Not needed 0.8 3.79 [1.26, 7.39] 3.04 [1.08, 5.84]
+
+trial-to-trial variation (Sec. 7.4). Drift correction acts only where surfaces were reconstructed twice, and cannot correct an entire trajectory at once as a loop closure does. While our implementation accepts externally detected loop closures and turns the resulting pose corrections into priors on the control points they affect (Sec. 6.2.1), a tighter integration of loop closure and place recognition, also for fusion confidence checking, would be interesting. 
+
+When to fuse. An incorrect fusion deletes evidence irreversibly, so the module skips a fusion when in doubt. On geometrically ambiguous surfaces, such as a wall observed from both sides, the registration objective is flat along the surface. The registration can then slide along the surface and report high confidence, leading to an erroneous correction. The confidence check rejects most of these, but a single fusion event with wrong alignments can dominate the error of a trial. In the worst office trial of Sec. 7.4, one fusion event with two wrong alignments costs nine of the thirteen points it loses against its unfused map. Fusion also requires dense surface overlap between visits, so open spaces with sparse surfaces and planar outdoor geometry remain challenging. 
+
+Change detection. On the hour-long sequence, false change flags on static objects accumulate over time and are never retracted, and objects split into several estimates multiply them (Sec. 7.4). Long-horizon change detection needs object-level consolidation and a decay of stale evidence, which the current detector lacks. 
+
+The viewpoint record. Reconciliation runs from the viewpoints stored in the map, one per robot pose (Sec. 6.2.5). Each entry is small, but the record grows with the duration of operation. As a result, the memory of Khronos-2 is bounded by the scene for the mesh and the objects, but not yet for the viewpoints. We leave the pruning of viewpoints whose rays can no longer matter for future work. 
+
+## 9 Conclusions 
+
+In this paper, we presented Khronos-2, a spatio-temporal metric-semantic SLAM system that extends our previous work on Khronos to lifelong operation. We formalized the SMS problem and its fragment-based factorization, which unifies the tracking of short-term dynamics and the detection of long-term changes in a single representation. We further proposed an approximate marginalization of the robot pose chain out of the deformation graph, which is exact and in closed form under a translation-only isotropic model. For that model, the closed form yields (i) the fill-in between two control points with separate observation windows at constant cost, (ii) an exponential decay law for that fill-in, and (iii) a guaranteed temporal cutoff for sparsification. As a result, the deformation graph keeps a sparse topology with known edge information after the poses are marginalized out. We validated the closed form against the dense marginal of the translation-only model and against the SE (3) deformation graph of the system. Building on this result, we introduced a lifelong mapping module that keeps the map bounded by the spatial extent of the scene without sacrificing change awareness. The module couples (i) temporal island detection, (ii) island registration, (iii) global deformation, (iv) confidence check, and (v) fusion and reconciliation into one mechanism. We evaluated Khronos and Khronos-2 across diverse simulated and real environments comprising different RGB-D and lidar sensors, wheeled, legged, and handheld systems, different indoor and outdoor settings, as well as operation times of close to one hour and kilometer distances. Our experiments demonstrated that the map remains bounded by scene size under repeated revisits, at an accuracy matching the unfused reconstruction. We will release Khronos-2 open-source to support further research on lifelong spatio-temporal mapping. 
+
+Acknowledgements 
+
+We thank Jong Jin Park and Adam Fineberg for fruitful discussions, Matthew Trang and Eric Cristofalo for support with the Spot experiments, and Turcan Tuna for support with the data collection and processing. During the preparation of this article the authors used Anthropic’s Claude (Claude Opus 5.5, Claude Opus 5.6 and Claude Fable 5.2, through Claude Code) as an assistant to write and edit the scripts that produce the figures and tables, to check the manuscript against the experimental data and the source code, to track open items, and to suggest wording edits. The authors reviewed and revised every output, and all text was written or approved by the authors. No results, data or references were generated by the tool. The authors are aware that language models can produce biased or erroneous output and have gaps in knowledge, and checked every output against the data, the code and the cited papers.  
+
+> Prepared using sagej.cls
+
+Abate et al. 23 
+
+Author Contributions 
+
+Marcus Abate: conceptualization, methodology, software, investi-gation, writing (original draft). Nathan Hughes: software, method-ology, writing (review and editing). Yun Chang: software, writing (review and editing). Lukas Rosenberger Schmid: conceptualiza-tion, methodology, supervision, writing (review and editing). Luca Carlone: conceptualization, supervision, writing (review and edit-ing). 
+
+Statements and Declarations Ethical considerations 
+
+Not applicable. 
+
+Consent to participate 
+
+Not applicable. 
+
+Consent for publication 
+
+The persons identifiable in the camera images of Fig. 1 and in Extension 1 are authors of this article, who consent to the publication of these images. 
+
+Declaration of conflicting interests 
+
+The authors declared no potential conflicts of interest with respect to the research, authorship, and/or publication of this article. 
+
+Funding 
+
+This work is partially funded by the Amazon Science Hub “Next-Generation Spatial AI for Human-Centric Robotics” project, the ARL DCIST program, the ONR RAPID program, the Swiss National Science Foundation (SNSF) grant No. 214489, and the National Research Foundation of Korea (No. RS-2024-00461409). 
+
+Data availability 
+
+The source code of Khronos-2 is released on acceptance. The uHumans2 sequences are publicly available (Rosinol et al. 2021). 
+
+References 
+
+Banwasi A, Muckelroy III W, Sundaresan P, Zhao L, Bohg J and Ho C (2026) MessyMem: Learning-from-doing memory for mobile manipulation. arXiv preprint arXiv:2609.15976. Behrens T, Zurbr¨ ugg R, Pollefeys M, Bauer Z and Blum H (2025) Lost & found: Tracking changes from egocentric observations in 3D dynamic scene graphs. IEEE Robotics and Automation Letters (RA-L) 10(4): 3739–3746. Bescos B, Campos C, Tard´ os JD and Neira J (2021) DynaSLAM II: Tightly-coupled multi-object tracking and SLAM. IEEE Robotics and Automation Letters (RA-L) 6(3): 5191–5198. Bescos B, F´ acil J, Civera J and Neira J (2018) DynaSLAM: Tracking, mapping, and inpainting in dynamic scenes. IEEE Robotics and Automation Letters (RA-L) 3(4): 4076–4083. Bore N, Ekekrantz J, Jensfelt P and Folkesson J (2019) Detection and tracking of general movable objects in large three-dimensional maps. IEEE Transactions on Robotics 35(1): 231– 247. Bowman SL, Atanasov N, Daniilidis K and Pappas GJ (2017) Probabilistic data association for semantic SLAM. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 1722– 1729. Brasch N, Bozic A, Lallemand J and Tombari F (2018) Semantic monocular SLAM for highly dynamic environments. In: 
+
+IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) .pp. 393–400. Cai H, Li J, Hu M, Gan C and Han S (2023) EfficientViT: Lightweight multi-scale attention for high-resolution dense prediction. In: Intl. Conf. on Computer Vision (ICCV) . pp. 17302–17313. Carlevaris-Bianco N, Kaess M and Eustice RM (2014) Generic node removal for factor-graph SLAM. IEEE Transactions on Robotics 30(6): 1371–1385. Catalano I, Montijano E, Civera J, Placed JA and Pe˜ na Queralta J (2026) Aion: Towards hierarchical 4D scene graphs with temporal flow dynamics. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 21704–21711. Chen K, Nemiroff R and Lopez BT (2023) Direct LiDAR-inertial odometry: Lightweight LIO with continuous-time motion correction. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 3983–3989. Chen W, Zhu L, Guan Y, Kube CR and Zhang H (2018) Submap-based pose-graph visual SLAM: A robust visual exploration and localization system. In: IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) . pp. 6851–6856. Chen X, Milioto A, Palazzolo E, Giguere P, Behley J and Stachniss C (2019) SuMa++: Efficient LiDAR-based semantic SLAM. In: IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) . pp. 4530–4537. Cui L and Ma C (2019) SOF-SLAM: A semantic visual SLAM for dynamic environments. IEEE Access 7: 166528–166539. Dellaert F and GTSAM Contributors (2023) GTSAM: Georgia Tech smoothing and mapping library, version 4.2. https://github.com/borglab/gtsam. DOI: 10.5281/zenodo.8313530. Demko S, Moss WF and Smith PW (1984) Decay rates for inverses of band matrices. Mathematics of Computation 43(168): 491– 499. Doherty KJ, Rosen DM and Leonard JJ (2022) Spectral measurement sparsification for pose-graph SLAM. In: 
+
+IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) .pp. 1–8. Fehr M, Furrer F, Dryanovski I, Sturm J, Gilitschenski I, Siegwart R and Cadena C (2017) TSDF-based change detection for consistent long-term dense reconstruction and dynamic object discovery. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 5237–5244. Fiedler M and Pt´ ak V (1962) On matrices with non-positive off-diagonal elements and positive principal minors. Czechoslovak Mathematical Journal 12(3): 382–400. Frese U (2005) A proof for the approximate sparsity of SLAM information matrices. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 329–335. Fu J, Du Y, Singh K, Tenenbaum JB and Leonard JJ (2022a) Robust change detection based on neural descriptor fields. In: 
+
+IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) .pp. 2817–2824. Fu J, Lin C, Taguchi Y, Cohen A, Zhang Y, Mylabathula S and Leonard JJ (2022b) PlaneSDF-based change detection for long-term dense mapping. IEEE Robotics and Automation Letters (RA-L) 7(4): 9667–9674.  
+
+> Prepared using sagej.cls
+
+24 The International Journal of Robotics Research XX(X) 
+
+Galappaththige CJ, Lai J, Windrim L, Dansereau D, S¨ underhauf N and Miller D (2026) Changes in real time: Online scene change detection with multi-view fusion. In: IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) . pp. 32246–32256. Gelfand N, Ikemoto L, Rusinkiewicz S and Levoy M (2003) Geometrically stable sampling for the ICP algorithm. In: Intl. Conf. on 3-D Digital Imaging and Modeling (3DIM) . pp. 260– 267. Giberna M, Shaheer M, Fernandez-Cortizas M, Millan-Romera JA, Sanchez-Lopez JL and Voos H (2025) DYNEMO-SLAM: Dynamic entity and motion-aware 3D scene graph SLAM. arXiv preprint arXiv:2503.02050. Gil H, Lee D, Kim G and Kim A (2025) Ephemerality meets LiDAR-based lifelong mapping. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 3312–3319. Grinvald M, Furrer F, Novkovic T, Chung JJ, Cadena C, Siegwart R and Nieto J (2019) Volumetric instance-aware semantic mapping and 3D object discovery. IEEE Robotics and Automation Letters (RA-L) 4(3): 3037–3044. Gu Q, Kuwajerwala A, Morin S, Jatavallabhula KM, Sen B, Agarwal A, Rivera C, Paul W, Ellis K, Chellappa R, Gan C, de Melo CM, Tenenbaum JB, Torralba A, Shkurti F and Paull L (2024) ConceptGraphs: Open-vocabulary 3D scene graphs for perception and planning. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 5021–5028. Hachiuma R, Pirchheim C, Schmalstieg D and Saito H (2019) DetectFusion: Detecting and segmenting both known and unknown dynamic objects in real-time SLAM. In: British Machine Vision Conf. (BMVC) .Hakopian YR and Manukyan AH (2022) Analytical inversion of tridiagonal Hermitian matrices. Mathematical Problems of Computer Science 58: 7–19. Henein M, Zhang J, Mahony R and Ila V (2020) Dynamic SLAM: The need for speed. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 2123–2129. Henning DF, Laidlow T and Leutenegger S (2022) BodySLAM: Joint camera localisation, mapping, and human motion tracking. In: European Conf. on Computer Vision (ECCV) . pp. 656–673. Huang G, Kaess M and Leonard JJ (2013) Consistent sparsification for graph optimization. In: European Conf. on Mobile Robots (ECMR) . pp. 150–157. Hughes N, Chang Y, Hu S, Talak R, Abdulhai R, Strader J and Carlone L (2024) Foundations of spatial perception for robotics: Hierarchical representations and real-time systems. 
+
+The International Journal of Robotics Research 43(10): 1457– 1505. Jain J, Li J, Chiu M, Hassani A, Orlov N and Shi H (2023) OneFormer: One Transformer to Rule Universal Image Segmentation. In: IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) . pp. 2989–2998. Jiang B and Shen S (2024) A two-step nonlinear factor sparsification for scalable long-term SLAM backend. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 10253– 10259. DOI:10.1109/ICRA57147.2024.10610889. Johannsson H, Kaess M, Fallon M and Leonard JJ (2013) Temporally scalable visual SLAM using a reduced pose graph. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 54–61. Kim G and Kim A (2022) LT-mapper: A modular framework for LiDAR-based lifelong mapping. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 7995–8002. Kirillov A, Mintun E, Ravi N, Mao H, Rolland C, Gustafson L, Xiao T, Whitehead S, Berg AC, Lo W, Doll´ ar P and Girshick RB (2023) Segment anything. In: Intl. Conf. on Computer Vision (ICCV) . pp. 3992–4003. Koide K (2024) small gicp: Efficient and parallel algorithms for point cloud registration. Journal of Open Source Software 
+
+9(100): 6948. DOI:10.21105/joss.06948. Krishna GS, Supriya K and Baidya S (2023) 3DS-SLAM: A 3D object detection based semantic SLAM towards dynamic indoor environments. arXiv preprint arXiv:2310.06385. Labb´ e M and Michaud F (2013) Appearance-based loop closure detection for online large-scale and long-term operation. IEEE Transactions on Robotics 29(3): 734–745. Labb´ e M and Michaud F (2019) RTAB-Map as an open-source lidar and visual simultaneous localization and mapping library for large-scale and long-term online operation. Journal of Field Robotics 36(2): 416–446. Langer E, Patten T and Vincze M (2020) Robust and efficient object change detection by combining global semantic information and local geometric verification. In: IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) . pp. 8453–8460. Lee Y, Ju H and Kim G (2026) LT-Mem: Volatility-aware spatio-temporal memory for lifelong scene understanding. In: 
+
+IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) .pp. 843–850. DOI:10.1109/IROS61738.2026.11776145. Li M, Zhu Z, Pollefeys M and Barath D (2026) DROID-SLAM in the wild. In: IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) . pp. 36498–36508. Lim H, Kim D, Shin G, Shi J, Vizzo I, Myung H, Park J and Carlone L (2025) KISS-Matcher: Fast and robust point cloud registration revisited. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 11104–11111. DOI:10.1109/ ICRA55743.2025.11127458. Long R, Rauch C, Zhang T, Ivan V and Vijayakumar S (2021) RigidFusion: Robot localisation and mapping in environments with large dynamic rigid objects. IEEE Robotics and Automation Letters (RA-L) 6(2): 3703–3710. Looper S, Rodriguez-Puigvert J, Siegwart R, Cadena C and Schmid L (2023) 3D VSG: Long-term semantic scene change prediction through 3D variable scene graphs. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 8179–8186. Maggio D and Carlone L (2026) VGGT-SLAM 2.0: Real-time dense feed-forward scene reconstruction. arXiv preprint arXiv:2601.19887. Maggio D, Gorlo N, Hauser K and Carlone L (2026) FOUND-IT: Foundation-model-first task-driven 3D scene graphs with granularity on demand. arXiv preprint arXiv:2605.25371. Maggio D, Lim H and Carlone L (2025) VGGT-SLAM: Dense RGB SLAM optimized on the SL(4) manifold. In: Conf. on Neural Information Processing Systems (NeurIPS) , volume 38. Matsuki H, Murai R, Kelly PHJ and Davison AJ (2024) Gaussian splatting SLAM. In: IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) . pp. 18039–18048. Mazuran M, Burgard W and Tipaldi GD (2016) Nonlinear factor recovery for long-term SLAM. The International Journal of Robotics Research 35(1-3): 50–72.  
+
+> Prepared using sagej.cls
+
+Abate et al. 25 
+
+Mazuran M, Tipaldi GD, Spinello L and Burgard W (2014) Nonlinear graph sparsification for SLAM. In: Robotics: Science and Systems (RSS) .McCormac J, Clark R, Bloesch M, Davison AJ and Leutenegger S (2018) Fusion++: Volumetric object-level SLAM. In: Intl. Conf. on 3D Vision (3DV) . pp. 32–41. Mersch B, Guadagnino T, Chen X, Vizzo I, Behley Jand Stachniss C (2023) Building volumetric beliefs for dynamic environments exploiting map-based moving object segmentation. IEEE Robotics and Automation Letters (RA-L) 
+
+8(8): 5180–5187. Michael E, Summers T, Wood TA, Manzie C and Shames I (2022) Probabilistic data association for semantic SLAM at scale. In: 
+
+IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) .pp. 4359–4364. Morris J, Wang Y, Kliniewski M and Ila V (2026) DynoSAM: Open-source smoothing and mapping framework for dynamic SLAM. IEEE Transactions on Robotics 42: 1178–1197. Narita G, Seno T, Ishikawa T and Kaji Y (2019) PanopticFusion: Online volumetric semantic mapping at the level of stuff and things. In: IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) . pp. 4205–4212. Oh H, Tao Y, Chebrolu N and Fallon M (2026) OASIS-Map: Object-level change detection in multi-session mapping using semantic correspondence matching. arXiv preprint arXiv:2607.14899. Park C, Moghadam P, Williams JL, Kim S, Sridharan S and Fookes C (2022) Elasticity meets continuous-time: Map-centric dense 3D LiDAR SLAM. IEEE Transactions on Robotics 38(2): 978– 997. Park JM, Jang JH, Yoo SM, Lee SK, Kim UH and Kim JH (2021) ChangeSim: Towards end-to-end online scene change detection in industrial indoor environments. In: IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) . pp. 8578–8585. Qian J, Chatrath V, Servos J, Mavrinac A, Burgard W, Waslander SL and Schoellig AP (2023) POV-SLAM: Probabilistic object-aware variational SLAM in semi-static environments. In: 
+
+Robotics: Science and Systems (RSS) .Qian J, Chatrath V, Yang J, Servos J, Schoellig AP and Waslander SL (2022) POCD: Probabilistic object-level change detection and volumetric mapping in semi-static scenes. In: Robotics: Science and Systems (RSS) .Qiu Y, Wang C, Wang W, Henein M and Scherer S (2022) AirDOS: Dynamic SLAM benefits from articulated objects. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 8047– 8053. Radford A, Kim JW, Hallacy C, Ramesh A, Goh G, Agarwal S, Sastry G, Askell A, Mishkin P, Clark J, Krueger G and Sutskever I (2021) Learning transferable visual models from natural language supervision. In: Intl. Conf. on Machine Learning (ICML) . pp. 8748–8763. Reijgwart V, Millane A, Oleynikova H, Siegwart R, Cadena C and Nieto J (2020) Voxgraph: Globally consistent, volumetric mapping using signed distance function submaps. IEEE Robotics and Automation Letters (RA-L) 5(1): 227–234. Ren Y, Xu B, Choi CL and Leutenegger S (2022) Visual-inertial multi-instance dynamic SLAM with object-level relocalisation. In: IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) . pp. 11055–11062. Rosinol A, Abate M, Chang Y and Carlone L (2020) Kimera: an open-source library for real-time metric-semantic localization and mapping. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 1689–1696. Rosinol A, Violette A, Abate M, Hughes N, Chang Y, Shi J, Gupta A and Carlone L (2021) Kimera: from SLAM to spatial perception with 3D dynamic scene graphs. The International Journal of Robotics Research 40(12–14): 1510–1546. R¨ unz M and Agapito L (2017) Co-Fusion: Real-time segmentation, tracking and fusion of multiple objects. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 4471–4478. Saavedra-Ruiz M, Gauthier C, Gupta K, Shahfar S, Ellis K, Parkison S and Paull L (2026) Predictive spatio-temporal scene graphs for semi-static scenes. IEEE Robotics and Automation Letters (RA-L) 11(12): 14524–14531. DOI:10.1109/LRA. 2026.3746135. Schmid L, Abate M, Chang Y and Carlone L (2024) Khronos: A unified approach for spatio-temporal metric-semantic SLAM in dynamic environments. In: Robotics: Science and Systems (RSS) . DOI:10.15607/RSS.2024.XX.081. Schmid L, Andersson O, Sulser A, Pfreundschuh P and Siegwart R (2023) Dynablox: Real-time detection of diverse dynamic objects in complex environments. IEEE Robotics and Automation Letters (RA-L) 8(10): 6259–6266. Schmid L, Delmerico J, Sch¨ onberger J, Nieto J, Pollefeys M, Siegwart R and Cadena C (2022) Panoptic multi-TSDFs: a flexible representation for online multi-resolution volumetric mapping and long-term dynamic scene consistency. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 8018– 8024. Shi W, Xu J, Zhu D, Zhang G, Wang X, Li J and Zhang X (2022) RGB-D semantic segmentation and label-oriented voxelgrid fusion for accurate 3D semantic mapping. IEEE Transactions on Circuits and Systems for Video Technology 32(1): 183–197. Soares JCV, Medeiros VS, Abati GF, Becker M, Caurin G, Gattass M and Meggiolaro MA (2023) Visual localization and mapping in dynamic and changing environments. Journal of Intelligent and Robotic Systems 109(4): 95. Song S, Lim H, Lee AJ and Myung H (2022) DynaVINS: A visual-inertial SLAM for dynamic environments. IEEE Robotics and Automation Letters (RA-L) 7(4): 11523–11530. Strecke M and Stueckler J (2019) EM-Fusion: Dynamic object-level SLAM with probabilistic data association. In: Intl. Conf. on Computer Vision (ICCV) . pp. 5864–5873. Sumner RW, Schmid J and Pauly M (2007) Embedded deformation for shape manipulation. ACM Transactions on Graphics 26(3): 80. Thrun S, Liu Y, Koller D, Ng AY, Ghahramani Z and Durrant-Whyte H (2004) Simultaneous localization and mapping with sparse extended information filters. The International Journal of Robotics Research 23(7–8): 693–716. Tuna T, Nubert J, Nava Y, Khattak S and Hutter M (2024) X-ICP: Localizability-aware LiDAR registration for robust localization in extreme environments. IEEE Transactions on Robotics 40: 452–471. Usmani RA (1994) Inversion of a tridiagonal Jacobi matrix. Linear Algebra and its Applications 212–213: 413–414. Vial J, Durrant-Whyte H and Bailey T (2011) Conservative sparsi-fication for efficient and consistent approximate estimation. In: 
+
+IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) . 
+
+> Prepared using sagej.cls
+
+26 The International Journal of Robotics Research XX(X) 
+
+pp. 886–893. Walter M, Eustice R and Leonard J (2007) Exactly sparse extended information filters for feature-based SLAM. The International Journal of Robotics Research 26(4): 335–359. Wang J, Chen M, Karaev N, Vedaldi A, Rupprecht C and Novotny D (2025) VGGT: Visual geometry grounded transformer. In: 
+
+IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) . pp. 5294–5306. Wang J, Chen M, Zhang S, Karaev N, Sch¨ onberger J, Labatut P, Bojanowski P, Novotny D, Vedaldi A and Rupprecht C (2026) VGGT-Ω. In: IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) . pp. 21345–21358. Wang Y, Ramezani M, Mattamala M, Digumarti ST and Fallon M (2022) Strategies for large scale elastic and semantic LiDAR reconstruction. Robotics and Autonomous Systems 155: 104185. Whelan T, Salas-Moreno RF, Glocker B, Davison AJ and Leutenegger S (2016) ElasticFusion: Real-time dense SLAM and light source estimation. The International Journal of Robotics Research 35(14): 1697–1716. Xu B, Davison AJ and Leutenegger S (2022) Learning to complete object shapes for object-level mapping in dynamic scenes. In: 
+
+IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) .pp. 2257–2264. Xu B, Li W, Tzoumanikas D, Bloesch M, Davison AJ and Leutenegger S (2019) MID-Fusion: Octree-based object-level multi-instance dynamic SLAM. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 5231–5237. Xu R, Yoon J, Zhou K, Kim UH and Carlone L (2026) Argos: Adapt rich geometric priors for generalizable online scene-change-detection. arXiv preprint arXiv:2610.10181. Yan C, Qu D, Xu D, Zhao B, Wang Z, Wang D and Li X (2024) GS-SLAM: Dense visual SLAM with 3D Gaussian splatting. In: IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) . pp. 19595–19604. Yan Z, Li S, Wang Z, Wu L, Wang H, Zhu J, Chen L and Liu J (2025) Dynamic open-vocabulary 3D scene graphs for long-term language-guided mobile manipulation. IEEE Robotics and Automation Letters (RA-L) 10(5): 4252–4259. Yang H, Antonante P, Tzoumas V and Carlone L (2020) Graduated non-convexity for robust spatial perception: From non-minimal solvers to global outlier rejection. IEEE Robotics and Automation Letters (RA-L) 5(2): 1127–1134. Yu C, Liu Z, Liu XJ, Xie F, Yang Y, Wei Q and Fei Q(2018) DS-SLAM: A semantic visual SLAM towards dynamic environments. In: IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS) . pp. 1168–1174. Yu P, Guo C, Liu Y and Zhang H (2021) Fusing semantic segmentation and object detection for visual SLAM in dynamic scenes. In: Proceedings of the 27th ACM Symposium on Virtual Reality Software and Technology . pp. 1–7. Yu Z, Qiao Z, Liu W, Yin H and Shen S (2025) SLIM: Scalable and lightweight LiDAR mapping in urban environments. IEEE Transactions on Robotics 41: 2569–2588. Yugay V, Kersten T, Carlone L, Gevers T, Oswald MR and Schmid L (2026) Gaussian mapping for evolving scenes. In: IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) .pp. 18903–18912. Zhan Z, Jian W, Li Y and Yue Y (2021) A SLAM map restoration algorithm based on submaps and an undirected connected graph. IEEE Access 9: 12657–12674. Zhang J, Kaess M and Singh S (2016) On degeneracy of optimization-based state estimation problems. In: IEEE Intl. Conf. on Robotics and Automation (ICRA) . pp. 809–816. Zhao S, Chen G, Zhu H, Li Z, Yao C, Zantout N, Kim S, Wang W, Zhang J and Scherer S (2026) SuperMap: A spatio-temporal SLAM system for visual-language navigation. In: Robotics: Science and Systems (RSS) . DOI:10.15607/RSS.2026.XXII. 052. Zhong X, Jin L, Popovi´ c M, Behley J and Stachniss C (2026) Dynamic visual SLAM using a general 3D prior. In: IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) .pp. 21805–21815. Zhong X, Pan Y, Stachniss C and Behley J (2024) 3D LiDAR mapping in dynamic environments using a 4D implicit neural representation. In: IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) . pp. 15417–15427. Zhu L, Huang S, Schindler K and Armeni I (2024) Living scenes: Multi-object relocalization and reconstruction in changing 3D environments. In: IEEE Conf. on Computer Vision and Pattern Recognition (CVPR) . pp. 28014–28024. 
+
+## Appendix A: Index to Multimedia Extensions         
+
+> Extension Media type Description 1Video Real-time reconstruction with object detec-tion, short-term dynamics and change detection; drift correction with the deforma-tion graph; fusion of revisited places on the hour-long sequence.
+
+## Appendix B: Fragment Factorization 
+
+This appendix recaps the derivation of the fragment factorization (9) of Schmid et al. (2024) and names the assumption behind each step. Spatio-temporal local consistency (Sec. 4) requires that ⃦⃦⃦⃦⃦(︄ 
+
+> t
+
+∏︂  
+
+> t′=t−τ+1
+
+Φt′)︄ ⊟(︁ Xt−τ)︁ −1 Xt⃦⃦⃦⃦⃦ < ϵ s ∀t, ∀τ < δ, 
+
+(24) ⃦⃦ 
+
+Oti ⊖ Ot−τi⃦⃦ < ϵ t ∀t, ∀τ < δ, (25) where ∏︁ t′ Φt′
+
+composes the odometry measurements over the interval [t − τ, t ], ⊟ denotes the difference between two poses on SE (3) , and ⊖ the analogous difference between two states of the same object. The constants ϵs and ϵt
+
+bound these two differences. Local consistency (24), (25) defines the fragments Y as the minimal partition of the observations Z (Sec. 4). In practice, the partition follows from the observation times, so we treat it as fixed by Z.We pose the estimation over the joint of objects, poses, fragments, and the associations A of fragments to objects. By the chain rule, 
+
+P(O, X, Y, A |Z, Φ) = P(O, X, A |Y, Z, Φ) P(Y |Z, Φ) .
+
+(26) We assume that the fragments are sufficient for the measurements, i.e., that given Y the objects, poses, and associations do not depend on Z:
+
+P(O, X, A |Y, Z, Φ) = P(O, X, A |Y, Φ) . (27)  
+
+> Prepared using sagej.cls
+
+Abate et al. 27 
+
+Since each fragment is estimated in its own robot frame and no prior couples fragments, we assume that the fragments are conditionally independent. Additionally, since local consistency holds within a window, each fragment depends only on the measurements ¯Zk ⊆ Z, ¯Φk ⊆ Φ of its own window: 
+
+P(Y |Z, Φ) = ∏︂ 
+
+> k
+
+P(Yk| ¯Zk, ¯Φk). (28) The global part splits by the chain rule into an object term and a SLAM term. We assume that the object term does not depend on the odometry, since the odometry depends on the poses only (6): 
+
+P(O, X, A |Y, Φ) = P(O|X, A, Y ) P(X, A |Y, Φ) . (29) Finally, we assume that the objects are conditionally independent given the fragments, their associations, and the poses that place them in the world: 
+
+P(O|X, A, Y ) = ∏︂ 
+
+> i
+
+P(Oi|Y, A, X ). (30) Each object depends on all fragments Y and not only on its own. The evidence that an object is absent at some time comes from rays that hit the fragments of other objects or of the background. Substituting (27) to (30) into (26) yields (9). The joint estimate over (O, X, Y, A ) replaces the estimate over (O, X ) alone in (7). Hence, (9) is a surrogate for (7) and not an equivalent. 
+
+## Appendix C: Pose Marginalization: Assumptions, Derivations, and Proofs 
+
+This appendix supports Sec. 5. 
+
+## C.1 Model and Assumptions 
+
+Beyond Assumptions 1 and 2 (Sec. 5), the structure of the problem is given by the construction of the factor graph. First, the observation windows are contiguous by construction. A control point enters the factor graph with the span of poses between the first and the last integration of its surface into the map. We place an observation factor on every pose of that span. A surface that leaves the active window and is observed again is reconstructed a second time, and temporal island detection finds the two copies (Sec. 6.2.1). Hence, a control point acquires a second window only when two islands are fused, and the virtual control points of Sec. 5.2 handle this case exactly. Second, the observation degree k(s) is the number of windows that cover pose 
+
+s, read from the factor graph at the fusion event without averaging. Poses with k(s) = 0 occur on real trajectories and are removed by the chain contraction of Lemma 1. Third, the chain is finite at every fusion event, since it contains only poses already received. Its boundary poses have a single odometry neighbor, which gives a(1) = k(1) λobs + λodom 
+
+and a(n) = k(n)λobs + λodom against a(s) = k(s)λobs +2λodom in the interior. The closed forms hold for any finite 
+
+n, and the decay rate does not depend on n.Under the full SE (3) model, ΛXX is block-tridiagonal with 6 × 6 blocks, and classical results on banded matrices (Demko et al. 1984) still guarantee exponential decay of the inverse entries. Since the observation Jacobians are uniformly bounded, the fill-in inherits that decay. However, the scalar recurrences of (18) become recurrences over 6 × 6 blocks, and the fill-in of a pair becomes a full 
+
+3 × 3 block that depends on the trajectory. 
+
+## C.2 Continuant Inverse and Numerical Stabilization 
+
+The continuant θ(s) equals the leading s × s principal minor of ΛXX , since Laplace expansion along the last row gives the recurrence of (18). The inverse entry (19) is the real-symmetric case of the tridiagonal Hermitian inverse formulas of Hakopian and Manukyan (2022). For large n the continuants grow exponentially and overflow double precision. We therefore evaluate the recurrences in log space, with the sign tracked separately. All ratios in (19) and (20) are formed in log space and exponentiated last. 
+
+## C.3 Fill-In Computation 
+
+Non-overlapping windows. For ei < s j , every pair (s, t ) ∈
+
+Wi × Wj has s ≤ t, and the decay factor in (19) separates as λt−s 
+
+> odom
+
+= λ−s 
+
+> odom
+
+· λt
+
+> odom
+
+. Summing over the pairs gives (20) directly. We compute the per-point sums Θi, Ψj once (linear in the window length), after which every non-overlapping pair costs O(1) .
+
+Overlapping windows. When the windows overlap, pairs with s > t break the separation. Partitioning Wi × Wj into the regions s < t , s = t, and s > t and applying (19) with the appropriate orientation in each region yields 
+
+Γij = λ2
+
+> obs
+
+θ(n) (S< + S= + S>) , (31) where S= =∑︁ s∈Wi∩Wj θ(s−1) ϕ(s+1) and S<, S > are the corresponding one-sided sums, at a cost of O(mimj ) per overlapping pair. 
+
+Diagonal terms. The Schur complement (16) also modifies the diagonals to Λ∗ 
+
+> ii
+
+= diλdef + miλobs − Γii , where di is the mesh degree and Γii the self fill-in (the overlapping formula with i = j). Since every factor is relative, the marginal is a graph Laplacian. Hence, this diagonal equals ∑︁   
+
+> j̸=i
+
+Γij plus λdef per mesh edge at i, and pairwise factors with information Γij , plus λdef on mesh neighbors, reproduce it exactly. We therefore encode the fill-in with pairwise factors only. Sparsification perturbs the diagonal by at most the dropped fill-in, ∑︁ dropped Γij ≤ (N −1) ϵ. The marginal is positive semidefinite with the translational gauge as its null space, which the deformation graph fixes with a prior on one control point. 
+
+## C.4 Chain Contraction 
+
+Proof of Lemma 1. Eliminating the single variable xs
+
+is a rank-one Schur complement with pivot a(s) = 
+
+bl + br . The new coupling between the neighbors is 
+
+−(−bl)( −br )/(bl + br ) = −blbr /(bl + br ) = −bc. Let bl′
+
+be the information of the factor beyond pose s−1.The neighbor diagonal a(s−1) = k(s−1) λobs + bl′ + bl
+
+becomes a(s−1) − b2 
+
+> l
+
+/(bl + br ) = k(s−1) λobs + bl′ + bc, 
+
+> Prepared using sagej.cls
+
+28 The International Journal of Robotics Research XX(X) 
+
+which is the diagonal induced by the composed factor. The same holds symmetrically for pose s+1 . All other entries are untouched. A run of m consecutive unobserved poses contracts by induction into one odometry factor with 1/b c =∑︁  
+
+> m+1
+> q=1
+
+1/b q (for equal information, bc = λodom /(m+1) ), which is the composition of odometry covariances. With per-factor information bj , the continuants generalize to θ(s) = 
+
+a(s)θ(s−1) − b2
+
+> s−1
+
+θ(s−2) (and symmetrically for ϕ). In this case, the inverse entry (19) holds with λt−s 
+
+> odom
+
+replaced by ∏︁ t−1 
+
+> j=s
+
+bj (Hakopian and Manukyan 2022). 
+
+## C.5 Decay: Proof of Theorem 2 
+
+We prove Theorem 2 in the three steps of Sec. 5.3. The second step needs two lemmas, a closed form for the uniform chain (Lemma 4) and a comparison argument (Lemma 5). 
+
+Lemma 4. Uniform chain. For a tridiagonal matrix with constant diagonal a > 2b and off-diagonals −b,the characteristic roots ρ± = 12(︁ a ± √a2 − 4b2)︁ give the closed form θ(s) = ( ρs+1 + − ρs+1  
+
+> −
+
+)/(ρ+ − ρ−), and for all 
+
+s, t :[︁ 
+
+Λ−1
+
+> XX
+
+]︁ st = C(s, t, n ) ρ |s−t|
+
+√a2 − 4b2 , ρ = 2ba + √a2 − 4b2 ,
+
+(32) 
+
+where C(s, t, n ) ≤ 1 is a boundary correction factor. 
+
+Proof. Solving the second-order recurrence for θ(s) with roots ρ± and substituting into (19) yields the expression with 
+
+C(s, t, n ) = (1 − ρ2 min( s,t ))(1 − ρ2( n−max( s,t )+1) )/(1 −
+
+ρ2( n+1) ). The bound C ≤ 1 reduces, for s ≤ t, to 
+
+ρ2s(1 − ρ2( n−t+1) ) + ρ2( n−t+1) (1 − ρ2t) ≥ 0, which holds term-wise for ρ < 1.Intuitively, the inverse of the uniform chain decays geometrically at the rate ρ per factor, and C accounts for the chain ends. 
+
+Lemma 5. Monotonicity. For a symmetric positive-definite tridiagonal matrix with nonpositive off-diagonals, every entry of the inverse is nonnegative, decreases in every diagonal entry, and increases in the magnitude of every off-diagonal entry. 
+
+Proof. Positive principal minors with nonpositive off-diagonals make the matrix inverse-positive by the Fiedler–Pt´ ak characterization (Fiedler and Pt´ ak 1962), so Λ−1 
+
+> XX
+
+≥ 0 entrywise. The perturbation identities 
+
+∂Λ−1/∂a (s) = −Λ−1Ess Λ−1 and ∂Λ−1/∂b j =
+
+Λ−1(Ej,j +1 + Ej+1 ,j )Λ−1, with E the corresponding unit matrices, then give the signs entrywise. Intuitively, stronger anchoring shrinks every inverse entry. 
+
+Proof of Theorem 2. We first contract all unobserved poses (Lemma 1). By associativity of marginalization, the marginal (16) is unchanged. On the contracted chain, Lemma 5 bounds every inverse entry by the uniform chain with diagonal 
+
+ac 
+
+> min
+
+and odometry factors bmax . Lemma 4 then bounds the latter by ˆρ ˆd/√︁ (ac
+
+> min
+
+)2 − 4b2max at a distance of ˆd factors. Summing (17) over Wi × Wj , every pair is separated by at least the window gap ˆg in factors of the contracted chain, so 
+
+Γij ≤ B(mi, m j ) ˆ ρ ˆg ,B(mi, m j ) = λ2 
+
+> obs
+
+mimj√︁ 
+
+(ac
+
+> min
+
+)2 − 4b2max 
+
+. (33) A wall-clock gap ∆t spans ˆg ≥ ∆t/ (wmax δt ) factors of the contracted chain, since no factor spans more than wmax pose periods. Substituting ˆρˆg = e−ˆg | log ˆ ρ| gives (22). Corollary 3 follows by solving Bmax e−∆t/ ˆτ < ϵ for ∆t,with Bmax the prefactor at the maximum window length 
+
+mmax .
+
+Worked example (deployed configuration). With λodom =
+
+λobs = 100 and a single unobserved pose whose neighbors each observe one control point, the composed factor has 
+
+bc = 50 and bmax = 100 . The binding diagonals are 1 ·
+
+100 + 100 + 50 = 250 > 200 = 2 bmax , which gives ˆρ =200 /(250 + √250 2 − 4 · 100 2) = 200 /400 = 0 .5 and ˆτ =2 δt/ log 2 ≈ 2.9 δt . Of the 24 uHumans2 fusion events that satisfy the anchoring condition, 8 have these values and 12 decay faster (Sec. 7.6). 
+
+## Appendix D: Robustness Under Synthetic Odometry Drift 
+
+The main lifelong mapping evaluation (Sec. 7.4) uses ground-truth poses, live visual-inertial odometry, and lidar-inertial odometry. During development we further tested the module under synthetic odometry drift, injecting arandom walk into the ground-truth poses of both uHumans2 sequences. Per 100 Hz odometry message, the injector draws one zero-mean Gaussian translation step with a standard deviation of 1.5 mm, applied to all three axes, and a yaw step with a standard deviation of 0.5 mrad. This drift exercises the registration criteria (Sec. 6.2.2) and the confidence check (Sec. 6.2.4) far beyond what the real datasets produce. However, it is not real sensor drift, so we report these trials here and keep the main results to ground-truth poses and real odometry. Tab. 6 lists the resulting trials. Its GT-pose and VIO rows repeat Tab. 4, and the five drift trials differ only in the seed of the injector.                                                    
+
+> Table 6. Lifelong mapping under synthetic odometry drift, with the metrics of Tab. 4 scored against the simulator ground truth. The guard rows run fusion on clean input to bound the cost of fusing when no drift exists. Drift rows are medians over five trials.
+> Regime Acc. [%] Comp. [%] Vert. [k] Red. [%]
+> Apartment
+> GT poses, unfused (Khronos) 97.7 89.4 95 –GT poses + Khronos-2 (guard) 97.5 88.7 59 37.8 VIO, unfused (Khronos) 97.5 91.5 95 –VIO + Khronos-2 97.4 90.8 69 27.1 Drift, unfused (Khronos) 89.6 86.0 93 –Drift + Khronos-2 95.1 88.9 66 30.3
+> Office
+> GT poses, unfused (Khronos) 96.6 95.4 307 –GT poses + Khronos-2 (guard) 95.2 94.4 224 27.0 VIO, unfused (Khronos) 86.2 83.5 288 –VIO + Khronos-2 85.0 80.8 205 28.6 Drift, unfused (Khronos) 71.3 75.5 297 –Drift + Khronos-2 85.2 82.0 230 22.3
+> Prepared using sagej.cls
+
+Abate et al. 29 
+
+First, fusion recovers more than half of the accuracy lost to drift in both scenes. Against the GT-pose rows, drift costs 25 .3 points of accuracy in the office scene and 8.1
+
+in the apartment scene, of which fusion recovers 13 .9 and 
+
+5.5. Across the five office trials, fused accuracy ranges from 72 .4% to 88 .5% against 57 .3% to 73 .7% unfused, and the deduplication from 10 .4% to 25 .8% . In the trial with the largest drift, only 3 of 60 candidates register and the reduction falls to 10 .4% . Second, on drift-free input, fusion costs up to 1.5 points of accuracy. The guard rows show this cost, since small in-tolerance registrations smear the surface slightly. This cost bounds the harm of running the module when it is not needed. Third, drift lowers the achievable reduction (office 22 .3% against 27 .0% on GT poses, apartment 30 .3% against 37 .8% ). Drift spreads revisited surface across the spatial cells of temporal island detection faster than registration can consolidate it, which is consistent with the binning tolerance of Sec. 6.2.1.

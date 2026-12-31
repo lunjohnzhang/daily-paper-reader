@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-30</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-31</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 10 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 5 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>4</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>6</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>5</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-30 00:10:07 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-31 00:52:02 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选10篇多智能体与机器人协调论文，其中4篇精读聚焦仓储路径规划与多机器人操作。最值得关注的是《W3C》以满分探讨仓库自动化中的“何时、何处、谁”协同，以及《Look Ahead Together》提出的共享预测脑思路。建议普通读者先看满分那篇，了解多智能体如何像团队一样分工协作。</p>
+<p>今日速读 5 篇，聚焦仓库人形机器人数字孪生、具身智能体指令系统优化与多智能体强化学习。</p>
+<p>最值得关注仓库人形机器人“从看到交互”的数字孪生精修（7.0/10）和具身智能体内容感知指令优化（7.0/10），另有 6.0/10 的离线多智能体 RL 重要性权重裁剪研究。</p>
+<p>建议普通读者先看前两篇的摘要与图示，把握具身智能应用方向，再按兴趣深入方法细节。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +80,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">4 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="W3C: Learning Who-What-When Coordination for Heuristic Lifelong Multi-Agent Path Finding in Warehouse Automation">W3C: Learning Who-What-When Coordination for Heuristic Lifelong Multi-Agent Path Finding in Warehouse Automation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Look Ahead Together, Act Locally: Learning a Shared Predictive Brain for Multi-Robot Manipulation">Look Ahead Together, Act Locally: Learning a Shared Predictive Brain for Multi-Robot Manipulation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Whole-Body Safety in Multiagent Manipulation via Reciprocal Barrier Allocation and Graph Neural Networks">Whole-Body Safety in Multiagent Manipulation via Reciprocal Barrier Allocation and Graph Neural Networks</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>4</strong></span></div>
+
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">6 篇</strong>
+    <strong class="dpr-home-dashboard-count">5 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="EvoPMG-Nav: Recursive Self-Improvement for Navigation over Physical Memory Graphs">EvoPMG-Nav: Recursive Self-Improvement for Navigation over Physical Memory Graphs</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Arm Coordination With Unknown Payloads Using Self-Organizing Rough Neural Networks">Multi-Arm Coordination With Unknown Payloads Using Self-Organizing Rough Neural Networks</span></li><li><span class="dpr-home-dashboard-paper-title" title="Coordinated Multi-Arm Action Chunks with Factorized Actors and Joint Critics">Coordinated Multi-Arm Action Chunks with Factorized Actors and Joint Critics</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="WareVerse: From Seeing to Interacting via Digital Twin Refinement for Warehouse Humanoids">WareVerse: From Seeing to Interacting via Digital Twin Refinement for Warehouse Humanoids</span></li><li><span class="dpr-home-dashboard-paper-title" title="Content-Aware Command System Optimization for the Internet of Embodied AI Agents">Content-Aware Command System Optimization for the Internet of Embodied AI Agents</span></li><li><span class="dpr-home-dashboard-paper-title" title="Smooth Joint Importance Weight Clipping for Off-Policy Multi-Agent Reinforcement Learning">Smooth Joint Importance Weight Clipping for Off-Policy Multi-Agent Reinforcement Learning</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>6</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">multi-robot <strong>5</strong></span></div>
 </section>
 </div>
 
